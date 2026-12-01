@@ -261,6 +261,64 @@ func (q *Queries) IniciarQueueItem(ctx context.Context, id string) (QueueItem, e
 	return i, err
 }
 
+const listarEventosErroDoUltimoScan = `-- name: ListarEventosErroDoUltimoScan :many
+SELECT e.id, e.queue_item_id, e.seq, e.at, e.status, e.label, e.detail
+FROM queue_item_event AS e
+WHERE e.status = 'error'
+  AND e.queue_item_id = (
+    SELECT q.id
+    FROM queue_item AS q
+    WHERE q.kind = ? AND q.ref_id = ?
+    ORDER BY q.enqueued_at DESC, q.id DESC
+    LIMIT 1
+  )
+ORDER BY e.seq DESC
+LIMIT ?
+`
+
+type ListarEventosErroDoUltimoScanParams struct {
+	Kind  string
+	RefID string
+	Limit int64
+}
+
+// The report of the LAST scan of one source (issue #139): which files did not
+// enter the catalog, and why. It reads the PERSISTED trail of the queue item
+// (ADR-0040), not memory -- that is what makes the report survive a restart,
+// which the old in-memory last_error did not. The trail is capped at write time
+// (execqueue.maxEventosPorItem), so this answers with the most recent problems of
+// that run, newest first.
+func (q *Queries) ListarEventosErroDoUltimoScan(ctx context.Context, arg ListarEventosErroDoUltimoScanParams) ([]QueueItemEvent, error) {
+	rows, err := q.db.QueryContext(ctx, listarEventosErroDoUltimoScan, arg.Kind, arg.RefID, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []QueueItemEvent{}
+	for rows.Next() {
+		var i QueueItemEvent
+		if err := rows.Scan(
+			&i.ID,
+			&i.QueueItemID,
+			&i.Seq,
+			&i.At,
+			&i.Status,
+			&i.Label,
+			&i.Detail,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listarQueueItemEventos = `-- name: ListarQueueItemEventos :many
 SELECT id, queue_item_id, seq, at, status, label, detail
 FROM queue_item_event

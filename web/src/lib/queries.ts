@@ -38,6 +38,7 @@ import {
   getPerson,
   getReviewQueue,
   getScanStatus,
+  getScanProblems,
   getReprocessStatus,
   listAssets,
   listEntities,
@@ -459,6 +460,15 @@ export function scanStatusQueryOptions(id: string) {
     queryKey: ['scan', id],
     queryFn: () => getScanStatus(id),
     refetchInterval: (query) => (query.state.data?.running ? 1500 : false),
+  })
+}
+
+// Files the LAST scan could not index (issue #139). No polling: the list changes
+// when a scan finishes, and the screen invalidates this key when it does.
+export function scanProblemsQueryOptions(id: string) {
+  return queryOptions({
+    queryKey: ['scan-problems', id],
+    queryFn: () => getScanProblems(id),
   })
 }
 

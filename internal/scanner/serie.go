@@ -536,10 +536,68 @@ func (r *scanRun) gravarArquivoSerie(ctx context.Context, q *sqlcgen.Queries, f 
 	return nil
 }
 
-// upsertMediaFileSerie creates the media_file (or finds it again by content_hash
-// and updates the path/state). It returns the media_file id for the links.
+// upsertMediaFileSerie creates the media_file row of a series file, or finds it
+// again and updates it. It returns the media_file id for the episode links.
+//
+// The lookup order is PATH first, then content_hash, and the order carries the
+// whole point (issue #139): media_file.path is UNIQUE and the disk is the only
+// authority over what lives at a path. Asking the path first answers every state
+// a re-scan can find, and leaves no branch that blindly INSERTs over a path that
+// is already taken:
+//
+//	path known, same hash     the file did not change
+//	path known, other hash    the content was replaced in place (reencode, a
+//	                          swapped file, a rename that landed here); the row is
+//	                          updated in place, keeping id and entity_id
+//	path unknown, hash known  rename/move: the row follows the file
+//	neither                   new file: INSERT
+//
+// Before, it looked up ONLY by content_hash. With a stale hash, the hash lookup
+// missed and the INSERT hit SQLITE_CONSTRAINT_UNIQUE (2067) on the occupied
+// path, and that error took the whole library scan down. The movie flow
+// (match.go) and the music flow (musica.go) always had the path fallback; the
+// series flow is the only one that writes several files per entity, so it is the
+// most exposed to renames and in-place replacements.
 func (r *scanRun) upsertMediaFileSerie(ctx context.Context, q *sqlcgen.Queries, f fileFacts, matchConf float64) (string, error) {
-	existente, err := q.ObterMediaFilePorContentHash(ctx, nsOpt(f.hash))
+	hash := nsOpt(f.hash)
+
+	// 1. The path is the identity of the row.
+	porPath, err := q.ObterMediaFilePorPath(ctx, f.path)
+	switch {
+	case err == nil:
+		if porPath.ContentHash == hash {
+			_, uerr := q.AtualizarMediaFileVisto(ctx, sqlcgen.AtualizarMediaFileVistoParams{
+				Path:            f.path,
+				Size:            niInt(f.size),
+				Mtime:           nsOpt(f.mtime),
+				LastSeen:        nsOpt(r.scanTS),
+				LibrarySourceID: nsOpt(r.source.ID),
+				ID:              porPath.ID,
+			})
+			return porPath.ID, uerr
+		}
+		// `edition`/`part_no` are preserved: the series flow never sets them
+		// (they come from the naming of the movie file), so erasing them here
+		// would destroy data the owner may have written.
+		_, uerr := q.AtualizarMediaFileConteudoMudou(ctx, sqlcgen.AtualizarMediaFileConteudoMudouParams{
+			ContentHash:     hash,
+			Size:            niInt(f.size),
+			Mtime:           nsOpt(f.mtime),
+			Edition:         porPath.Edition,
+			PartNo:          porPath.PartNo,
+			MatchConfidence: nfFloat(matchConf),
+			MediainfoJson:   nsBytes(f.mediainfo),
+			LastSeen:        nsOpt(r.scanTS),
+			LibrarySourceID: nsOpt(r.source.ID),
+			ID:              porPath.ID,
+		})
+		return porPath.ID, uerr
+	case !errors.Is(err, sql.ErrNoRows):
+		return "", err
+	}
+
+	// 2. The same content under another path is a rename/move: the row follows it.
+	existente, err := q.ObterMediaFilePorContentHash(ctx, hash)
 	if err == nil {
 		_, uerr := q.AtualizarMediaFileVisto(ctx, sqlcgen.AtualizarMediaFileVistoParams{
 			Path:            f.path,
@@ -554,6 +612,8 @@ func (r *scanRun) upsertMediaFileSerie(ctx context.Context, q *sqlcgen.Queries, 
 	if !errors.Is(err, sql.ErrNoRows) {
 		return "", err
 	}
+
+	// 3. Neither the path nor the content is known: a new file.
 	id := r.m.novoID()
 	_, cerr := q.CriarMediaFile(ctx, sqlcgen.CriarMediaFileParams{
 		ID:              id,

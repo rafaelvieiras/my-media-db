@@ -32,6 +32,12 @@ type Querier interface {
 	// keeping them would leave the artwork inventory of the wrong show available in the picker.
 	ApagarMediaExternalDaEntity(ctx context.Context, entityID string) (int64, error)
 	ApagarMediaFile(ctx context.Context, id string) error
+	// "Forget this file" (issue #139): removes the media_file row that occupies a
+	// path inside ONE source, so the next scan inserts a clean row for whatever is on
+	// disk now. A row pointing at a path is a CACHE of the disk state, not owner
+	// data, and only the owner's own action reaches this query -- no job calls it.
+	// The media_file_entity cascade (0009) cleans the links; the entities remain.
+	ApagarMediaFilePorPathDaFonte(ctx context.Context, arg ApagarMediaFilePorPathDaFonteParams) (int64, error)
 	// Deletes all files of a source (used when removing the datasource, 0035).
 	// The media_file_entity cascade (migration 0009, ON DELETE CASCADE on
 	// media_file_id) cleans the links along; the catalog entity is preserved.
@@ -645,6 +651,13 @@ type Querier interface {
 	// <episodedetails> block per row (Kodi/Jellyfin convention, issue #80). 0 means "no number
 	// in the tree" (a special without a season/episode link).
 	ListarEpisodiosDoMediaFile(ctx context.Context, mediaFileID string) ([]ListarEpisodiosDoMediaFileRow, error)
+	// The report of the LAST scan of one source (issue #139): which files did not
+	// enter the catalog, and why. It reads the PERSISTED trail of the queue item
+	// (ADR-0040), not memory -- that is what makes the report survive a restart,
+	// which the old in-memory last_error did not. The trail is capped at write time
+	// (execqueue.maxEventosPorItem), so this answers with the most recent problems of
+	// that run, newest first.
+	ListarEventosErroDoUltimoScan(ctx context.Context, arg ListarEventosErroDoUltimoScanParams) ([]QueueItemEvent, error)
 	// Complement of ListarElegiveisReprocessamentoArtes: tracks
 	// type='faixa' status='draft' with a present media_file (entity_id points
 	// directly, ADR-0027 is 1:1) WITHOUT entity_relation as a child of any album (NOT

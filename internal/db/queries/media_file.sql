@@ -421,3 +421,12 @@ WHERE mf.state = 'present'
   )
 ORDER BY mf.path
 LIMIT 1;
+
+-- name: ApagarMediaFilePorPathDaFonte :execrows
+-- "Forget this file" (issue #139): removes the media_file row that occupies a
+-- path inside ONE source, so the next scan inserts a clean row for whatever is on
+-- disk now. A row pointing at a path is a CACHE of the disk state, not owner
+-- data, and only the owner's own action reaches this query -- no job calls it.
+-- The media_file_entity cascade (0009) cleans the links; the entities remain.
+DELETE FROM media_file
+WHERE library_source_id = ? AND path = ?;

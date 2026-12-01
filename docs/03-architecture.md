@@ -118,6 +118,15 @@ Runner (scan | job handler)
 positions and wait times, and the most recent finished runs, each with a human label for its
 reference (job name, source path).
 
+**A file is the unit of failure, a library is not**
+([ADR-0049](adr/0049-a-file-that-cannot-be-written-does-not-abort-the-scan.md)). When the batch
+transaction of the scan fails, it is rolled back and rewritten file by file, each in its own
+transaction: the error lands on the one file that caused it. That file becomes an `error` event in
+the trail — read back by `GET /library/{id}/scan/problems`, which is why the report survives a
+restart — and the run still ends as success, stamping `last_scan`. The owner's way out of a
+conflict on a path is `POST /library/{id}/scan/forget`, which drops the `media_file` row that
+occupies it and lets the next scan insert a clean one.
+
 ## Run modes and the API base
 
 The front end reaches the API through a configurable base, `VITE_API_BASE`:

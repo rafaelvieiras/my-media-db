@@ -733,6 +733,12 @@ func (s *Server) Handler() (http.Handler, error) {
 				// progress.
 				lib.Post("/{id}/scan", s.startScan)
 				lib.Get("/{id}/scan", s.getScanStatus)
+				// Files the last scan could NOT index, with the reason (issue #139).
+				// Read from the persisted queue trail, so it survives a restart.
+				lib.Get("/{id}/scan/problems", s.getScanProblems)
+				// "Forget this file": drops the media_file row of one path of this
+				// library so the next scan inserts it again, clean (issue #139).
+				lib.Post("/{id}/scan/forget", s.forgetFile)
 
 				// Owner-initiated reprocess of ONE library: reconcile the drafts
 				// with no budget/throttle, purge the empty drafts and, in the full

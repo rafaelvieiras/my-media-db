@@ -66,3 +66,4 @@ replaces the flat list of "open decisions" with a traceable record, one file per
 | [0046](0046-series-identity-is-title-year-and-shape.md) | A series is identified by title in any language, the folder's year and the shape of the tree | #112 | Accepted |
 | [0047](0047-a-folder-is-a-shape.md) | A folder is a shape: an unmatched series still gets its provisional tree, a specials folder is season 0, and a later identity adopts the provisional episode | #136 | Accepted |
 | [0048](0048-review-requires-a-file.md) | The review queue requires a file: a hole in the collection is not a decision, and a provisional episode is the series' card | #136 | Accepted |
+| [0049](0049-a-file-that-cannot-be-written-does-not-abort-the-scan.md) | A file the catalog cannot accept does not abort the scan: the path owns the row, a failure is reported per file and the owner can free a path | #139 | Accepted |
