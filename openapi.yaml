@@ -2464,6 +2464,74 @@ paths:
         "409":
           $ref: "#/components/responses/Error"
 
+  /api/v1/library/{id}/scan/problems:
+    get:
+      operationId: getScanProblems
+      summary: Files the last scan could not index.
+      description: >
+        The files that did NOT enter the catalog in the last scan of this
+        library, with the reason (issue #139). It reads the PERSISTED trail of
+        the queue item (ADR-0040), not memory, so the report is still there
+        after a restart — the previous design kept the only evidence in memory
+        and a container restart erased it. Paths are relative to the source
+        root, the same label the progress and the queue screen use. The trail is
+        capped at write time, so a pathological library answers with its most
+        recent problems, newest first. A scan that hits a problem finishes as
+        success and still stamps `last_scan`; this report and the `failed`
+        counter of the status are the trace of it.
+      tags: [library]
+      parameters:
+        - $ref: "#/components/parameters/SourceId"
+        - name: limit
+          in: query
+          required: false
+          description: How many problems to return (default 200, max 500).
+          schema: { type: integer, minimum: 1, maximum: 500, default: 200 }
+      responses:
+        "200":
+          description: The problems of the last scan.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ScanProblems" }
+        "404":
+          $ref: "#/components/responses/Error"
+
+  /api/v1/library/{id}/scan/forget:
+    post:
+      operationId: forgetFile
+      summary: Forgets one file of this library (frees its path).
+      description: >
+        Drops the `media_file` row that occupies a path inside this library, so
+        the next scan inserts a clean row for whatever is on disk now (issue
+        #139) — the owner's way out of a conflict without opening SQLite. A row
+        pointing at a path is a CACHE of the disk state, not owner data:
+        deleting it loses no catalog entity, no override and no artwork, and the
+        `media_file_entity` links cascade away to be rebuilt by the next scan.
+        The body takes the path of the report (relative to the source) or an
+        absolute path INSIDE the source; anything else is refused with 422
+        `invalid_path`. Answering `deleted: 0` is not an error — it means the
+        path already had no row.
+      tags: [library]
+      parameters:
+        - $ref: "#/components/parameters/SourceId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ForgetFileRequest" }
+      responses:
+        "200":
+          description: How many rows were dropped.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ForgetFileResult" }
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+
   /api/v1/library/browse:
     get:
       operationId: browseLibraryPath
@@ -4997,12 +5065,59 @@ components:
             library (briefing 0085). An explicit `null` in the body
             CLEARS the override (goes back to inheriting the global one); an ABSENT field
             leaves it unchanged.
+    ScanProblems:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: >
+            The files that did not enter the catalog in the last scan, newest
+            first, with the reason the scan gave (issue #139).
+          items: { $ref: "#/components/schemas/ScanProblem" }
+    ScanProblem:
+      type: object
+      required: [path, reason]
+      properties:
+        path:
+          type: string
+          description: Path of the file, relative to the source root.
+        reason:
+          type: string
+          description: Why the file did not enter the catalog.
+    ForgetFileRequest:
+      type: object
+      required: [path]
+      properties:
+        path:
+          type: string
+          description: >
+            Path of the file to forget: relative to the source root (as the
+            problems report gives it) or absolute, but always INSIDE the source.
+    ForgetFileResult:
+      type: object
+      required: [deleted]
+      properties:
+        deleted:
+          type: integer
+          description: >
+            How many media_file rows were dropped. 0 means the path already had
+            no row, which is not an error — the path is free, which is what was
+            asked.
     ScanStatus:
       type: object
       required: [running, files_seen, files_total]
       properties:
         running: { type: boolean }
         files_seen: { type: integer }
+        failed:
+          type: integer
+          default: 0
+          description: >
+            Files that did NOT enter the catalog in the last run (issue #139):
+            unreadable facts or a write that failed. A scan with failures still
+            finishes as success and stamps `last_scan`; this counter and
+            `GET .../scan/problems` are the trace of it.
         files_total: { type: integer }
         started_at: { type: [string, "null"] }
         last_error: { type: string }

@@ -20,6 +20,7 @@ package scanner
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"sync"
 	"time"
@@ -172,8 +173,12 @@ type Status struct {
 	Running    bool
 	FilesSeen  int
 	FilesTotal int
-	StartedAt  time.Time
-	LastError  string
+	// Failed is the number of files that did NOT enter the catalog in the last
+	// run (issue #139): unreadable facts or a write that failed. It comes from the
+	// queue item counters, so it survives a restart along with the trajectory.
+	Failed    int
+	StartedAt time.Time
+	LastError string
 	// CurrentItem/StepLabel/Elapsed carry the observability of the run to the
 	// API (ADR-0040): the file being processed right now, the post-scan stage
 	// label, and how long it has been running. Empty/zero when unknown.
@@ -415,8 +420,15 @@ func (m *Manager) Executar(ctx context.Context, refID string, _ string, progress
 	if err != nil {
 		return "", err
 	}
-	if err := m.executarScan(ctx, source, progresso); err != nil {
+	problemas, err := m.executarScan(ctx, source, progresso)
+	if err != nil {
 		return "", err
+	}
+	// The scan SUCCEEDS with problems (issue #139): one file the catalog cannot
+	// accept is a reported outcome, not a failed run. The message carries the
+	// count so the queue screen says it without opening the library.
+	if problemas > 0 {
+		return fmt.Sprintf("%d file(s) could not be indexed", problemas), nil
 	}
 	return "", nil
 }
@@ -446,6 +458,7 @@ func (m *Manager) Status(sourceID string) Status {
 		Running:    qis.Status == execqueue.StatusQueued || qis.Status == execqueue.StatusRunning,
 		FilesSeen:  qis.ProgressCurrent,
 		FilesTotal: qis.ProgressTotal,
+		Failed:     qis.ProgressFailed,
 	}
 
 	// started_at: empty while the item is still 'queued' (it never really

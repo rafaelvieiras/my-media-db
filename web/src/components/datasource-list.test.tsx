@@ -48,7 +48,12 @@ function fetchRouter(sources: Source[], status: ScanStatus) {
   })
 }
 
-const idle: ScanStatus = { running: false, files_seen: 0, files_total: 0 }
+const idle: ScanStatus = {
+  running: false,
+  files_seen: 0,
+  files_total: 0,
+  failed: 0,
+}
 
 // Source fixture — most tests only vary id/path/type/watch_enabled.
 function sourceFixture(over: Partial<Source> = {}): Source {
@@ -95,6 +100,7 @@ describe('DatasourceList', () => {
         running: true,
         files_seen: 5,
         files_total: 10,
+        failed: 0,
       }),
     )
     renderWithClient(<DatasourceList />)

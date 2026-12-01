@@ -20,6 +20,29 @@ func (q *Queries) ApagarMediaFile(ctx context.Context, id string) error {
 	return err
 }
 
+const apagarMediaFilePorPathDaFonte = `-- name: ApagarMediaFilePorPathDaFonte :execrows
+DELETE FROM media_file
+WHERE library_source_id = ? AND path = ?
+`
+
+type ApagarMediaFilePorPathDaFonteParams struct {
+	LibrarySourceID sql.NullString
+	Path            string
+}
+
+// "Forget this file" (issue #139): removes the media_file row that occupies a
+// path inside ONE source, so the next scan inserts a clean row for whatever is on
+// disk now. A row pointing at a path is a CACHE of the disk state, not owner
+// data, and only the owner's own action reaches this query -- no job calls it.
+// The media_file_entity cascade (0009) cleans the links; the entities remain.
+func (q *Queries) ApagarMediaFilePorPathDaFonte(ctx context.Context, arg ApagarMediaFilePorPathDaFonteParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, apagarMediaFilePorPathDaFonte, arg.LibrarySourceID, arg.Path)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const apagarMediaFilesPorFonte = `-- name: ApagarMediaFilesPorFonte :exec
 DELETE FROM media_file
 WHERE library_source_id = ?

@@ -116,6 +116,11 @@ type scanRun struct {
 	progresso  execqueue.Registro
 	filesSeen  int
 	filesTotal int
+	// problemas counts the files that did NOT enter the catalog in this run
+	// (unreadable facts, or a write that failed) -- issue #139. The scan finishes
+	// anyway; the count is the headline of the result and the detail is in the
+	// persisted trail (queue_item_event).
+	problemas int
 	// arquivoAtual is the file being processed right now: the value reported as
 	// Progresso.Item so the screen can name it (ADR-0040).
 	arquivoAtual string
@@ -228,7 +233,7 @@ type fileFacts struct {
 // executarScan runs the complete pipeline of a datasource. progresso is the
 // execqueue callback called for each processed file -- it may be nil (queue
 // bypass in tests, see scanner_test.go).
-func (m *Manager) executarScan(ctx context.Context, source library.Source, progresso execqueue.Registro) error {
+func (m *Manager) executarScan(ctx context.Context, source library.Source, progresso execqueue.Registro) (int, error) {
 	r := &scanRun{
 		m:                m,
 		source:           source,
@@ -249,7 +254,7 @@ func (m *Manager) executarScan(ctx context.Context, source library.Source, progr
 		// The root became unreachable: it signals offline and does NOT mark
 		// anything missing.
 		m.persistirEstado(ctx, source, "offline")
-		return err
+		return r.problemas, err
 	}
 	r.parcial = parcial
 	if parcial {
@@ -266,11 +271,11 @@ func (m *Manager) executarScan(ctx context.Context, source library.Source, progr
 	if err := r.processarLotes(ctx, arquivos); err != nil {
 		// Cancelled/error in the middle: batches already committed persist; we do
 		// not close the lifecycle (no missing at all) nor stamp last_scan.
-		return err
+		return r.problemas, err
 	}
 
 	if err := r.finalizarCicloVida(ctx); err != nil {
-		return err
+		return r.problemas, err
 	}
 
 	// Post-scan (ADR-0031): with the lifecycle CLOSED, the library itself
@@ -279,7 +284,7 @@ func (m *Manager) executarScan(ctx context.Context, source library.Source, progr
 	// down (the catalog is already written and the last_scan has already been
 	// stamped).
 	r.posScan(ctx)
-	return nil
+	return r.problemas, nil
 }
 
 // processarLotes pre-computes the facts of each file (I/O and ffprobe, outside
@@ -306,7 +311,10 @@ func (r *scanRun) processarLotes(ctx context.Context, arquivos []string) error {
 			r.filesSeen++
 			r.reportarProgressoArquivo(r.caminhoRelativo(p))
 			if err != nil {
-				log.Printf("scanner: ignorando %q: %v", p, err)
+				// A file whose facts cannot be read does not enter the catalog, and
+				// that is a REPORTED outcome, not a log line (issue #139): the
+				// owner has to see which files did not make it and why.
+				r.registrarProblema(p, err)
 				continue
 			}
 			fatos = append(fatos, f)
@@ -452,10 +460,22 @@ func montarFacts(root, path string) fileFacts {
 // escreverLote writes a batch of files in a short transaction through the write
 // connection (ADR-0010). Rollback on any error; the commit makes the batch
 // durable.
+//
+// A failure inside the batch is NOT the end of the scan (issue #139). The batch is
+// rolled back and rewritten FILE BY FILE, each in its own transaction, so the
+// error lands on the one file that caused it and the other 24 still commit. That
+// is why only a transaction-level problem (BeginTx/Commit) escapes from here: a
+// file that cannot be written is an outcome the owner sees in the report, not a
+// reason to abandon a library with thousands of files.
 func (r *scanRun) escreverLote(ctx context.Context, fatos []fileFacts) error {
 	if len(fatos) == 0 {
 		return nil
 	}
+	// The batch also records state in MEMORY (the created entities of r.novos).
+	// A rollback has to undo that too, or the post-commit dispatch would try to
+	// match entities that never existed.
+	novosAntes := len(r.novos)
+
 	tx, err := r.m.db.Write.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -464,7 +484,11 @@ func (r *scanRun) escreverLote(ctx context.Context, fatos []fileFacts) error {
 	for _, f := range fatos {
 		if err := r.gravarArquivo(ctx, q, f); err != nil {
 			_ = tx.Rollback()
-			return err
+			r.novos = r.novos[:novosAntes]
+			if cerr := ctx.Err(); cerr != nil {
+				return cerr
+			}
+			return r.escreverLoteIsolado(ctx, fatos)
 		}
 	}
 	if err := tx.Commit(); err != nil {
@@ -476,6 +500,93 @@ func (r *scanRun) escreverLote(ctx context.Context, fatos []fileFacts) error {
 	// real cause of the new item coming out raw in production (Nov 8, 2026).
 	r.despacharNovos(ctx)
 	return nil
+}
+
+// escreverLoteIsolado is the fallback of escreverLote once the batch failed: the
+// same files, one transaction each. It runs on a COPY of the run with EMPTY
+// caches, because the ids the aborted batch left in memory (entities, series,
+// albums) were never committed -- reusing them would only produce a second
+// failure, this time a foreign key one. An empty cache costs a few extra reads and
+// resolves everything from the committed state, which is the only state that
+// survives the rollback.
+func (r *scanRun) escreverLoteIsolado(ctx context.Context, fatos []fileFacts) error {
+	isolado := r.semCaches()
+	// The copy counts its own problems; the run that reports is this one.
+	defer func() { r.problemas += isolado.problemas }()
+	for _, f := range fatos {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := isolado.escreverUm(ctx, f); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// escreverUm writes ONE file in its own transaction. A failure of the write (or of
+// its commit) is recorded as a problem and swallowed; only the lack of a write
+// connection and the cancellation of the context stop the scan.
+func (r *scanRun) escreverUm(ctx context.Context, f fileFacts) error {
+	tx, err := r.m.db.Write.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	q := sqlcgen.New(tx)
+	if gerr := r.gravarArquivo(ctx, q, f); gerr != nil {
+		_ = tx.Rollback()
+		if cerr := ctx.Err(); cerr != nil {
+			return cerr
+		}
+		r.registrarProblema(f.path, gerr)
+		return nil
+	}
+	if cerr := tx.Commit(); cerr != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
+		r.registrarProblema(f.path, cerr)
+		return nil
+	}
+	r.despacharNovos(ctx)
+	return nil
+}
+
+// semCaches returns a copy of the run for the isolated retry of a batch: the
+// source, the timestamp and the reporting surface are the same, the memoization
+// is gone. arquivosPorSerie is a disk count (re-walking it is harmless) and the
+// album cache holds resolutions of the same scan -- none of it is state the scan
+// cannot rebuild from the database.
+func (r *scanRun) semCaches() *scanRun {
+	c := *r
+	c.cache = make(map[string]string)
+	c.serieCache = make(map[string]serieResolvida)
+	c.arquivosPorSerie = make(map[string]int)
+	c.albuns = novoCacheDeAlbuns()
+	c.novos = nil
+	return &c
+}
+
+// registrarProblema records one file that did NOT enter the catalog, without
+// taking the scan down (issue #139). Two destinations, on purpose: the persisted
+// trail of the queue item (queue_item_event, ADR-0040) -- which is what the
+// library screen reads and what survives a restart -- and the process log, for the
+// case where nobody is looking at the screen.
+//
+// The trail is capped per item (execqueue.maxEventosPorItem), so a pathological
+// library reports its most recent problems instead of an unbounded list.
+func (r *scanRun) registrarProblema(caminho string, err error) {
+	r.problemas++
+	rotulo := r.caminhoRelativo(caminho)
+	log.Printf("scanner: %q nao indexado (scan continua): %v", caminho, err)
+	if r.progresso == nil {
+		return
+	}
+	r.progresso.Evento(execqueue.Evento{
+		Status: execqueue.EventoErro,
+		Label:  rotulo,
+		Detail: err.Error(),
+	})
 }
 
 // finalizarCicloVida closes the scan (source reachable): it stamps library_source

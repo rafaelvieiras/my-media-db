@@ -1420,6 +1420,46 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/library/{id}/scan/problems': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Files the last scan could not index.
+     * @description The files that did NOT enter the catalog in the last scan of this library, with the reason (issue #139). It reads the PERSISTED trail of the queue item (ADR-0040), not memory, so the report is still there after a restart — the previous design kept the only evidence in memory and a container restart erased it. Paths are relative to the source root, the same label the progress and the queue screen use. The trail is capped at write time, so a pathological library answers with its most recent problems, newest first. A scan that hits a problem finishes as success and still stamps `last_scan`; this report and the `failed` counter of the status are the trace of it.
+     */
+    get: operations['getScanProblems']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/library/{id}/scan/forget': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Forgets one file of this library (frees its path).
+     * @description Drops the `media_file` row that occupies a path inside this library, so the next scan inserts a clean row for whatever is on disk now (issue #139) — the owner's way out of a conflict without opening SQLite. A row pointing at a path is a CACHE of the disk state, not owner data: deleting it loses no catalog entity, no override and no artwork, and the `media_file_entity` links cascade away to be rebuilt by the next scan. The body takes the path of the report (relative to the source) or an absolute path INSIDE the source; anything else is refused with 422 `invalid_path`. Answering `deleted: 0` is not an error — it means the path already had no row.
+     */
+    post: operations['forgetFile']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/library/browse': {
     parameters: {
       query?: never
@@ -2681,9 +2721,32 @@ export interface components {
       /** @description Override, in days, of the retroactive enrichment throttle of this library (briefing 0085). An explicit `null` in the body CLEARS the override (goes back to inheriting the global one); an ABSENT field leaves it unchanged. */
       retroactive_enrichment_days?: number | null
     }
+    ScanProblems: {
+      /** @description The files that did not enter the catalog in the last scan, newest first, with the reason the scan gave (issue #139). */
+      items: components['schemas']['ScanProblem'][]
+    }
+    ScanProblem: {
+      /** @description Path of the file, relative to the source root. */
+      path: string
+      /** @description Why the file did not enter the catalog. */
+      reason: string
+    }
+    ForgetFileRequest: {
+      /** @description Path of the file to forget: relative to the source root (as the problems report gives it) or absolute, but always INSIDE the source. */
+      path: string
+    }
+    ForgetFileResult: {
+      /** @description How many media_file rows were dropped. 0 means the path already had no row, which is not an error — the path is free, which is what was asked. */
+      deleted: number
+    }
     ScanStatus: {
       running: boolean
       files_seen: number
+      /**
+       * @description Files that did NOT enter the catalog in the last run (issue #139): unreadable facts or a write that failed. A scan with failures still finishes as success and stamps `last_scan`; this counter and `GET .../scan/problems` are the trace of it.
+       * @default 0
+       */
+      failed: number
       files_total: number
       started_at?: string | null
       last_error?: string
@@ -5372,6 +5435,63 @@ export interface operations {
       }
       404: components['responses']['Error']
       409: components['responses']['Error']
+    }
+  }
+  getScanProblems: {
+    parameters: {
+      query?: {
+        /** @description How many problems to return (default 200, max 500). */
+        limit?: number
+      }
+      header?: never
+      path: {
+        /** @description Datasource id. */
+        id: components['parameters']['SourceId']
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description The problems of the last scan. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ScanProblems']
+        }
+      }
+      404: components['responses']['Error']
+    }
+  }
+  forgetFile: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        /** @description Datasource id. */
+        id: components['parameters']['SourceId']
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ForgetFileRequest']
+      }
+    }
+    responses: {
+      /** @description How many rows were dropped. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['ForgetFileResult']
+        }
+      }
+      400: components['responses']['Error']
+      404: components['responses']['Error']
+      422: components['responses']['Error']
     }
   }
   browseLibraryPath: {

@@ -16,6 +16,11 @@ export type CreateSource = components['schemas']['CreateSource']
 // and/or `path` (cascading re-basing of the datasource to a new path).
 export type PatchSource = components['schemas']['PatchSource']
 export type ScanStatus = components['schemas']['ScanStatus']
+// Files the last scan could not index, with the reason (issue #139).
+export type ScanProblems = components['schemas']['ScanProblems']
+export type ScanProblem = components['schemas']['ScanProblem']
+// Answer of "forget this file": how many media_file rows were dropped.
+export type ForgetFileResult = components['schemas']['ForgetFileResult']
 export type StartScan = components['schemas']['StartScan']
 // Folder browser: response of `GET /library/browse`.
 export type BrowseResult = components['schemas']['BrowseResult']
@@ -273,6 +278,35 @@ export async function getScanStatus(id: string): Promise<ScanStatus> {
     `${base}/api/v1/library/${encodeURIComponent(id)}/scan`,
   )
   return lerJson<ScanStatus>(res)
+}
+
+// The files the LAST scan of this library could not index, and why (issue #139).
+// The server reads the persisted trail of the queue item, so the list is still
+// there after a restart — that is why it is a separate call and not part of the
+// status the screen polls.
+export async function getScanProblems(id: string): Promise<ScanProblems> {
+  const res = await fetch(
+    `${base}/api/v1/library/${encodeURIComponent(id)}/scan/problems`,
+  )
+  return lerJson<ScanProblems>(res)
+}
+
+// "Forget this file": drops the media_file row that occupies `path` (relative to
+// the source, as the report gives it) so the next scan inserts a clean row. The
+// catalog entity is not touched.
+export async function forgetFile(
+  id: string,
+  path: string,
+): Promise<ForgetFileResult> {
+  const res = await fetch(
+    `${base}/api/v1/library/${encodeURIComponent(id)}/scan/forget`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path }),
+    },
+  )
+  return lerJson<ForgetFileResult>(res)
 }
 
 // Lists the content (directories only) of an absolute filesystem path that the

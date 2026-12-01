@@ -140,6 +140,15 @@ export const settings = defineDomain({
       scanProgress: 'Scanning… {seen} files seen',
       scanProgressTotal: 'Scanning… {seen} of {total} files seen',
       lastScanFailed: 'Last scan failed: {detail}',
+      scanFailed_one: '{n} file did not enter the catalog',
+      scanFailed_other: '{n} files did not enter the catalog',
+      scanProblemsHint:
+        'Each one still holds its old row in the database. Forget drops that row so the next scan can index the file again; the catalog item is kept.',
+      scanProblemsLoadFailed: 'Could not load the list of files that failed.',
+      forget: 'Forget',
+      forgetTitle:
+        'Drops the database row of this path so the next scan indexes it again',
+      forgetFailed: 'Could not forget this path.',
       reprocessFailed: 'Failed to reprocess',
       reprocessProgress: 'Reprocessing ({phase}): {done}/{total} items…',
       lastReprocess:
@@ -294,6 +303,16 @@ export const settings = defineDomain({
       watch: 'Observar mudanças nesta pasta',
       watchHint:
         '— acelera a detecção de arquivos novos, mas não substitui o scan periódico',
+      scanFailed_one: '{n} arquivo não entrou no catálogo',
+      scanFailed_other: '{n} arquivos não entraram no catálogo',
+      scanProblemsHint:
+        'Cada um ainda ocupa a linha antiga no banco. "Esquecer" apaga essa linha para o próximo scan indexar o arquivo de novo; o item do catálogo é mantido.',
+      scanProblemsLoadFailed:
+        'Não foi possível carregar a lista de arquivos que falharam.',
+      forget: 'Esquecer',
+      forgetTitle:
+        'Apaga a linha deste caminho no banco para o próximo scan indexar de novo',
+      forgetFailed: 'Não foi possível esquecer este caminho.',
       scanProgress: 'Escaneando… {seen} arquivos vistos',
       scanProgressTotal: 'Escaneando… {seen} de {total} arquivos vistos',
       lastScanFailed: 'Último scan falhou: {detail}',
@@ -451,6 +470,16 @@ export const settings = defineDomain({
       watch: 'Vigilar cambios en esta carpeta',
       watchHint:
         '— acelera la detección de archivos nuevos, pero no sustituye el escaneo periódico',
+      scanFailed_one: '{n} archivo no entró en el catálogo',
+      scanFailed_other: '{n} archivos no entraron en el catálogo',
+      scanProblemsHint:
+        'Cada uno todavía ocupa su fila antigua en la base de datos. "Olvidar" borra esa fila para que el próximo escaneo indexe el archivo de nuevo; el elemento del catálogo se mantiene.',
+      scanProblemsLoadFailed:
+        'No fue posible cargar la lista de archivos que fallaron.',
+      forget: 'Olvidar',
+      forgetTitle:
+        'Borra la fila de esta ruta en la base de datos para que el próximo escaneo la indexe de nuevo',
+      forgetFailed: 'No fue posible olvidar esta ruta.',
       scanProgress: 'Escaneando… {seen} archivos vistos',
       scanProgressTotal: 'Escaneando… {seen} de {total} archivos vistos',
       lastScanFailed: 'El último escaneo falló: {detail}',

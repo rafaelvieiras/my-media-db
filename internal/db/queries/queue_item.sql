@@ -210,3 +210,23 @@ LIMIT ?;
 DELETE FROM queue_item_event AS qie
 WHERE qie.queue_item_id = ?
   AND qie.seq <= (SELECT COALESCE(MAX(e.seq), 0) FROM queue_item_event e WHERE e.queue_item_id = ?) - ?;
+
+-- name: ListarEventosErroDoUltimoScan :many
+-- The report of the LAST scan of one source (issue #139): which files did not
+-- enter the catalog, and why. It reads the PERSISTED trail of the queue item
+-- (ADR-0040), not memory -- that is what makes the report survive a restart,
+-- which the old in-memory last_error did not. The trail is capped at write time
+-- (execqueue.maxEventosPorItem), so this answers with the most recent problems of
+-- that run, newest first.
+SELECT e.id, e.queue_item_id, e.seq, e.at, e.status, e.label, e.detail
+FROM queue_item_event AS e
+WHERE e.status = 'error'
+  AND e.queue_item_id = (
+    SELECT q.id
+    FROM queue_item AS q
+    WHERE q.kind = ? AND q.ref_id = ?
+    ORDER BY q.enqueued_at DESC, q.id DESC
+    LIMIT 1
+  )
+ORDER BY e.seq DESC
+LIMIT ?;

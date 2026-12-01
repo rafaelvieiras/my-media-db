@@ -19,6 +19,7 @@ import {
   reprocessStatusQueryOptions,
 } from '@/lib/queries'
 import { EmptyState, ErrorState, LoadingState } from '@/components/query-states'
+import { ScanProblems } from '@/components/scan-problems'
 import { useT } from '@/lib/i18n'
 import type { Translate } from '@/lib/i18n/types'
 
@@ -86,9 +87,11 @@ function DatasourceRow({ source }: { source: Source }) {
     if (rodavaAntes.current && !rodando) {
       queryClient.invalidateQueries({ queryKey: ['entities'] })
       queryClient.invalidateQueries({ queryKey: ['library'] })
+      // The report of what the run could not index is only known at the end.
+      queryClient.invalidateQueries({ queryKey: ['scan-problems', source.id] })
     }
     rodavaAntes.current = rodando
-  }, [status?.running, queryClient])
+  }, [status?.running, queryClient, source.id])
 
   const scanMutation = useMutation({
     mutationFn: () => startScan(source.id),
@@ -209,6 +212,7 @@ function DatasourceRow({ source }: { source: Source }) {
         aplicando={aplicarMutation.isPending}
       />
       <ProgressoScan status={status} erroScan={scanMutation.error} />
+      <ScanProblems sourceId={source.id} failed={status?.failed ?? 0} />
     </li>
   )
 }
@@ -239,6 +243,7 @@ function ProgressoScan({
         running: boolean
         files_seen: number
         files_total: number
+        failed?: number
         last_error?: string
       }
     | undefined
