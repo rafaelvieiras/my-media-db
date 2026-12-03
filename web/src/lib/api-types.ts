@@ -629,7 +629,7 @@ export interface paths {
     put?: never
     /**
      * Writes the artwork physically into the real library folder (briefing 0062).
-     * @description Downloads the artwork to the internal cache (`assetsDir`) if `path_or_uri` is not already materialized there (reuses the 0048 download function) and then writes a physical COPY inside the real library folder, under the canonical Kodi/Emby name computed by `internal/localmedia/naming.go` (bare name if it is the only video/only `is_principal` of the kind in the folder; otherwise prefixed by the video name or a numeric rotation suffix). Atomic write (temporary file + rename). For a candidate that does not exist yet as an `asset` (item of the fanart.tv/TMDB lazy inventory not selected yet), the UI chains a POST .../artwork/select first (which creates the asset) and only then calls this endpoint. 200 with the updated `asset`, with `local_path` filled; 404 if the asset/entity does not exist OR the entity has no present `media_file` (no destination folder); 502 if the download to the cache fails; 503 without a configured assets (cache) directory.
+     * @description Downloads the artwork to the internal cache (`assetsDir`) if `path_or_uri` is not already materialized there (reuses the 0048 download function) and then writes a physical COPY inside the real library folder, under the canonical Kodi/Emby name computed by `internal/localmedia/naming.go` (bare name if it is the only video/only `is_principal` of the kind in the folder; otherwise prefixed by the video name or a numeric rotation suffix). Atomic write (temporary file + rename). For a candidate that does not exist yet as an `asset` (item of the fanart.tv/TMDB lazy inventory not selected yet), the UI chains a POST .../artwork/select first (which creates the asset) and only then calls this endpoint. 200 with the updated `asset`, with `local_path` filled; 404 if the asset/entity does not exist OR the entity has no present `media_file` (no destination folder); 409 `destino_nao_gravavel` when the destination folder exists but refuses a new file (missing permission, a read-only mount) — the message carries the path; 502 if the download to the cache fails; 503 without a configured assets (cache) directory.
      */
     post: operations['materializeAsset']
     delete?: never
@@ -1129,7 +1129,7 @@ export interface paths {
     put?: never
     /**
      * Forces a new query to the artwork provider + materializes what is missing (briefing 0088).
-     * @description Unconditional action of the "Manage" menu (it does not depend on `catalog_completeness`). First it queries the registered `ArteProvider`(s) again (today: fanart.tv) to update the entity artwork inventory (`media_external(source='fanarttv')`); then it reuses the SAME materialization of the `midias_faltantes` periodic job (`MaterializarMidiasFaltantes`, briefing 0064) to write, in the real library folder, the artwork that WINS today for each kind still without `local_path`, and the `.nfo` when absent — the same effect as the job, only immediate and on demand, restricted to this entity. No body. 404 if the entity does not exist.
+     * @description Unconditional action of the "Manage" menu (it does not depend on `catalog_completeness`). First it queries the registered `ArteProvider`(s) again (today: fanart.tv) to update the entity artwork inventory (`media_external(source='fanarttv')`); then it reuses the SAME materialization of the `midias_faltantes` periodic job (`MaterializarMidiasFaltantes`, briefing 0064) to write, in the real library folder, the artwork that WINS today for each kind still without `local_path`, and the `.nfo` when absent — the same effect as the job, only immediate and on demand, restricted to this entity. No body. 404 if the entity does not exist. 409 `destino_nao_gravavel` when the destination folder exists but refuses a new file (missing permission, a read-only mount): nothing is downloaded in that case and the message carries the path.
      */
     post: operations['materializeMissingMedia']
     delete?: never
@@ -1149,7 +1149,7 @@ export interface paths {
     put?: never
     /**
      * (Re)generates and writes the entity .nfo in the real folder (briefing 0062).
-     * @description Builds the XML from the SAME `resolver.Entidade` that `(s *Server) resolverEntity(ctx, id, lang)` already produces (it never duplicates the resolution) and writes `<video-name>.nfo` (movie/episode) or `tvshow.nfo` at the root of the series folder, via atomic write (temporary file + rename). IDEMPOTENT: it always overwrites completely, without merging with an NFO from another origin — it is never read back (one-way export, database authoritative). It updates `entity.nfo_path`/`entity.nfo_written_at`. 404 if the entity does not exist OR has no present `media_file` (no destination folder); nothing is written in that case.
+     * @description Builds the XML from the SAME `resolver.Entidade` that `(s *Server) resolverEntity(ctx, id, lang)` already produces (it never duplicates the resolution) and writes `<video-name>.nfo` (movie/episode) or `tvshow.nfo` at the root of the series folder, via atomic write (temporary file + rename). IDEMPOTENT: it always overwrites completely, without merging with an NFO from another origin — it is never read back (one-way export, database authoritative). It updates `entity.nfo_path`/`entity.nfo_written_at`. 404 if the entity does not exist OR has no present `media_file` (no destination folder); nothing is written in that case. 409 `destino_nao_gravavel` when the destination folder exists but refuses a new file (missing permission, a read-only mount) — the message carries the path, and nothing is written.
      */
     post: operations['writeEntityNfo']
     delete?: never
@@ -4270,6 +4270,7 @@ export interface operations {
         }
       }
       404: components['responses']['Error']
+      409: components['responses']['Error']
       502: components['responses']['Error']
       503: components['responses']['Error']
     }
@@ -4942,6 +4943,7 @@ export interface operations {
         }
       }
       404: components['responses']['Error']
+      409: components['responses']['Error']
     }
   }
   writeEntityNfo: {
@@ -4969,6 +4971,7 @@ export interface operations {
         }
       }
       404: components['responses']['Error']
+      409: components['responses']['Error']
     }
   }
   getEntityTheme: {

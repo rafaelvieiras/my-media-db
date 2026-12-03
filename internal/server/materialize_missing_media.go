@@ -54,10 +54,11 @@ func (s *Server) materializeMissingMediaEntity(w http.ResponseWriter, r *http.Re
 
 	// (2) The SAME materialization of the midias_faltantes job, without changing its logic: it
 	// writes into the real folder the artwork currently winning for each kind still without a
-	// local_path, and the .nfo when it is missing.
+	// local_path, and the .nfo when it is missing. A destination that refuses the write is a
+	// 409 with the path (issue #146), not a 500 and not a 200 with nothing written.
 	artesBaixadas, nfoGravado, err := s.MaterializarMidiasFaltantes(ctx, id)
 	if err != nil {
-		respondErroInterno(w)
+		respondErroLocalmedia(w, err)
 		return
 	}
 

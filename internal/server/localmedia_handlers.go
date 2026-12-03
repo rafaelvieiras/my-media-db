@@ -123,11 +123,20 @@ func (s *Server) materializeAsset(w http.ResponseWriter, r *http.Request) {
 }
 
 // respondErroLocalmedia maps the errors of this file's helpers to the HTTP response:
-// errSemDestino -> 404; anything else -> 500.
+// errSemDestino -> 404; localmedia.ErrDiretorioNaoGravavel -> 409 with the path (issue
+// #146: the destination exists but refuses a new file, which the owner fixes with a chown);
+// anything else -> 500.
 func respondErroLocalmedia(w http.ResponseWriter, err error) {
 	if errors.Is(err, errSemDestino) {
 		writeError(w, http.StatusNotFound, "not_found",
 			"entity sem arquivo presente (sem pasta de destino na biblioteca)")
+		return
+	}
+	// The destination exists but refuses a new file (issue #146): 409 with the path, not a
+	// 500. Nothing about the request was wrong and nothing is broken in the application --
+	// the owner's folder needs a chown/chmod, and the message says which folder.
+	if errors.Is(err, localmedia.ErrDiretorioNaoGravavel) {
+		writeError(w, http.StatusConflict, "destino_nao_gravavel", err.Error())
 		return
 	}
 	respondErroInterno(w)
@@ -1107,7 +1116,8 @@ func (s *Server) BaixarTrailerEntity(ctx context.Context, entityID string) (bool
 // respondErroBaixarTrailer maps the sentinels of baixarTrailerEntityComOpcoes to the HTTP
 // status of the POST .../trailer/download contract: missing entity -> 404; lang outside the
 // allowed ones -> 400; yt-dlp unavailable -> 503; no YouTube trailer on the item -> 422; no
-// destination folder -> 404; trailer already present (without force) -> 409; failure of the
+// destination folder -> 404; destination that refuses a new file -> 409 with the path;
+// trailer already present (without force) -> 409; failure of the
 // download itself -> 502; any other error (database, settings) -> 500.
 func respondErroBaixarTrailer(w http.ResponseWriter, err error) {
 	switch {
@@ -1122,6 +1132,8 @@ func respondErroBaixarTrailer(w http.ResponseWriter, err error) {
 			"nenhum trailer do YouTube disponível para este item")
 	case errors.Is(err, errSemDestino):
 		respondErroLocalmedia(w, errSemDestino)
+	case errors.Is(err, localmedia.ErrDiretorioNaoGravavel):
+		writeError(w, http.StatusConflict, "destino_nao_gravavel", err.Error())
 	case errors.Is(err, errTrailerJaExiste):
 		writeError(w, http.StatusConflict, "ja_existe",
 			"trailer já baixado (use force=true para re-baixar)")
@@ -1366,6 +1378,8 @@ func respondErroBaixarTema(w http.ResponseWriter, err error) {
 			"nenhum candidato de tema musical disponível para este item")
 	case errors.Is(err, errSemDestino):
 		respondErroLocalmedia(w, errSemDestino)
+	case errors.Is(err, localmedia.ErrDiretorioNaoGravavel):
+		writeError(w, http.StatusConflict, "destino_nao_gravavel", err.Error())
 	case errors.Is(err, errTemaJaExiste):
 		writeError(w, http.StatusConflict, "ja_existe",
 			"tema musical já presente (apague o arquivo manualmente para re-baixar)")

@@ -52,6 +52,27 @@ The local fields the owner or Kodi wrote (rating, watched, play count, resume, d
 any unrecognized tag) are preserved **per block**, matched by `<season>`/`<episode>`; a legacy
 single-block file is matched to the first episode of the file.
 
+## A destination that refuses the write is a failure, never a silence
+
+Every write in this flow goes through `localmedia.EscreverArquivoAtomico` (a temporary file in
+the same directory plus `rename`) and every read-only question about a folder goes through
+`localmedia.VerificarGravavel`. When the destination exists but refuses a new file — no
+permission for the uid MyMediaDB runs as, a read-only mount — the error carries the sentinel
+`localmedia.ErrDiretorioNaoGravavel` and the path that refused the write. Three consequences:
+
+- the `midias_faltantes` job **counts the entity as a failure**, narrates the reason in the
+  trail and names the first failing path in its summary (it used to log and drop it, so a
+  folder that refused every write produced a run with zero failures);
+- the on-demand endpoints (`POST .../nfo`, `.../assets/{assetId}/materialize`,
+  `.../materialize-missing-media`, `.../trailer/download`, `.../theme/download`) answer
+  **409 `destino_nao_gravavel`** with the path, instead of a generic 500;
+- the artwork download is **not even attempted** when the pre-flight fails: the permission
+  question is answered before any network work, the same rule #79 applied to a destination
+  that does not exist.
+
+The check walks up to the nearest existing ancestor, because a season folder is created with
+the first episode NFO. It never creates a directory or a probe file to answer.
+
 ## Open decisions (see [11](11-open-decisions.md))
 
 - Template engine vs direct struct→XML serialization.
