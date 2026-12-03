@@ -32,10 +32,9 @@ type materializadorFake struct {
 
 func (f *materializadorFake) MaterializarMidiasFaltantes(_ context.Context, entityID string) ([]string, bool, error) {
 	f.chamadas = append(f.chamadas, entityID)
-	if err := f.errPorID[entityID]; err != nil {
-		return nil, false, err
-	}
-	return f.artesPorID[entityID], f.nfoPorID[entityID], nil
+	// The three results are returned independently on purpose: a real entity can have its
+	// poster written and its NFO refused, which is exactly the partial case #146 is about.
+	return f.artesPorID[entityID], f.nfoPorID[entityID], f.errPorID[entityID]
 }
 
 // contadorMissingFake is a fake ContadorMissing, without touching the database.
@@ -85,8 +84,9 @@ func TestExecutarProcessaTodasEResume(t *testing.T) {
 }
 
 // TestExecutarErroDeUmaEntityNaoAbortaAsDemais: a failure on ONE entity
-// (network/disk) does not prevent the others from being processed --
-// best-effort.
+// (disk/permission) does not prevent the others from being processed. The failing
+// entity is COUNTED and named in the summary (issue #146) -- it used to be only
+// logged, so a folder that refused every write produced a green run.
 func TestExecutarErroDeUmaEntityNaoAbortaAsDemais(t *testing.T) {
 	entities := &entityListerFake{ids: []string{"e1", "e2"}}
 	mat := &materializadorFake{
@@ -108,6 +108,62 @@ func TestExecutarErroDeUmaEntityNaoAbortaAsDemais(t *testing.T) {
 	}
 	if !strings.Contains(msg, "1 processada") {
 		t.Errorf("mensagem %q deveria reportar 1 processada com sucesso", msg)
+	}
+}
+
+// TestExecutarResumoNomeiaAPrimeiraFalha: the failure clause carries the first
+// failing entity and its reason (issue #146) -- a bare count made the owner open
+// the run to find out which folder needed a chown. The reason is collapsed to a
+// single bounded line, so a multi-error (errors.Join) does not push the rest of the
+// summary out of the UI.
+func TestExecutarResumoNomeiaAPrimeiraFalha(t *testing.T) {
+	entities := &entityListerFake{ids: []string{"e1"}}
+	falha := errors.New("localmedia: o diretório de destino não aceita escrita: \"/media/videos/Filmes/X\": permission denied\n\nfanart: permission denied")
+	mat := &materializadorFake{errPorID: map[string]error{"e1": falha}}
+	h := New(entities, mat, &contadorMissingFake{}, &tituladorFake{
+		tituloPorID: map[string]string{"e1": "Um Filme"},
+	})
+
+	msg, err := h.Executar(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("Executar: %v", err)
+	}
+	if !strings.Contains(msg, "primeira: Um Filme: localmedia") {
+		t.Errorf("mensagem %q deveria nomear a primeira falha com o título da entity", msg)
+	}
+	if strings.Contains(msg, "\n") {
+		t.Errorf("mensagem %q não pode conter quebra de linha", msg)
+	}
+	if !strings.Contains(msg, "/media/videos/Filmes/X") {
+		t.Errorf("mensagem %q deveria carregar o caminho que recusou a escrita", msg)
+	}
+}
+
+// TestExecutarContaArteEscritaMesmoComFalha: an entity whose poster was written
+// and whose NFO was refused counts as a failure AND contributes the poster to the
+// arithmetic -- dropping the count made a partly written library look emptier than
+// it is (issue #146).
+func TestExecutarContaArteEscritaMesmoComFalha(t *testing.T) {
+	entities := &entityListerFake{ids: []string{"e1"}}
+	mat := &materializadorFake{
+		artesPorID: map[string][]string{"e1": {"poster", "fanart"}},
+		nfoPorID:   map[string]bool{"e1": false},
+		errPorID:   map[string]error{"e1": errors.New("nfo: permission denied")},
+	}
+	h := New(entities, mat, &contadorMissingFake{}, nil)
+
+	msg, err := h.Executar(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("Executar: %v", err)
+	}
+	if !strings.Contains(msg, "2 artes materializadas") {
+		t.Errorf("mensagem %q deveria contar as 2 artes gravadas antes da falha", msg)
+	}
+	if !strings.Contains(msg, "1 falha") {
+		t.Errorf("mensagem %q deveria contar a falha", msg)
+	}
+	if !strings.Contains(msg, "0 processadas") {
+		t.Errorf("mensagem %q não deveria contar a entity como processada", msg)
 	}
 }
 

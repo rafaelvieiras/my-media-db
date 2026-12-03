@@ -1153,7 +1153,9 @@ paths:
         a POST .../artwork/select first (which creates the asset) and only then calls this
         endpoint. 200 with the updated `asset`, with `local_path` filled; 404 if
         the asset/entity does not exist OR the entity has no present `media_file`
-        (no destination folder); 502 if the download to the cache fails; 503 without a
+        (no destination folder); 409 `destino_nao_gravavel` when the destination folder
+        exists but refuses a new file (missing permission, a read-only mount) — the
+        message carries the path; 502 if the download to the cache fails; 503 without a
         configured assets (cache) directory.
       tags: [entities]
       parameters:
@@ -1166,6 +1168,8 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Asset" }
         "404":
+          $ref: "#/components/responses/Error"
+        "409":
           $ref: "#/components/responses/Error"
         "502":
           $ref: "#/components/responses/Error"
@@ -1975,7 +1979,10 @@ paths:
         to write, in the real library folder, the artwork that WINS today
         for each kind still without `local_path`, and the `.nfo` when absent — the same
         effect as the job, only immediate and on demand, restricted to this
-        entity. No body. 404 if the entity does not exist.
+        entity. No body. 404 if the entity does not exist. 409 `destino_nao_gravavel`
+        when the destination folder exists but refuses a new file (missing permission,
+        a read-only mount): nothing is downloaded in that case and the message carries
+        the path.
       tags: [entities]
       parameters:
         - $ref: "#/components/parameters/EntityId"
@@ -1987,6 +1994,8 @@ paths:
               schema:
                 { $ref: "#/components/schemas/MaterializeMissingMediaResult" }
         "404":
+          $ref: "#/components/responses/Error"
+        "409":
           $ref: "#/components/responses/Error"
 
   /api/v1/entities/{id}/nfo:
@@ -2002,7 +2011,9 @@ paths:
         from another origin — it is never read back (one-way export, database
         authoritative). It updates `entity.nfo_path`/`entity.nfo_written_at`. 404 if
         the entity does not exist OR has no present `media_file` (no destination
-        folder); nothing is written in that case.
+        folder); nothing is written in that case. 409 `destino_nao_gravavel` when the
+        destination folder exists but refuses a new file (missing permission, a
+        read-only mount) — the message carries the path, and nothing is written.
       tags: [entities]
       parameters:
         - $ref: "#/components/parameters/EntityId"
@@ -2014,6 +2025,8 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/NfoWriteResult" }
         "404":
+          $ref: "#/components/responses/Error"
+        "409":
           $ref: "#/components/responses/Error"
 
   /api/v1/entities/{id}/theme:

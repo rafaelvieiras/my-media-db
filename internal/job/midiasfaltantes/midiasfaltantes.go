@@ -38,7 +38,9 @@ type EntityLister interface {
 // (montarGruposArtwork), and never picks a new candidate. artesBaixadas lists
 // the kinds effectively materialized in this call (empty when nothing was
 // missing or there was no candidate); nfoGravado indicates whether the .nfo was
-// (re)written (only when it was absent).
+// (re)written (only when it was absent). err is non-nil when something the OWNER has to
+// fix stopped a write -- today: a destination directory that refuses a new file
+// (localmedia.ErrDiretorioNaoGravavel). A failed download is not an error here.
 type Materializador interface {
 	MaterializarMidiasFaltantes(ctx context.Context, entityID string) (artesBaixadas []string, nfoGravado bool, err error)
 }
@@ -106,10 +108,12 @@ var _ job.HandlerComProgresso = (*Handler)(nil)
 // pagination -- the real cost is network/download, not iterating the database,
 // the same reasoning that shaped this job) and summarizes how many were
 // processed, how many arts were downloaded in total and how many NFOs were
-// written. A failure ON ONE entity (network, disk) does not abort the others --
-// best-effort, it only logs and moves on (same spirit as the rest of the job
-// system); an error is only returned if the listing of eligible entities itself
-// fails (with no universe there is nothing to process).
+// written. A failure ON ONE entity (disk, database) does not abort the others --
+// the loop moves on, but the failure is COUNTED, narrated in the trail with its reason and
+// named in the summary (issue #146): it used to be only logged, so a folder that refused
+// every write produced a green run with zero failures. A failed DOWNLOAD is still
+// absorbed before it reaches here. An error is only returned if the listing of eligible
+// entities itself fails (with no universe there is nothing to process).
 // Executar is the plain Handler entry point: without a queue behind it (tests,
 // direct call) the narration is discarded and the pipeline is literally the same
 // method.
@@ -138,20 +142,28 @@ func (h *Handler) executar(ctx context.Context, _ json.RawMessage, p *job.Progre
 	p.Contagem(0, len(ids))
 
 	var processadas, artesTotal, nfosGravados, falhas, semPendencias int
+	primeiraFalha := ""
 	for i, id := range ids {
 		rotulo := h.rotulo(ctx, id)
 		p.Item(rotulo)
 		artes, nfo, err := h.materializador.MaterializarMidiasFaltantes(ctx, id)
+		// The counters are updated BEFORE the error branch: an entity whose poster was
+		// written and whose NFO failed is a failure for the trail (the folder needs the
+		// owner's attention) and still a poster for the arithmetic -- dropping the count made
+		// a partly written library look emptier than it is (issue #146).
+		artesTotal += len(artes)
+		if nfo {
+			nfosGravados++
+		}
 		if err != nil {
 			falhas++
 			p.Falhou(rotulo, err)
-			log.Printf("midias_faltantes: falha ao materializar a entity %q (best-effort, ignorado): %v", id, err)
+			if primeiraFalha == "" {
+				primeiraFalha = resumirFalha(rotulo, err)
+			}
+			log.Printf("midias_faltantes: falha ao materializar a entity %q: %v", id, err)
 		} else {
 			processadas++
-			artesTotal += len(artes)
-			if nfo {
-				nfosGravados++
-			}
 			if !h.registrarDesfecho(p, rotulo, artes, nfo) {
 				semPendencias++
 			}
@@ -186,7 +198,7 @@ func (h *Handler) executar(ctx context.Context, _ json.RawMessage, p *job.Progre
 		}
 	}
 
-	return montarMensagem(len(ids), processadas, artesTotal, nfosGravados, falhas, missing), nil
+	return montarMensagem(len(ids), processadas, artesTotal, nfosGravados, falhas, primeiraFalha, missing), nil
 }
 
 // registrarDesfecho tells the trail what happened to ONE entity that did not
@@ -242,7 +254,11 @@ func (h *Handler) rotulo(ctx context.Context, id string) string {
 // time -- a sign that the eligible universe of this execution may have been left
 // incomplete by a race with another job (e.g. saude_biblioteca) over the same
 // remote mount. missing < 0 (count not determined) or == 0 appends nothing.
-func montarMensagem(total, processadas, artesTotal, nfosGravados, falhas int, missing int64) string {
+//
+// The failure clause carries the FIRST failing entity and its reason (issue #146): a bare
+// count made the owner open the run to find out what broke, and the reason is usually a
+// path that needs a chown.
+func montarMensagem(total, processadas, artesTotal, nfosGravados, falhas int, primeiraFalha string, missing int64) string {
 	base := fmt.Sprintf("%s, %s, %s, %s",
 		job.Plural(total, "entity elegível", "entities elegíveis"),
 		job.Plural(processadas, "processada", "processadas"),
@@ -250,10 +266,26 @@ func montarMensagem(total, processadas, artesTotal, nfosGravados, falhas int, mi
 		job.Plural(nfosGravados, "NFO gravado", "NFOs gravados"))
 	if falhas > 0 {
 		base = fmt.Sprintf("%s, %s", base, job.Plural(falhas, "falha", "falhas"))
+		if primeiraFalha != "" {
+			base = fmt.Sprintf("%s (primeira: %s)", base, primeiraFalha)
+		}
 	}
 	if missing > 0 {
 		base = fmt.Sprintf("%s, %s em estado 'missing' no momento do scan (pode ter excluído alguma entity deste ciclo)",
 			base, job.Plural(int(missing), "media_file", "media_files"))
 	}
 	return base
+}
+
+// resumirFalha renders ONE failure as a single, bounded line: the entity label plus the
+// reason, with the newlines collapsed (errors.Join puts one per line) and the whole thing
+// capped so a long path cannot push the rest of the summary out of the UI. The full reason
+// stays in the trail row (Progresso.Falhou) and in the log.
+func resumirFalha(rotulo string, err error) string {
+	const limite = 200
+	motivo := strings.Join(strings.Fields(err.Error()), " ")
+	if r := []rune(motivo); len(r) > limite {
+		motivo = string(r[:limite]) + "…"
+	}
+	return fmt.Sprintf("%s: %s", rotulo, motivo)
 }

@@ -14,6 +14,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
@@ -99,11 +100,13 @@ func (s *Server) ListarEntitiesComMediaFilePresente(ctx context.Context) ([]stri
 // (montarGruposArtwork aggregator) of each kind of kindsMidiasFaltantes still
 // without local_path, and the NFO when entity.nfo_path is null -- the body of the
 // midias_faltantes job, also callable in isolation (non-HTTP, that is what
-// internal/job/midiasfaltantes.Materializador consumes). An error only
-// propagates on a real READ failure of the entity (database down); punctual failures of
-// download/materialization of ONE kind or of the NFO are logged and
-// skipped (best-effort -- same spirit as the rest of the job system),
-// they never abort the others.
+// internal/job/midiasfaltantes.Materializador consumes). An error
+// propagates on a real READ failure of the entity (database down) AND on a WRITE
+// failure (issue #146): until then a folder that refused the write was logged and
+// dropped, the job counted zero failures and every run reported success over a
+// library that received nothing. A failed download stays best-effort (errBaixarArte is
+// absorbed in materializarKindVencedor): "the network did not answer" is not the same
+// as "the folder is not writable", and only the second one is the owner's to fix.
 func (s *Server) MaterializarMidiasFaltantes(ctx context.Context, entityID string) (artesBaixadas []string, nfoGravado bool, err error) {
 	ent, err := s.leitura().ObterEntity(ctx, entityID)
 	if err != nil {
@@ -120,11 +123,25 @@ func (s *Server) MaterializarMidiasFaltantes(ctx context.Context, entityID strin
 	// before discovering that was 301 network fetches per run that wrote nothing and were
 	// reported as success. "No destination" is a legitimate no-op (an entity whose only
 	// media_file vanished, music without an owned track): false without an error.
-	if _, _, _, ok, derr := s.resolverDestino(ctx, ent); derr != nil {
+	//
+	// The destination that EXISTS but refuses a new file is the opposite of that no-op and is
+	// answered before downloading too (issue #146): it is a permission finding about one
+	// folder, and no amount of network work fixes it.
+	dirDestino, _, _, ok, derr := s.resolverDestino(ctx, ent)
+	if derr != nil {
 		return nil, false, derr
 	} else if !ok {
 		return nil, false, nil
 	}
+	if err := localmedia.VerificarGravavel(dirDestino); err != nil {
+		return nil, false, err
+	}
+
+	// A failure on ONE kind never stops the others: the entity is reported as failed (the
+	// caller counts it and narrates the reason), but everything that could be written is
+	// written. Before this, each failure was logged and thrown away, so a partly written
+	// folder and a fully written one looked the same from the outside.
+	var falhas []error
 
 	// materializarPosterDeArtista runs BEFORE the kindsMidiasFaltantes loop on purpose:
 	// it uses the NOT-YET-MATERIALIZED winner of the `thumb` kind (with SrcURL, to
@@ -132,7 +149,7 @@ func (s *Server) MaterializarMidiasFaltantes(ctx context.Context, entityID strin
 	// "thumb") would already have materialized the thumb as a LOCAL asset without SrcURL,
 	// and the alias would find nothing to download.
 	if ok, kerr := s.materializarPosterDeArtista(ctx, ent, grupos); kerr != nil {
-		log.Printf("midias_faltantes: falha ao materializar o poster da entity artista %q (best-effort, ignorado): %v", entityID, kerr)
+		falhas = append(falhas, fmt.Errorf("%s: %w", kindPoster, kerr))
 	} else if ok {
 		artesBaixadas = append(artesBaixadas, kindPoster)
 	}
@@ -146,7 +163,10 @@ func (s *Server) MaterializarMidiasFaltantes(ctx context.Context, entityID strin
 		}
 		ok, kerr := s.materializarKindVencedor(ctx, ent, kind, grupos)
 		if kerr != nil {
-			log.Printf("midias_faltantes: falha ao materializar o kind %q da entity %q (best-effort, ignorado): %v", kind, entityID, kerr)
+			if errors.Is(kerr, errSemDestino) {
+				continue // legitimate no-op: the folder vanished between the two resolutions (see materializarAssetOuCache)
+			}
+			falhas = append(falhas, fmt.Errorf("%s: %w", kind, kerr))
 			continue
 		}
 		if ok {
@@ -155,10 +175,10 @@ func (s *Server) MaterializarMidiasFaltantes(ctx context.Context, entityID strin
 	}
 
 	nfoGravado, nerr := s.gravarNFOSeFaltante(ctx, ent, grupos)
-	if nerr != nil {
-		log.Printf("midias_faltantes: falha ao gravar o NFO da entity %q (best-effort, ignorado): %v", entityID, nerr)
+	if nerr != nil && !errors.Is(nerr, errSemDestino) {
+		falhas = append(falhas, fmt.Errorf("nfo: %w", nerr))
 	}
-	return artesBaixadas, nfoGravado, nil
+	return artesBaixadas, nfoGravado, errors.Join(falhas...)
 }
 
 // materializarKindVencedor takes the FIRST item of the aggregator

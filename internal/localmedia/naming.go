@@ -586,21 +586,29 @@ func ExclusiveFolderByNames(nomes []string) bool {
 func PastaExclusivaPorContagem(n int) bool { return n == 1 }
 
 // EscreverArquivoAtomico writes `dados` to `destino` through a temporary file
-// in the SAME directory (suffix ".tmp-<random>") + os.Rename — the only I/O
-// point of this package. It never lets a reader see a partial write nor leaves
+// in the SAME directory (suffix ".tmp-<random>") + os.Rename — the only place
+// this package WRITES (gravavel.go only asks questions). It never lets a reader
+// see a partial write nor leaves
 // an orphan `.tmp-*` behind on failure (the temporary file is removed on any
 // error before a successful rename, see doc 09). It creates the destination
 // directory if it does not exist yet (same pattern as
 // gravarBinarioAsset/escreverAtomico in internal/server, duplicated here so the
 // package does not depend on internal/server).
+//
+// A directory that refuses the new file (missing, not a directory, no permission, a
+// read-only mount) comes back as ErroDiretorioNaoGravavel instead of a bare
+// *os.PathError: that is what lets the HTTP layer answer "the destination cannot be
+// written" instead of a generic 500, and the job count a failure instead of nothing
+// (issue #146). The other steps (write, close, rename) keep their raw error — they are
+// "the write started and did not finish", not "this folder refuses files".
 func EscreverArquivoAtomico(destino string, dados []byte) error {
 	dir := filepath.Dir(destino)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
+		return erroDeDestino(dir, err)
 	}
 	tmp, err := os.CreateTemp(dir, filepath.Base(destino)+".tmp-*")
 	if err != nil {
-		return err
+		return erroDeDestino(dir, err)
 	}
 	// os.CreateTemp creates the file with 0600 and the rename keeps the mode: without this,
 	// every .nfo and every artwork file that MyMediaDB writes stays unreadable to a Kodi/Jellyfin
