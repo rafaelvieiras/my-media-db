@@ -329,6 +329,20 @@ WHERE type = ? AND title = ?
 ORDER BY created_at, id
 LIMIT 1;
 
+-- name: ListarEntitiesPorTituloTipo :many
+-- Every entity of that (type, title), so the caller can pick the one whose year does not
+-- contradict the folder (issue #155). The `:one` variant above cannot be used for that: when
+-- two shows share a title (a remake, or a translated title equal to another show's), the year
+-- is the only thing that tells them apart, and a single row hides the choice. Ordered by
+-- created_at (stable), the same order the single-row query used.
+SELECT id, type, title, original_title, description, release_date,
+    status, tags_json, external_ids_json, extension_data_json,
+    created_at, updated_at, external_id_tmdb, external_id_imdb, original_language, external_id_tvdb, last_external_match_attempt_at, nfo_path, nfo_written_at,
+    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid
+FROM entity
+WHERE type = ? AND title = ?
+ORDER BY created_at, id;
+
 -- name: ListarEntities :many
 SELECT id, type, title, original_title, description, release_date,
     status, tags_json, external_ids_json, extension_data_json,
