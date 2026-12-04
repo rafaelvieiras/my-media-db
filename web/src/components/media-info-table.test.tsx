@@ -142,4 +142,38 @@ describe('MediaInfoTable', () => {
     // One "default" badge, on the 2160p row.
     expect(screen.getAllByText('default')).toHaveLength(1)
   })
+
+  it('does not call a single file a version just because its name carries a suffix', async () => {
+    // Measured on production (#152): "a-ha … (2011)/a-ha … (2011) - 1080p 10.1 Mbps - 2ch.mkv"
+    // is ONE file, and the standard's rule reads "- 1080p 10.1 Mbps - 2ch" as its label.
+    // With one version there is nothing to tell apart, so no version badge is shown at all.
+    const files: MediaFile[] = [
+      {
+        id: 'solo',
+        path: '/mnt/shows/a-ha (2011)/a-ha (2011) - 1080p 10.1 Mbps - 2ch.mkv',
+        size: 1000,
+        edition: null,
+        part_no: null,
+        state: 'present' as const,
+        mediainfo: null,
+        version_label: '1080p 10.1 Mbps - 2ch',
+        version_rank: 1,
+        version_total: 1,
+        is_default_version: true,
+      },
+    ]
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(filesResponse(files)))
+
+    renderWithClient(<MediaInfoTable entityId="e1" />)
+
+    await waitFor(() =>
+      expect(
+        screen.getByText('a-ha (2011) - 1080p 10.1 Mbps - 2ch.mkv'),
+      ).toBeInTheDocument(),
+    )
+    expect(screen.queryByText('1080p 10.1 Mbps - 2ch')).not.toBeInTheDocument()
+    expect(screen.queryByText('Version 1 of 1')).not.toBeInTheDocument()
+    expect(screen.queryByText('default')).not.toBeInTheDocument()
+    expect(screen.queryByText(/versions on disk/)).not.toBeInTheDocument()
+  })
 })
