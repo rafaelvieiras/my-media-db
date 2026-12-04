@@ -550,6 +550,12 @@ type Querier interface {
 	// dedupe stayed limited to tmdb/imdb/tvdb and an artist already cataloged another
 	// way (tree import, track scan) could get a SECOND entity for the same MBID.
 	ListarEntitiesPorMbidExcetoId(ctx context.Context, arg ListarEntitiesPorMbidExcetoIdParams) ([]Entity, error)
+	// Every entity of that (type, title), so the caller can pick the one whose year does not
+	// contradict the folder (issue #155). The `:one` variant above cannot be used for that: when
+	// two shows share a title (a remake, or a translated title equal to another show's), the year
+	// is the only thing that tells them apart, and a single row hides the choice. Ordered by
+	// created_at (stable), the same order the single-row query used.
+	ListarEntitiesPorTituloTipo(ctx context.Context, arg ListarEntitiesPorTituloTipoParams) ([]Entity, error)
 	// Mirrors ObterEntityPorTmdb, but returns ALL entities with that id (except
 	// alvo_id) instead of :one -- fixes the bug where already corrupted data
 	// (two entities with the SAME external_id_tmdb, pre-existing before the

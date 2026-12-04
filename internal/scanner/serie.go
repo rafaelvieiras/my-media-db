@@ -34,6 +34,7 @@ import (
 	"github.com/rafaelvieiras/my-media-db/internal/db/sqlcgen"
 	"github.com/rafaelvieiras/my-media-db/internal/enrich"
 	"github.com/rafaelvieiras/my-media-db/internal/localmedia"
+	"github.com/rafaelvieiras/my-media-db/internal/matching"
 	"github.com/rafaelvieiras/my-media-db/internal/naming"
 	"github.com/rafaelvieiras/my-media-db/internal/tvext"
 	"github.com/rafaelvieiras/my-media-db/internal/tvmatch"
@@ -204,7 +205,7 @@ func (r *scanRun) resolverSerieMiss(ctx context.Context, serieFolder, serieNome 
 	if res, ok := r.m.tentarImportarSeriePorID(ctx, folderInfo, r.langsPermitidos(ctx)); ok {
 		return res
 	}
-	if id, ok := acharSerieResolvidaPorTitulo(ctx, q, serieNome); ok {
+	if id, ok := acharSerieResolvidaPorTitulo(ctx, q, serieNome, folderInfo.Year); ok {
 		return serieResolvida{serieID: id, index: r.m.carregarIndex(ctx, id), conf: confSerieEp}
 	}
 
@@ -352,20 +353,27 @@ func referenciaDaPasta(info naming.Info) (fonte, id string, ok bool) {
 	return "", "", false
 }
 
-// acharSeriePorTitulo looks the series up in the catalog by the pair (type='tv',
-// title), to reuse a series imported in a previous scan without a new round-trip to
-// the provider. WITHOUT a status filter, on purpose: it is used EXCLUSIVELY by
-// acharOuCriarDraftSerie (find-or-create of the review draft), which needs to keep
-// finding the SAME draft already created so as not to duplicate it on every scan.
-// The RESOLUTION path (resolverSerieMiss) uses acharSerieResolvidaPorTitulo below,
-// which filters drafts out -- do NOT reuse this function there.
-func acharSeriePorTitulo(ctx context.Context, q *sqlcgen.Queries, nome string) (string, bool) {
+// acharDraftSeriePorTitulo looks the DRAFT series up in the catalog by the pair (type='tv',
+// title). Used EXCLUSIVELY by acharOuCriarDraftSerie (find-or-create of the review draft),
+// which needs to keep finding the SAME draft already created so as not to duplicate it on
+// every scan — so there is deliberately NO year filter here: a draft has no identity, hence no
+// year to contradict.
+//
+// It does filter by STATUS, and that is the fix of issue #155: the resolution path
+// (acharSerieResolvidaPorTitulo) is not the only door that answers by title, and this one used
+// to hand back a catalogued series as if it were the anchor of an unresolved folder.
+func acharDraftSeriePorTitulo(ctx context.Context, q *sqlcgen.Queries, nome string) (string, bool) {
 	if nome == "" {
 		return "", false
 	}
-	e, err := q.ObterEntityPorTituloTipo(ctx, sqlcgen.ObterEntityPorTituloTipoParams{Type: tipoSerieTV, Title: nome})
-	if err == nil {
-		return e.ID, true
+	es, err := q.ListarEntitiesPorTituloTipo(ctx, sqlcgen.ListarEntitiesPorTituloTipoParams{Type: tipoSerieTV, Title: nome})
+	if err != nil {
+		return "", false
+	}
+	for _, e := range es {
+		if e.Status == "draft" {
+			return e.ID, true
+		}
 	}
 	return "", false
 }
@@ -378,25 +386,67 @@ func acharSeriePorTitulo(ctx context.Context, q *sqlcgen.Queries, nome string) (
 // auto-import attempt (tentarImportarSerie was never reached again once the draft
 // existed). "", false both for "did not find it" and for "found it, but it is a
 // draft".
-func acharSerieResolvidaPorTitulo(ctx context.Context, q *sqlcgen.Queries, nome string) (string, bool) {
+//
+// THE YEAR IS AN INVARIANT OF THE ATTACH (issue #155). This shortcut reuses a cataloged
+// series by NAME alone, without asking any provider -- and it used to do that even when the
+// folder stated a year the entity contradicts. Measured in production: folder
+// `Series Infantis/A Família Addams (1992)` was attached to the 1964 series, and every one of
+// its 21 files carries match_confidence = 100. A folder whose year differs from the entity's
+// by more than matching.ToleranciaAnoSerie (the same slack the scoring uses) is NOT reused:
+// the caller falls through to the provider search, which does compare the year and can find
+// the right show. A folder that states NO year cannot contradict anything, so it is still
+// reused (that shortcut is what saves a provider trip on every already-cataloged folder).
+func acharSerieResolvidaPorTitulo(ctx context.Context, q *sqlcgen.Queries, nome string, anoDaPasta int) (string, bool) {
 	if nome == "" {
 		return "", false
 	}
-	e, err := q.ObterEntityPorTituloTipo(ctx, sqlcgen.ObterEntityPorTituloTipoParams{Type: tipoSerieTV, Title: nome})
-	if err != nil || e.Status == "draft" {
+	es, err := q.ListarEntitiesPorTituloTipo(ctx, sqlcgen.ListarEntitiesPorTituloTipoParams{Type: tipoSerieTV, Title: nome})
+	if err != nil {
 		return "", false
 	}
-	return e.ID, true
+	// When the folder states a year, only a series whose year is COMPATIBLE can be reused; a
+	// series with no year at all still can (nothing contradicts it, and the shortcut exists to
+	// save the provider trip). Without a year on disk, the first resolved series wins -- the
+	// same order the single-row query used.
+	for _, e := range es {
+		if e.Status == "draft" {
+			continue
+		}
+		if anoDaPasta > 0 {
+			anoDaEntidade := matching.AnoDeReleaseDate(e.ReleaseDate.String)
+			if anoDaEntidade > 0 && !anoCompativel(anoDaEntidade, anoDaPasta) {
+				log.Printf("scanner: a pasta declara %d e a serie %q do catalogo e de %d -- nao reutiliza pelo titulo, vai buscar de novo",
+					anoDaPasta, e.Title, anoDaEntidade)
+				continue
+			}
+		}
+		return e.ID, true
+	}
+	return "", false
 }
 
-// acharOuCriarDraftSerie is the review FALLBACK: it reuses (find) the draft series
-// by title or creates an entity type='tv' status='draft' (unidentified, visible in
-// the review/orphan queue — 0018). It is the NOT NULL anchor of the media_file when
-// the series could not be resolved; it is NOT a "ghost" series with invented
-// episodes. "" only when not even that could be created (the writer then skips the
-// file).
+// anoCompativel is the year invariant of the attach (issue #155): two years agree when they
+// differ by no more than the slack the SCORING already uses (matching.ToleranciaAnoSerie).
+// One rule, one source -- the guard must not be stricter nor looser than the scorer.
+func anoCompativel(anoDaEntidade, anoDaPasta int) bool {
+	diferenca := anoDaEntidade - anoDaPasta
+	return diferenca <= matching.ToleranciaAnoSerie && diferenca >= -matching.ToleranciaAnoSerie
+}
+
+// acharOuCriarDraftSerie is the review FALLBACK: it reuses (find) the DRAFT series by title
+// or creates an entity type='tv' status='draft' (unidentified, visible in the review/orphan
+// queue — 0018). It is the NOT NULL anchor of the media_file when the series could not be
+// resolved; it is NOT a "ghost" series with invented episodes. "" only when not even that
+// could be created (the writer then skips the file).
+//
+// ONLY A DRAFT is reused (issue #155). It used to accept a RESOLVED series with the same title,
+// and that is how a folder whose identity could not be resolved still fed a catalogued series:
+// folder `Series Infantis/A Família Addams (1992)` failed the title shortcut (contradicting
+// year) and then anchored its 21 files on the 1964 series through this very function. A draft
+// has no identity at all, so it can never contradict a folder; a resolved series is not a
+// draft anchor by definition.
 func (r *scanRun) acharOuCriarDraftSerie(ctx context.Context, nome string) string {
-	if id, ok := acharSeriePorTitulo(ctx, sqlcgen.New(r.m.db.Read), nome); ok {
+	if id, ok := acharDraftSeriePorTitulo(ctx, sqlcgen.New(r.m.db.Read), nome); ok {
 		return id
 	}
 	titulo := nome
