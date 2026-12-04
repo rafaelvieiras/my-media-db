@@ -295,9 +295,14 @@ entity            (id, type, title, original_title, description,
 media_file        (id, entity_id→entity, path UNIQUE, content_hash (indexed),
                    size, mtime, edition, part_no, match_confidence,
                    mediainfo_json, state, last_seen, library_source_id→library_source
-                   (indexed), created_at, updated_at)
+                   (indexed), created_at, updated_at, version_label)
                    -- 1:N with entity (versions/qualities/editions); edition=label,
                    -- part_no for stacking (cd1/cd2); see 06 — Identity and matching.
+                   -- version_label (migration 0032, ADR-0050): the label the FILE NAME
+                   --   states inside the movie folder ("2160p", "Director's Cut"), read
+                   --   by naming.VersaoDoArquivo; NULL when the file is not a version of
+                   --   the work. Rank/default are NOT stored — they are derived on read
+                   --   (resolution descending, then alphabetically).
                    -- state: DEFAULT 'present', CHECK IN ('present','missing');
                    --   last_seen stamps the last scan that saw the file (ADR-0012)
                    -- library_source_id: origin source (migration 0003, ADR-0012).
@@ -390,6 +395,7 @@ erDiagram
         text content_hash
         text edition
         int  part_no
+        text version_label
         real match_confidence
         json mediainfo_json
         text state

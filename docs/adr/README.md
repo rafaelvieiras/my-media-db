@@ -67,3 +67,4 @@ replaces the flat list of "open decisions" with a traceable record, one file per
 | [0047](0047-a-folder-is-a-shape.md) | A folder is a shape: an unmatched series still gets its provisional tree, a specials folder is season 0, and a later identity adopts the provisional episode | #136 | Accepted |
 | [0048](0048-review-requires-a-file.md) | The review queue requires a file: a hole in the collection is not a decision, and a provisional episode is the series' card | #136 | Accepted |
 | [0049](0049-a-file-that-cannot-be-written-does-not-abort-the-scan.md) | A file the catalog cannot accept does not abort the scan: the path owns the row, a failure is reported per file and the owner can free a path | #139 | Accepted |
+| [0050](0050-versions-of-the-same-movie.md) | Versions of the same movie: the label comes from the disk and is stored, the order is derived on every read, and the NFO never changes | #152 | Accepted |

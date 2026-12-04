@@ -123,6 +123,13 @@ type mediaFileDTO struct {
 	PartNo    *int64          `json:"part_no"`
 	State     string          `json:"state"`
 	Mediainfo json.RawMessage `json:"mediainfo"`
+	// Versions of the same movie in the same folder (issue #152). The label comes from
+	// the name and is stored; rank/total/default are derived on every read, because a
+	// stored rank goes stale when a copy is added or removed.
+	VersionLabel     *string `json:"version_label"`
+	VersionRank      *int64  `json:"version_rank"`
+	VersionTotal     *int64  `json:"version_total"`
+	IsDefaultVersion bool    `json:"is_default_version"`
 }
 
 // filesListDTO is the response of GET /api/v1/entities/{id}/files.
@@ -1047,6 +1054,7 @@ func arquivoDaEntidadeParaMediaFile(r sqlcgen.ListarArquivosDaEntidadeRow) sqlcg
 		Mtime:           r.Mtime,
 		Edition:         r.Edition,
 		PartNo:          r.PartNo,
+		VersionLabel:    r.VersionLabel,
 		MatchConfidence: r.MatchConfidence,
 		MediainfoJson:   r.MediainfoJson,
 		State:           r.State,
@@ -1353,22 +1361,30 @@ func (s *Server) getEntityFiles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	items := make([]mediaFileDTO, 0, len(files))
+	versoes := ordenarVersoes(files)
 	for _, f := range files {
-		items = append(items, fileDTO(f))
+		items = append(items, fileDTO(f, versoes[f.ID]))
 	}
 	writeJSON(w, http.StatusOK, filesListDTO{Items: items})
 }
 
 // fileDTO converts a media_file into the file DTO, passing the raw
-// mediainfo_json through (or `null`).
-func fileDTO(f sqlcgen.MediaFile) mediaFileDTO {
+// mediainfo_json through (or `null`). `versao` carries the rank/total/default of the
+// version group the file belongs to, when it belongs to one.
+func fileDTO(f sqlcgen.MediaFile, versao versaoNaLista) mediaFileDTO {
 	dto := mediaFileDTO{
-		ID:      f.ID,
-		Path:    f.Path,
-		Size:    ni64Ptr(f.Size),
-		Edition: nsPtr(f.Edition),
-		PartNo:  ni64Ptr(f.PartNo),
-		State:   f.State,
+		ID:               f.ID,
+		Path:             f.Path,
+		Size:             ni64Ptr(f.Size),
+		Edition:          nsPtr(f.Edition),
+		PartNo:           ni64Ptr(f.PartNo),
+		State:            f.State,
+		VersionLabel:     nsPtr(f.VersionLabel),
+		IsDefaultVersion: versao.padrao,
+	}
+	if versao.total > 0 {
+		dto.VersionRank = &versao.rank
+		dto.VersionTotal = &versao.total
 	}
 	if f.MediainfoJson.Valid && f.MediainfoJson.String != "" {
 		dto.Mediainfo = json.RawMessage(f.MediainfoJson.String)

@@ -108,7 +108,7 @@ func (q *Queries) EntidadeTemPosse(ctx context.Context, arg EntidadeTemPossePara
 const listarArquivosDaEntidade = `-- name: ListarArquivosDaEntidade :many
 SELECT mf.id, mf.entity_id, mf.path, mf.content_hash, mf.size, mf.mtime,
     mf.edition, mf.part_no, mf.match_confidence, mf.mediainfo_json, mf.state,
-    mf.last_seen, mf.created_at, mf.updated_at, mf.library_source_id, mfe.ordinal
+    mf.last_seen, mf.created_at, mf.updated_at, mf.library_source_id, mf.version_label, mfe.ordinal
 FROM media_file_entity mfe
 JOIN media_file mf ON mf.id = mfe.media_file_id
 WHERE mfe.entity_id = ? AND mfe.kind = ?
@@ -136,6 +136,7 @@ type ListarArquivosDaEntidadeRow struct {
 	CreatedAt       string
 	UpdatedAt       string
 	LibrarySourceID sql.NullString
+	VersionLabel    sql.NullString
 	Ordinal         int64
 }
 
@@ -167,6 +168,7 @@ func (q *Queries) ListarArquivosDaEntidade(ctx context.Context, arg ListarArquiv
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.LibrarySourceID,
+			&i.VersionLabel,
 			&i.Ordinal,
 		); err != nil {
 			return nil, err

@@ -91,6 +91,7 @@ func (r *scanRun) recheckPath(ctx context.Context, path string) (bool, error) {
 		Mtime:           nsOpt(mtime),
 		Edition:         existente.Edition,
 		PartNo:          existente.PartNo,
+		VersionLabel:    existente.VersionLabel,
 		MatchConfidence: existente.MatchConfidence,
 		MediainfoJson:   nsBytes(mediainfo),
 		LastSeen:        nsOpt(r.scanTS),

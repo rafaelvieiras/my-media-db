@@ -63,6 +63,7 @@ SET content_hash = ?,
     mtime = ?,
     edition = ?,
     part_no = ?,
+    version_label = ?,
     match_confidence = ?,
     mediainfo_json = ?,
     state = 'present',
@@ -71,7 +72,7 @@ SET content_hash = ?,
     updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
 WHERE id = ?
 RETURNING id, entity_id, path, content_hash, size, mtime, edition, part_no,
-    match_confidence, mediainfo_json, state, last_seen, created_at, updated_at, library_source_id
+    match_confidence, mediainfo_json, state, last_seen, created_at, updated_at, library_source_id, version_label
 `
 
 type AtualizarMediaFileConteudoMudouParams struct {
@@ -80,6 +81,7 @@ type AtualizarMediaFileConteudoMudouParams struct {
 	Mtime           sql.NullString
 	Edition         sql.NullString
 	PartNo          sql.NullInt64
+	VersionLabel    sql.NullString
 	MatchConfidence sql.NullFloat64
 	MediainfoJson   sql.NullString
 	LastSeen        sql.NullString
@@ -103,6 +105,7 @@ func (q *Queries) AtualizarMediaFileConteudoMudou(ctx context.Context, arg Atual
 		arg.Mtime,
 		arg.Edition,
 		arg.PartNo,
+		arg.VersionLabel,
 		arg.MatchConfidence,
 		arg.MediainfoJson,
 		arg.LastSeen,
@@ -126,6 +129,7 @@ func (q *Queries) AtualizarMediaFileConteudoMudou(ctx context.Context, arg Atual
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.LibrarySourceID,
+		&i.VersionLabel,
 	)
 	return i, err
 }
@@ -181,7 +185,7 @@ SET state = ?,
     updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
 WHERE id = ?
 RETURNING id, entity_id, path, content_hash, size, mtime, edition, part_no,
-    match_confidence, mediainfo_json, state, last_seen, created_at, updated_at, library_source_id
+    match_confidence, mediainfo_json, state, last_seen, created_at, updated_at, library_source_id, version_label
 `
 
 type AtualizarMediaFileStateParams struct {
@@ -210,6 +214,7 @@ func (q *Queries) AtualizarMediaFileState(ctx context.Context, arg AtualizarMedi
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.LibrarySourceID,
+		&i.VersionLabel,
 	)
 	return i, err
 }
@@ -219,19 +224,21 @@ UPDATE media_file
 SET path = ?,
     size = ?,
     mtime = ?,
+    version_label = ?,
     state = 'present',
     last_seen = ?,
     library_source_id = ?,
     updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
 WHERE id = ?
 RETURNING id, entity_id, path, content_hash, size, mtime, edition, part_no,
-    match_confidence, mediainfo_json, state, last_seen, created_at, updated_at, library_source_id
+    match_confidence, mediainfo_json, state, last_seen, created_at, updated_at, library_source_id, version_label
 `
 
 type AtualizarMediaFileVistoParams struct {
 	Path            string
 	Size            sql.NullInt64
 	Mtime           sql.NullString
+	VersionLabel    sql.NullString
 	LastSeen        sql.NullString
 	LibrarySourceID sql.NullString
 	ID              string
@@ -246,6 +253,7 @@ func (q *Queries) AtualizarMediaFileVisto(ctx context.Context, arg AtualizarMedi
 		arg.Path,
 		arg.Size,
 		arg.Mtime,
+		arg.VersionLabel,
 		arg.LastSeen,
 		arg.LibrarySourceID,
 		arg.ID,
@@ -267,6 +275,7 @@ func (q *Queries) AtualizarMediaFileVisto(ctx context.Context, arg AtualizarMedi
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.LibrarySourceID,
+		&i.VersionLabel,
 	)
 	return i, err
 }
@@ -358,12 +367,12 @@ const criarMediaFile = `-- name: CriarMediaFile :one
 
 INSERT INTO media_file (
     id, entity_id, path, content_hash, size, mtime, edition, part_no,
-    match_confidence, mediainfo_json, state, last_seen, library_source_id
+    match_confidence, mediainfo_json, state, last_seen, library_source_id, version_label
 ) VALUES (
-    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
 )
 RETURNING id, entity_id, path, content_hash, size, mtime, edition, part_no,
-    match_confidence, mediainfo_json, state, last_seen, created_at, updated_at, library_source_id
+    match_confidence, mediainfo_json, state, last_seen, created_at, updated_at, library_source_id, version_label
 `
 
 type CriarMediaFileParams struct {
@@ -380,6 +389,7 @@ type CriarMediaFileParams struct {
 	State           string
 	LastSeen        sql.NullString
 	LibrarySourceID sql.NullString
+	VersionLabel    sql.NullString
 }
 
 // CRUD for media_file + the DERIVED OWNERSHIP query (ADR-0009) + the
@@ -401,6 +411,7 @@ func (q *Queries) CriarMediaFile(ctx context.Context, arg CriarMediaFileParams) 
 		arg.State,
 		arg.LastSeen,
 		arg.LibrarySourceID,
+		arg.VersionLabel,
 	)
 	var i MediaFile
 	err := row.Scan(
@@ -419,6 +430,7 @@ func (q *Queries) CriarMediaFile(ctx context.Context, arg CriarMediaFileParams) 
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.LibrarySourceID,
+		&i.VersionLabel,
 	)
 	return i, err
 }
@@ -687,7 +699,7 @@ func (q *Queries) ListarMediaFilePathsPorFonte(ctx context.Context, librarySourc
 
 const listarMediaFilesPorEntity = `-- name: ListarMediaFilesPorEntity :many
 SELECT id, entity_id, path, content_hash, size, mtime, edition, part_no,
-    match_confidence, mediainfo_json, state, last_seen, created_at, updated_at, library_source_id
+    match_confidence, mediainfo_json, state, last_seen, created_at, updated_at, library_source_id, version_label
 FROM media_file
 WHERE entity_id = ?
 ORDER BY created_at, id
@@ -718,6 +730,7 @@ func (q *Queries) ListarMediaFilesPorEntity(ctx context.Context, entityID string
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.LibrarySourceID,
+			&i.VersionLabel,
 		); err != nil {
 			return nil, err
 		}
@@ -960,7 +973,7 @@ func (q *Queries) ObterCaminhoDescendentePresente(ctx context.Context, entityID 
 
 const obterMediaFile = `-- name: ObterMediaFile :one
 SELECT id, entity_id, path, content_hash, size, mtime, edition, part_no,
-    match_confidence, mediainfo_json, state, last_seen, created_at, updated_at, library_source_id
+    match_confidence, mediainfo_json, state, last_seen, created_at, updated_at, library_source_id, version_label
 FROM media_file
 WHERE id = ?
 `
@@ -984,6 +997,7 @@ func (q *Queries) ObterMediaFile(ctx context.Context, id string) (MediaFile, err
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.LibrarySourceID,
+		&i.VersionLabel,
 	)
 	return i, err
 }
@@ -1017,7 +1031,7 @@ func (q *Queries) ObterMediaFileDoEpisodio(ctx context.Context, entityID string)
 
 const obterMediaFilePorContentHash = `-- name: ObterMediaFilePorContentHash :one
 SELECT id, entity_id, path, content_hash, size, mtime, edition, part_no,
-    match_confidence, mediainfo_json, state, last_seen, created_at, updated_at, library_source_id
+    match_confidence, mediainfo_json, state, last_seen, created_at, updated_at, library_source_id, version_label
 FROM media_file
 WHERE content_hash = ?
 LIMIT 1
@@ -1045,13 +1059,14 @@ func (q *Queries) ObterMediaFilePorContentHash(ctx context.Context, contentHash 
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.LibrarySourceID,
+		&i.VersionLabel,
 	)
 	return i, err
 }
 
 const obterMediaFilePorPath = `-- name: ObterMediaFilePorPath :one
 SELECT id, entity_id, path, content_hash, size, mtime, edition, part_no,
-    match_confidence, mediainfo_json, state, last_seen, created_at, updated_at, library_source_id
+    match_confidence, mediainfo_json, state, last_seen, created_at, updated_at, library_source_id, version_label
 FROM media_file
 WHERE path = ?
 `
@@ -1080,6 +1095,7 @@ func (q *Queries) ObterMediaFilePorPath(ctx context.Context, path string) (Media
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.LibrarySourceID,
+		&i.VersionLabel,
 	)
 	return i, err
 }

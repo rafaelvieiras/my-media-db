@@ -26,6 +26,13 @@ export function MediaInfoTable({ entityId }: { entityId: string }) {
     entityFilesQueryOptions(entityId),
   )
 
+  // Number of versions (issue #152): the largest group the answer reports, so a
+  // two-version movie says "2", not "2 files".
+  const versoes = (data?.items ?? []).reduce(
+    (maior, f) => Math.max(maior, f.version_total ?? 0),
+    0,
+  )
+
   if (isPending) {
     return <LoadingState label={t('media.files.loading')} />
   }
@@ -46,11 +53,20 @@ export function MediaInfoTable({ entityId }: { entityId: string }) {
   }
 
   return (
-    <ul className="flex flex-col gap-3">
-      {data.items.map((file) => (
-        <FileRow key={file.id} file={file} />
-      ))}
-    </ul>
+    <div className="flex flex-col gap-3">
+      {/* A movie with versions is ONE movie (ADR-0050): say it above the list, so the
+          N rows below read as alternatives instead of N unrelated files. */}
+      {versoes > 1 ? (
+        <p className="text-sm text-muted-foreground">
+          {t('media.files.versionsCount', { n: versoes })}
+        </p>
+      ) : null}
+      <ul className="flex flex-col gap-3">
+        {data.items.map((file) => (
+          <FileRow key={file.id} file={file} />
+        ))}
+      </ul>
+    </div>
   )
 }
 
@@ -68,6 +84,20 @@ function FileRow({ file }: { file: MediaFile }) {
           {nomeArquivo(file.path)}
         </span>
         <div className="flex shrink-0 gap-1">
+          {file.version_label ? (
+            <Badge variant="outline">{file.version_label}</Badge>
+          ) : null}
+          {file.version_rank !== null && file.version_total !== null ? (
+            <Badge variant="secondary">
+              {t('media.files.version', {
+                rank: file.version_rank,
+                total: file.version_total,
+              })}
+            </Badge>
+          ) : null}
+          {file.is_default_version ? (
+            <Badge variant="secondary">{t('media.files.defaultVersion')}</Badge>
+          ) : null}
           {file.edition ? (
             <Badge variant="outline">{file.edition}</Badge>
           ) : null}

@@ -213,6 +213,10 @@ type fileFacts struct {
 	hash      string
 	mediainfo []byte
 	poster    string // path of the local artwork; "" if none
+	// versao is the VERSION LABEL the file name states inside the movie folder ("2160p",
+	// "Director's Cut"), read by naming.VersaoDoArquivo (issue #152). Empty when the file is
+	// not a version of the work -- the plain file, an extra or a part.
+	versao string
 
 	// Fields of the SERIES path (0034), filled only when content_type='series'.
 	isSerie    bool     // marks the series flow (branches gravarArquivo)
@@ -447,7 +451,11 @@ func montarFacts(root, path string) fileFacts {
 		f.folderDir = dir
 		f.rawNome = filepath.Base(dir)
 		f.entidade = naming.Parse(f.rawNome)
+		f.versao = rotuloDeVersao(f.rawNome, base, f.arquivo)
 	} else {
+		// A loose file at the root of the source: there is no folder naming a WORK, so it
+		// cannot be a version of anything. This is why the label is read here and not by
+		// the API from the path alone (see migration 0032).
 		f.folderKey = path
 		f.folderDir = root
 		f.rawNome = base
@@ -455,6 +463,24 @@ func montarFacts(root, path string) fileFacts {
 	}
 	f.poster = descobrirPoster(f.folderDir, base)
 	return f
+}
+
+// rotuloDeVersao decides whether a file inside a movie folder is a VERSION of that
+// movie, and which label it carries. Two readings have to agree before it is one:
+//
+//	naming.VersaoDoArquivo  the name starts with the folder name and a label follows
+//	                        a separator (`-`, `.`, `_`, `[ ]`);
+//	the label is neither       an EXTRA ("... - trailer", localmedia.ExtraWords) nor a
+//	                        PART ("... - CD1", already read as PartNo by naming.Parse).
+//
+// An extra is not a version of the work (#58/#96) and a part is one movie split across
+// files that must be joined -- a different question, tracked separately (#147 row 10).
+func rotuloDeVersao(pasta, base string, arquivo naming.Info) string {
+	rotulo := naming.VersaoDoArquivo(pasta, base)
+	if rotulo == "" || arquivo.PartNo > 0 || localmedia.IsExtraFileName(rotulo) {
+		return ""
+	}
+	return rotulo
 }
 
 // escreverLote writes a batch of files in a short transaction through the write

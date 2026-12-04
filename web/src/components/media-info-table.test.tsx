@@ -20,6 +20,10 @@ describe('MediaInfoTable', () => {
       size: 1610612736,
       edition: "Director's Cut",
       part_no: 1,
+      version_label: null,
+      version_rank: null,
+      version_total: null,
+      is_default_version: false,
       state: 'present',
       mediainfo: {
         general: { duration_seconds: 8160, size_bytes: 1610612736 },
@@ -50,6 +54,10 @@ describe('MediaInfoTable', () => {
       size: null,
       edition: null,
       part_no: null,
+      version_label: null,
+      version_rank: null,
+      version_total: null,
+      is_default_version: false,
       state: 'missing',
       mediainfo: null,
     }
@@ -85,5 +93,53 @@ describe('MediaInfoTable', () => {
     await waitFor(() =>
       expect(screen.getByText('Could not load the files')).toBeInTheDocument(),
     )
+  })
+
+  it('reads the files of a movie with versions as ONE movie in N versions', async () => {
+    // ADR-0050: the label comes from the disk and the rank/default from the standard's
+    // order (resolution descending, then alphabetically). The screen says how many
+    // versions the item has, so the rows below are alternatives, not unrelated files.
+    const base = {
+      size: 1000,
+      edition: null,
+      part_no: null,
+      state: 'present' as const,
+      mediainfo: null,
+    }
+    const files: MediaFile[] = [
+      {
+        ...base,
+        id: 'v1',
+        path: '/mnt/filmes/Movie (2019)/Movie (2019) - 1080p.mkv',
+        version_label: '1080p',
+        version_rank: 2,
+        version_total: 2,
+        is_default_version: false,
+      },
+      {
+        ...base,
+        id: 'v2',
+        path: '/mnt/filmes/Movie (2019)/Movie (2019) - 2160p.mkv',
+        version_label: '2160p',
+        version_rank: 1,
+        version_total: 2,
+        is_default_version: true,
+      },
+    ]
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(filesResponse(files)))
+
+    renderWithClient(<MediaInfoTable entityId="e1" />)
+
+    await waitFor(() =>
+      expect(
+        screen.getByText('This item has 2 versions on disk.'),
+      ).toBeInTheDocument(),
+    )
+    expect(screen.getByText('2160p')).toBeInTheDocument()
+    expect(screen.getByText('1080p')).toBeInTheDocument()
+    expect(screen.getByText('Version 1 of 2')).toBeInTheDocument()
+    expect(screen.getByText('Version 2 of 2')).toBeInTheDocument()
+    // One "default" badge, on the 2160p row.
+    expect(screen.getAllByText('default')).toHaveLength(1)
   })
 })
