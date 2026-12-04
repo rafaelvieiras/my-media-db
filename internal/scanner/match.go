@@ -71,6 +71,7 @@ func (r *scanRun) gravarArquivo(ctx context.Context, q *sqlcgen.Queries, f fileF
 		Mtime:           nsOpt(f.mtime),
 		Edition:         nsOpt(f.arquivo.Edition),
 		PartNo:          niOptInt(f.arquivo.PartNo),
+		VersionLabel:    nsOpt(f.versao),
 		MatchConfidence: nfFloat(confianca(f.entidade)),
 		MediainfoJson:   nsBytes(f.mediainfo),
 		State:           "present",
@@ -188,9 +189,11 @@ func (r *scanRun) dispararAutoMatchFilme(ctx context.Context, entityID string) b
 // the work).
 func (r *scanRun) reencontrar(ctx context.Context, q *sqlcgen.Queries, existente sqlcgen.MediaFile, f fileFacts) error {
 	_, err := q.AtualizarMediaFileVisto(ctx, sqlcgen.AtualizarMediaFileVistoParams{
-		Path:            f.path,
-		Size:            niInt(f.size),
-		Mtime:           nsOpt(f.mtime),
+		Path:  f.path,
+		Size:  niInt(f.size),
+		Mtime: nsOpt(f.mtime),
+		// The label is read from the NAME, so a rename is a change of label too.
+		VersionLabel:    nsOpt(f.versao),
 		LastSeen:        nsOpt(r.scanTS),
 		LibrarySourceID: nsOpt(r.source.ID),
 		ID:              existente.ID,
@@ -212,6 +215,7 @@ func (r *scanRun) atualizarConteudoMudou(ctx context.Context, q *sqlcgen.Queries
 		Mtime:           nsOpt(f.mtime),
 		Edition:         nsOpt(f.arquivo.Edition),
 		PartNo:          niOptInt(f.arquivo.PartNo),
+		VersionLabel:    nsOpt(f.versao),
 		MatchConfidence: nfFloat(confianca(f.entidade)),
 		MediainfoJson:   nsBytes(f.mediainfo),
 		LastSeen:        nsOpt(r.scanTS),

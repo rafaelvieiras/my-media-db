@@ -204,6 +204,7 @@ type MediaFile struct {
 	CreatedAt       string
 	UpdatedAt       string
 	LibrarySourceID sql.NullString
+	VersionLabel    sql.NullString
 }
 
 type MediaFileEntity struct {

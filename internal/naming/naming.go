@@ -19,6 +19,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // Info is the result of reading a name. Empty/zero fields mean "absent".
@@ -151,6 +152,57 @@ func extrairEdition(name string) string {
 		return normalizarEspacos(m[1])
 	}
 	return ""
+}
+
+// separadoresDeVersao are the characters the convention puts between the folder name
+// and the version label (the Jellyfin standard lists `-`, `.`, `_` and `[ ]`).
+const separadoresDeVersao = "-._[]"
+
+// VersaoDoArquivo reads the VERSION LABEL of a file inside a folder, following the
+// convention of the Jellyfin standard (row 8 of issue #147): the file name must
+// START WITH THE FOLDER NAME, and what follows it -- after one of the separators
+// `-`, `.`, `_` or `[ ]` -- is the label.
+//
+//	Movie (2019)/Movie (2019) - 2160p.mkv      -> "2160p"
+//	Movie (2019)/Movie (2019)_Director's Cut.mkv -> "Director's Cut"
+//	Movie (2019)/Movie (2019) [1080p].mkv     -> "1080p"
+//	Movie (2019)/Movie (2019).mkv             -> "" (the plain file, not a version)
+//	Movie (2019)/Movie (2019) remux.mkv       -> "" (a space is not a separator)
+//
+// It answers the LABEL only, never "is this really a version?". The caller decides
+// that, because it holds the whole name parsed: a label can also be an EXTRA
+// ("... - trailer", see localmedia.ExtraWords) or a PART ("... - CD1", already read
+// as PartNo by Parse). Keeping this function a pure reader of two names is what lets
+// the rule be tested without a disk and without a schema.
+//
+// Accents and case are not folded: the prefix comparison is case-insensitive so a
+// folder and its file that differ only in case still match, and nothing else about
+// the label is normalized -- it is stored as written, like the edition label.
+func VersaoDoArquivo(pasta, arquivo string) string {
+	pasta = strings.TrimSpace(pasta)
+	if pasta == "" || len(arquivo) <= len(pasta) {
+		return ""
+	}
+	if !strings.EqualFold(arquivo[:len(pasta)], pasta) {
+		return ""
+	}
+	resto := arquivo[len(pasta):]
+
+	// A space may separate the folder name from the separator (" - 2160p"), so it is
+	// skipped here -- but a space ALONE is not a separator (" remux" is the plain
+	// file with a suffix, not a version).
+	resto = strings.TrimLeft(resto, " \t")
+
+	// The rune right after the folder name has to be a separator: a file that merely
+	// starts with the same letters ("Movie (2019)r.mkv") is not a version.
+	primeiro, _ := utf8.DecodeRuneInString(resto)
+	if !strings.ContainsRune(separadoresDeVersao, primeiro) {
+		return ""
+	}
+
+	// Trim BOTH ends: the separator may be glued ("-2160p") or spaced (" - 2160p"),
+	// and the bracketed form closes with the same character it opened with.
+	return strings.TrimSpace(strings.Trim(resto, separadoresDeVersao+" \t"))
 }
 
 // extrairTitulo isolates and cleans the title: it cuts at the "(year)" when there

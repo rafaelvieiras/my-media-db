@@ -2670,6 +2670,20 @@ export interface components {
       edition: string | null
       /** Format: int64 */
       part_no: number | null
+      /** @description Version label the file name states inside the movie folder ("2160p", "Director's Cut"), read by the Jellyfin convention: the file name starts with the folder name and the label follows `-`, `.`, `_` or `[ ]`. Null when the file is not a version of the work (the plain file, an extra or a part). */
+      version_label: string | null
+      /**
+       * Format: int64
+       * @description Position of this version among its siblings (1 = the default). Null when the file is not a version. Derived on read, never stored.
+       */
+      version_rank: number | null
+      /**
+       * Format: int64
+       * @description Number of versions in the same folder. Null when the file is not a version.
+       */
+      version_total: number | null
+      /** @description True for the version the standard orders first: highest resolution, then alphabetically. */
+      is_default_version: boolean
       /** @enum {string} */
       state: 'present' | 'missing'
       mediainfo: components['schemas']['MediaInfo'] | null

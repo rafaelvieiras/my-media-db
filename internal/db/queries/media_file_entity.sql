@@ -32,7 +32,7 @@ ORDER BY ordinal, entity_id;
 -- bring the file row. Orders by ordinal and then by creation, stable.
 SELECT mf.id, mf.entity_id, mf.path, mf.content_hash, mf.size, mf.mtime,
     mf.edition, mf.part_no, mf.match_confidence, mf.mediainfo_json, mf.state,
-    mf.last_seen, mf.created_at, mf.updated_at, mf.library_source_id, mfe.ordinal
+    mf.last_seen, mf.created_at, mf.updated_at, mf.library_source_id, mf.version_label, mfe.ordinal
 FROM media_file_entity mfe
 JOIN media_file mf ON mf.id = mfe.media_file_id
 WHERE mfe.entity_id = ? AND mfe.kind = ?

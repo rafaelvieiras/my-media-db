@@ -4944,13 +4944,35 @@ components:
               language: { type: string }
     MediaFile:
       type: object
-      required: [id, path, size, edition, part_no, state, mediainfo]
+      required: [id, path, size, edition, part_no, state, mediainfo, version_label, version_rank, version_total, is_default_version]
       properties:
         id: { type: string }
         path: { type: string }
         size: { type: [integer, "null"], format: int64 }
         edition: { type: [string, "null"] }
         part_no: { type: [integer, "null"], format: int64 }
+        version_label:
+          type: [string, "null"]
+          description: >-
+            Version label the file name states inside the movie folder ("2160p",
+            "Director's Cut"), read by the Jellyfin convention: the file name starts with the
+            folder name and the label follows `-`, `.`, `_` or `[ ]`. Null when the file is
+            not a version of the work (the plain file, an extra or a part).
+        version_rank:
+          type: [integer, "null"]
+          format: int64
+          description: >-
+            Position of this version among its siblings (1 = the default). Null when the
+            file is not a version. Derived on read, never stored.
+        version_total:
+          type: [integer, "null"]
+          format: int64
+          description: Number of versions in the same folder. Null when the file is not a version.
+        is_default_version:
+          type: boolean
+          description: >-
+            True for the version the standard orders first: highest resolution, then
+            alphabetically.
         state:
           type: string
           enum: [present, missing]

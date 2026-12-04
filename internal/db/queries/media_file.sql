@@ -6,16 +6,16 @@
 -- name: CriarMediaFile :one
 INSERT INTO media_file (
     id, entity_id, path, content_hash, size, mtime, edition, part_no,
-    match_confidence, mediainfo_json, state, last_seen, library_source_id
+    match_confidence, mediainfo_json, state, last_seen, library_source_id, version_label
 ) VALUES (
-    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
 )
 RETURNING id, entity_id, path, content_hash, size, mtime, edition, part_no,
-    match_confidence, mediainfo_json, state, last_seen, created_at, updated_at, library_source_id;
+    match_confidence, mediainfo_json, state, last_seen, created_at, updated_at, library_source_id, version_label;
 
 -- name: ObterMediaFile :one
 SELECT id, entity_id, path, content_hash, size, mtime, edition, part_no,
-    match_confidence, mediainfo_json, state, last_seen, created_at, updated_at, library_source_id
+    match_confidence, mediainfo_json, state, last_seen, created_at, updated_at, library_source_id, version_label
 FROM media_file
 WHERE id = ?;
 
@@ -26,7 +26,7 @@ WHERE id = ?;
 -- mediainfo_json instead of reopening the file. sql.ErrNoRows for a new file
 -- (never seen at this path).
 SELECT id, entity_id, path, content_hash, size, mtime, edition, part_no,
-    match_confidence, mediainfo_json, state, last_seen, created_at, updated_at, library_source_id
+    match_confidence, mediainfo_json, state, last_seen, created_at, updated_at, library_source_id, version_label
 FROM media_file
 WHERE path = ?;
 
@@ -35,14 +35,14 @@ WHERE path = ?;
 -- content_hash is NOT UNIQUE (a real collision is astronomical with the partial
 -- hash), hence LIMIT 1. If found, the scanner updates the path instead of a new row.
 SELECT id, entity_id, path, content_hash, size, mtime, edition, part_no,
-    match_confidence, mediainfo_json, state, last_seen, created_at, updated_at, library_source_id
+    match_confidence, mediainfo_json, state, last_seen, created_at, updated_at, library_source_id, version_label
 FROM media_file
 WHERE content_hash = ?
 LIMIT 1;
 
 -- name: ListarMediaFilesPorEntity :many
 SELECT id, entity_id, path, content_hash, size, mtime, edition, part_no,
-    match_confidence, mediainfo_json, state, last_seen, created_at, updated_at, library_source_id
+    match_confidence, mediainfo_json, state, last_seen, created_at, updated_at, library_source_id, version_label
 FROM media_file
 WHERE entity_id = ?
 ORDER BY created_at, id;
@@ -55,7 +55,7 @@ SET state = ?,
     updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
 WHERE id = ?
 RETURNING id, entity_id, path, content_hash, size, mtime, edition, part_no,
-    match_confidence, mediainfo_json, state, last_seen, created_at, updated_at, library_source_id;
+    match_confidence, mediainfo_json, state, last_seen, created_at, updated_at, library_source_id, version_label;
 
 -- name: AtualizarMediaFileVisto :one
 -- Re-find on a scan: the file was found by content_hash. Updates the path
@@ -66,13 +66,14 @@ UPDATE media_file
 SET path = ?,
     size = ?,
     mtime = ?,
+    version_label = ?,
     state = 'present',
     last_seen = ?,
     library_source_id = ?,
     updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
 WHERE id = ?
 RETURNING id, entity_id, path, content_hash, size, mtime, edition, part_no,
-    match_confidence, mediainfo_json, state, last_seen, created_at, updated_at, library_source_id;
+    match_confidence, mediainfo_json, state, last_seen, created_at, updated_at, library_source_id, version_label;
 
 -- name: AtualizarMediaFileConteudoMudou :one
 -- The path already had a row, but the freshly computed content_hash does NOT match
@@ -90,6 +91,7 @@ SET content_hash = ?,
     mtime = ?,
     edition = ?,
     part_no = ?,
+    version_label = ?,
     match_confidence = ?,
     mediainfo_json = ?,
     state = 'present',
@@ -98,7 +100,7 @@ SET content_hash = ?,
     updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
 WHERE id = ?
 RETURNING id, entity_id, path, content_hash, size, mtime, edition, part_no,
-    match_confidence, mediainfo_json, state, last_seen, created_at, updated_at, library_source_id;
+    match_confidence, mediainfo_json, state, last_seen, created_at, updated_at, library_source_id, version_label;
 
 -- name: MarcarMediaFilesNaoVistosMissing :execrows
 -- Lifecycle closure (ADR-0012): when a COMPLETE scan finishes with the source
