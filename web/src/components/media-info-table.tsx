@@ -76,6 +76,10 @@ function FileRow({ file }: { file: MediaFile }) {
   const geral = linhaGeral(file.mediainfo)
   const audios = file.mediainfo?.audio ?? []
   const legendas = file.mediainfo?.subtitle ?? []
+  // A label only MEANS something when there is another version to tell it apart from
+  // (#152, ADR-0050). A single file whose name carries a suffix ("… - 1080p 10.1 Mbps")
+  // is not "version 1 of 1": it is one file, and a version badge there is noise.
+  const temVersoes = (file.version_total ?? 0) > 1
 
   return (
     <li className="flex flex-col gap-2 rounded-xl bg-card p-4 ring-1 ring-foreground/10">
@@ -84,10 +88,12 @@ function FileRow({ file }: { file: MediaFile }) {
           {nomeArquivo(file.path)}
         </span>
         <div className="flex shrink-0 gap-1">
-          {file.version_label ? (
+          {temVersoes && file.version_label ? (
             <Badge variant="outline">{file.version_label}</Badge>
           ) : null}
-          {file.version_rank !== null && file.version_total !== null ? (
+          {temVersoes &&
+          file.version_rank !== null &&
+          file.version_total !== null ? (
             <Badge variant="secondary">
               {t('media.files.version', {
                 rank: file.version_rank,
@@ -95,7 +101,7 @@ function FileRow({ file }: { file: MediaFile }) {
               })}
             </Badge>
           ) : null}
-          {file.is_default_version ? (
+          {temVersoes && file.is_default_version ? (
             <Badge variant="secondary">{t('media.files.defaultVersion')}</Badge>
           ) : null}
           {file.edition ? (
