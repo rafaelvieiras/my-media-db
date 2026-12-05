@@ -139,6 +139,7 @@ func (m *Manager) RepararAttachContraditorio(ctx context.Context, sourceID strin
 			n, g.dir, anoDaPasta, g.entityID, anoDaEntidade, nova.serieID)
 	}
 	m.reconciliarAnoDivergente(ctx)
+	m.reconciliarPastaSemAno(ctx, sourceID)
 	return res, nil
 }
 
@@ -266,4 +267,109 @@ func (m *Manager) reancorarPasta(ctx context.Context, entityAntiga, serieNova st
 		}
 	}
 	return movidos, nil
+}
+
+// limiarTituloConfiavel is where "the folder names the entity" ends and "the folder names
+// something else" begins. It is the auto-match threshold, so the two rules cannot drift apart.
+const limiarTituloConfiavel = matching.LimiarAutoMatch
+
+// reconciliarPastaSemAno keeps the FIRST reason honest (issue #155, quality of the signal).
+//
+// In a library where most folders never declare a year, "the folder states no year" is not the
+// exception -- it is the normal state. Queueing every one of them produced 119 items of noise,
+// with the one real damage buried among them. The missing year only matters when something else
+// already says the attach may be wrong, and there are two local, measurable signs of that:
+//
+//   - the folder's TITLE is not the entity's title (the year was not the only difference), or
+//   - the folder holds MORE files than the entity has episodes: a folder cannot have more
+//     episodes of a show than the show has (that is how 121 files of the 1966 *Batman* sit on
+//     the 2004 series, whose tree has 65).
+//
+// A finding that shows neither goes: it is a folder with no year on the right entity, which is
+// the library's normal state and not a review item.
+func (m *Manager) reconciliarPastaSemAno(ctx context.Context, sourceID string) {
+	q := sqlcgen.New(m.db.Write)
+	rows, err := q.ListarAttachFindingsPorMotivo(ctx, motivoPastaSemAno)
+	if err != nil {
+		return
+	}
+	for _, f := range rows {
+		if ctx.Err() != nil {
+			return
+		}
+		if !m.findingTemArquivoDaFonte(ctx, f.EntityID, f.Dir, sourceID) {
+			continue // another library's business (or already stale: the scan's rule handles it)
+		}
+		ent, err := q.ObterEntity(ctx, f.EntityID)
+		if err != nil || ent.Type != tipoSerieTV {
+			continue
+		}
+		info := naming.Parse(filepath.Base(f.Dir))
+		titulo := info.Title
+		if titulo == "" {
+			titulo = filepath.Base(f.Dir)
+		}
+		sim := matching.SimilaridadeNormalizada(titulo, ent.Title)
+		arquivos := m.contarArquivosNaPasta(ctx, f.EntityID, f.Dir)
+		episodios := m.contarEpisodiosDaSerie(ctx, f.EntityID)
+
+		motivo := ""
+		if sim < limiarTituloConfiavel {
+			motivo = fmt.Sprintf("o titulo da pasta difere do da entidade (similaridade %.1f)", sim)
+		} else if episodios > 0 && arquivos > episodios {
+			motivo = fmt.Sprintf("a pasta tem %d arquivo(s) e a serie tem %d episodio(s)", arquivos, episodios)
+		}
+		if motivo == "" {
+			// Nothing else flags it: the attach has a missing year and nothing more.
+			if err := q.DeletarAttachFindingDoMotivo(ctx, sqlcgen.DeletarAttachFindingDoMotivoParams{
+				EntityID: f.EntityID, Dir: f.Dir, Reason: motivoPastaSemAno,
+			}); err != nil {
+				log.Printf("scanner: falha ao remover o finding sem sinal de %q (segue): %v", f.Dir, err)
+			}
+			continue
+		}
+		// It IS suspicious: the detail now carries the evidence the review screen shows.
+		det := fmt.Sprintf("a pasta nao declara ano; a entidade %q e de %d; %s",
+			ent.Title, matching.AnoDeReleaseDate(ent.ReleaseDate.String), motivo)
+		if err := q.UpsertAttachFinding(ctx, sqlcgen.UpsertAttachFindingParams{
+			EntityID: f.EntityID,
+			Dir:      f.Dir,
+			Reason:   motivoPastaSemAno,
+			Detail:   sql.NullString{String: det, Valid: true},
+		}); err != nil {
+			log.Printf("scanner: falha ao atualizar o finding de %q (segue): %v", f.Dir, err)
+		}
+	}
+}
+
+// findingTemArquivoDaFonte tells whether the finding's entity holds a present file under that
+// folder in THIS library -- the findings of another library are another scan's business.
+func (m *Manager) findingTemArquivoDaFonte(ctx context.Context, entityID, dir, sourceID string) bool {
+	var n int
+	err := m.db.Read.QueryRowContext(ctx, `
+		SELECT count(*) FROM media_file
+		WHERE entity_id = ? AND library_source_id = ? AND state = 'present'
+		  AND substr(path, 1, length(?) + 1) = ? || '/'`, entityID, sourceID, dir, dir).Scan(&n)
+	return err == nil && n > 0
+}
+
+// contarArquivosNaPasta counts the present files of the entity under one folder.
+func (m *Manager) contarArquivosNaPasta(ctx context.Context, entityID, dir string) int {
+	var n int
+	_ = m.db.Read.QueryRowContext(ctx, `
+		SELECT count(*) FROM media_file
+		WHERE entity_id = ? AND state = 'present'
+		  AND substr(path, 1, length(?) + 1) = ? || '/'`, entityID, dir, dir).Scan(&n)
+	return n
+}
+
+// contarEpisodiosDaSerie counts the episodes in the entity's tree (0 = the tree is empty, which
+// means "no evidence", not "the folder overflows").
+func (m *Manager) contarEpisodiosDaSerie(ctx context.Context, serieID string) int {
+	var n int
+	_ = m.db.Read.QueryRowContext(ctx, `
+		SELECT count(*) FROM entity_relation r
+		JOIN entity_relation s ON s.child_id = r.parent_id AND s.kind = 'tv_season'
+		WHERE s.parent_id = ? AND r.kind = 'tv_episode'`, serieID).Scan(&n)
+	return n
 }

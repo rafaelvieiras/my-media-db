@@ -295,3 +295,78 @@ func TestScanNaoApagaFindingDeAnoDivergente(t *testing.T) {
 		t.Fatal("o scan apagou o finding de ano divergente, que não é dele")
 	}
 }
+
+// TestReconciliarPastaSemAnoDescartaORuido is the quality of the signal: in a library where
+// folders rarely declare a year, "no year" is the normal state. The finding stays only when
+// something else already suggests the attach is wrong -- a title that is not the entity's, or a
+// folder that holds more files than the show has episodes.
+func TestReconciliarPastaSemAnoDescartaORuido(t *testing.T) {
+	d := abrirDB(t)
+	ctx := context.Background()
+	root := t.TempDir()
+	src := criarSourceSerie(t, d, root)
+
+	// Three series, each with ONE episode in its tree.
+	semearSerieComArvore(t, d, "serie-ok", "The Sopranos", "1999-01-10", []int{1})
+	semearSerieComArvore(t, d, "serie-vol", "Batman", "2004-09-11", []int{1})
+	semearSerieComArvore(t, d, "serie-tit", "Os Padrinhos Mágicos", "2001-03-30", []int{1})
+
+	type caso struct {
+		entityID, pasta, arquivo string
+		arquivos                 int
+	}
+	casos := []caso{
+		// Boring: exact title, one file, one episode. Nothing to review.
+		{"serie-ok", "The Sopranos", "The Sopranos - S01E01.mkv", 1},
+		// Suspicious by SIZE: the folder of the 1966 show on the 2004 series (121 > 65 in
+		// production; 2 > 1 here).
+		{"serie-vol", "Batman", "Batman - S01E01.mkv", 2},
+		// Suspicious by TITLE: the folder names something else.
+		{"serie-tit", "Padrinhos Mágicos", "Padrinhos Mágicos - S01E01.mkv", 1},
+	}
+	for _, c := range casos {
+		dir := filepath.Join(root, c.pasta)
+		for i := 0; i < c.arquivos; i++ {
+			p := filepath.Join(dir, "Temporada 01", c.arquivo)
+			if i > 0 {
+				p = filepath.Join(dir, "Temporada 01", fmt.Sprintf("%s-%d", c.arquivo, i))
+			}
+			escrever(t, p)
+			if _, err := d.Write.ExecContext(ctx,
+				`INSERT INTO media_file (id, entity_id, path, state, library_source_id)
+				 VALUES (?, ?, ?, 'present', ?)`, fmt.Sprintf("mf-%s-%d", c.entityID, i), c.entityID, p, src.ID); err != nil {
+				t.Fatalf("media_file: %v", err)
+			}
+		}
+		if _, err := d.Write.ExecContext(ctx,
+			`INSERT INTO attach_finding (entity_id, dir, reason, detail) VALUES (?, ?, ?, 'x')`,
+			c.entityID, dir, motivoPastaSemAno); err != nil {
+			t.Fatalf("finding: %v", err)
+		}
+	}
+
+	m := managerFake(t, d)
+	m.ConfigurarSeries(&importerQueSoConhece{ano: 1999, id: "serie-ok"}, func(context.Context) []string {
+		return []string{"en"}
+	})
+	if _, err := m.RepararAttachContraditorio(ctx, src.ID, []string{"en"}); err != nil {
+		t.Fatalf("reparo: %v", err)
+	}
+
+	if n := contar(t, d, `SELECT count(*) FROM attach_finding WHERE reason='pasta_sem_ano' AND entity_id='serie-ok'`); n != 0 {
+		t.Fatal("a pasta certa e sem sinal continua na fila (ruído)")
+	}
+	for _, id := range []string{"serie-vol", "serie-tit"} {
+		if n := contar(t, d, `SELECT count(*) FROM attach_finding WHERE reason='pasta_sem_ano' AND entity_id='`+id+`'`); n != 1 {
+			t.Fatalf("%s: o finding com sinal foi apagado", id)
+		}
+	}
+	var det string
+	if err := d.Read.QueryRowContext(ctx,
+		`SELECT coalesce(detail,'') FROM attach_finding WHERE entity_id='serie-vol'`).Scan(&det); err != nil {
+		t.Fatalf("detail: %v", err)
+	}
+	if !strings.Contains(det, "arquivo") || !strings.Contains(det, "episodio") {
+		t.Fatalf("detalhe = %q, quero a medida do tamanho", det)
+	}
+}

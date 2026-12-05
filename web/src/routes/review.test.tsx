@@ -958,6 +958,35 @@ describe('review-filters (pure helpers)', () => {
     ])
   })
 
+  it('gathers the attach findings of one reason into a single section', () => {
+    // 119 folders without a year used to be 119 sections: the reason is the signal.
+    const um: EntityCard = {
+      ...baixaCard,
+      id: 'e-achado-1',
+      title: 'Some Show',
+      attach_finding: {
+        reason: 'pasta_sem_ano',
+        detail: 'a pasta nao declara ano',
+      },
+    }
+    const dois: EntityCard = { ...um, id: 'e-achado-2', title: 'Other Show' }
+    const outro: EntityCard = {
+      ...um,
+      id: 'e-achado-3',
+      title: 'Third Show',
+      attach_finding: { reason: 'ano_divergente', detail: 'a pasta diz 1983' },
+    }
+
+    const grupos = groupReviewItems([um, dois, outro])
+    expect(grupos).toHaveLength(2)
+    const semAno = grupos.find((g) => g.key === 'attach:pasta_sem_ano')
+    expect(semAno?.kind).toBe('attach')
+    expect(semAno?.items.map((i) => i.id)).toEqual(['e-achado-1', 'e-achado-2'])
+    // The label is the REASON, which the section header translates.
+    expect(semAno?.label).toBe('pasta_sem_ano')
+    expect(semAno?.path).toBe('')
+  })
+
   it('filters by title, kind and reason on the client', () => {
     const cards = [draftCard, baixaCard, album]
     const semFiltro = filterReviewItems(cards, {
