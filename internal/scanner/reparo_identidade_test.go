@@ -370,3 +370,77 @@ func TestReconciliarPastaSemAnoDescartaORuido(t *testing.T) {
 		t.Fatalf("detalhe = %q, quero a medida do tamanho", det)
 	}
 }
+
+// TestExcessoPorTemporada catches the flagship damage and spares the near-miss. Production
+// measured both shapes on 2026-12-05: `Series/Batman/Temporada 0` holds 121 files of the 1966
+// show while the 2004 series has 13 specials (per-season overflow: another work), and four
+// folders hold exactly one file above the tree (an extra file, not another show).
+func TestExcessoPorTemporada(t *testing.T) {
+	d := abrirDB(t)
+	ctx := context.Background()
+	root := t.TempDir()
+	src := criarSourceSerie(t, d, root)
+
+	// The tree of the 2004-style series: season 0 with 13 specials, season 1 with 20 episodes.
+	if _, err := d.Write.ExecContext(ctx,
+		`INSERT INTO entity (id, type, title, release_date, status) VALUES ('serie-2004','tv','Batman','2004-09-11','cataloged')`); err != nil {
+		t.Fatalf("serie: %v", err)
+	}
+	for _, temp := range []struct {
+		id     string
+		season int
+		eps    int
+	}{{"t0", 0, 13}, {"t1", 1, 20}} {
+		if _, err := d.Write.ExecContext(ctx,
+			`INSERT INTO entity (id, type, title, status) VALUES (?, 'season', ?, 'cataloged')`,
+			"serie-2004-"+temp.id, "Temporada "+temp.id); err != nil {
+			t.Fatalf("temporada: %v", err)
+		}
+		if _, err := d.Write.ExecContext(ctx,
+			`INSERT INTO entity_relation (id, parent_id, child_id, kind, sort_index) VALUES (?, 'serie-2004', ?, 'tv_season', ?)`,
+			"rel-"+temp.id, "serie-2004-"+temp.id, temp.season); err != nil {
+			t.Fatalf("rel temporada: %v", err)
+		}
+		for i := 0; i < temp.eps; i++ {
+			id := fmt.Sprintf("ep-%s-%d", temp.id, i)
+			if _, err := d.Write.ExecContext(ctx,
+				`INSERT INTO entity (id, type, title, status) VALUES (?, 'episode', 'Ep', 'cataloged')`, id); err != nil {
+				t.Fatalf("episodio: %v", err)
+			}
+			if _, err := d.Write.ExecContext(ctx,
+				`INSERT INTO entity_relation (id, parent_id, child_id, kind, sort_index) VALUES (?, ?, ?, 'tv_episode', ?)`,
+				id+"-r", "serie-2004-"+temp.id, id, i); err != nil {
+				t.Fatalf("rel episodio: %v", err)
+			}
+		}
+	}
+
+	semearArquivos := func(dir string, season, n int) {
+		for i := 0; i < n; i++ {
+			p := filepath.Join(dir, fmt.Sprintf("Temporada %d", season), fmt.Sprintf("Batman - %02d.mkv", i))
+			escrever(t, p)
+			if _, err := d.Write.ExecContext(ctx,
+				`INSERT INTO media_file (id, entity_id, path, state, library_source_id) VALUES (?, 'serie-2004', ?, 'present', ?)`,
+				fmt.Sprintf("%s-%d-%d", filepath.Base(dir), season, i), p, src.ID); err != nil {
+				t.Fatalf("media_file: %v", err)
+			}
+		}
+	}
+
+	// A: 20 files in the specials folder, against 13 specials in the tree.
+	dirA := filepath.Join(root, "Batman")
+	semearArquivos(dirA, 0, 20)
+	// B: the near-miss -- season 1 with 21 files against 20 episodes (5%, inside the slack).
+	dirB := filepath.Join(root, "Batman Quase")
+	semearArquivos(dirB, 1, 21)
+
+	m := managerFake(t, d)
+	if got := m.excessoPorTemporada(ctx, "serie-2004", dirA); got == "" {
+		t.Fatal("a pasta com 20 arquivos na temporada 0 não foi sinalizada")
+	} else if !strings.Contains(got, "temporada 0") || !strings.Contains(got, "13 episodio") {
+		t.Fatalf("medida = %q, quero a temporada e os episódios", got)
+	}
+	if got := m.excessoPorTemporada(ctx, "serie-2004", dirB); got != "" {
+		t.Fatalf("a pasta quase certa foi sinalizada: %q", got)
+	}
+}

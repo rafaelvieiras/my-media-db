@@ -25,6 +25,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"sort"
 
 	"github.com/rafaelvieiras/my-media-db/internal/db/sqlcgen"
 	"github.com/rafaelvieiras/my-media-db/internal/enrich"
@@ -310,14 +311,12 @@ func (m *Manager) reconciliarPastaSemAno(ctx context.Context, sourceID string) {
 			titulo = filepath.Base(f.Dir)
 		}
 		sim := matching.SimilaridadeNormalizada(titulo, ent.Title)
-		arquivos := m.contarArquivosNaPasta(ctx, f.EntityID, f.Dir)
-		episodios := m.contarEpisodiosDaSerie(ctx, f.EntityID)
 
 		motivo := ""
 		if sim < limiarTituloConfiavel {
 			motivo = fmt.Sprintf("o titulo da pasta difere do da entidade (similaridade %.1f)", sim)
-		} else if episodios > 0 && arquivos > episodios {
-			motivo = fmt.Sprintf("a pasta tem %d arquivo(s) e a serie tem %d episodio(s)", arquivos, episodios)
+		} else if m := m.excessoPorTemporada(ctx, f.EntityID, f.Dir); m != "" {
+			motivo = m
 		}
 		if motivo == "" {
 			// Nothing else flags it: the attach has a missing year and nothing more.
@@ -353,23 +352,72 @@ func (m *Manager) findingTemArquivoDaFonte(ctx context.Context, entityID, dir, s
 	return err == nil && n > 0
 }
 
-// contarArquivosNaPasta counts the present files of the entity under one folder.
-func (m *Manager) contarArquivosNaPasta(ctx context.Context, entityID, dir string) int {
-	var n int
-	_ = m.db.Read.QueryRowContext(ctx, `
-		SELECT count(*) FROM media_file
+// excessoPorTemporada compares the folder with the entity's tree ONE SEASON AT A TIME, and
+// returns the measure when a season of the folder overflows the season of the series.
+//
+// Per season, not in total, on purpose: the total hides the damage (a folder with 121 files of
+// the 1966 *Batman* fits inside the 159 episodes of the 2004 series), while the season shows it
+// (`Temporada 0` alone holds 121 files against 13 specials). It also keeps the honest
+// near-misses out: a season one file above the tree is an extra file, not another show.
+//
+// Only files INSIDE a season folder are compared: a flat series folder (no `Season NN`) says
+// nothing about which season its files are, and guessing there is how a false positive is born.
+func (m *Manager) excessoPorTemporada(ctx context.Context, entityID, dir string) string {
+	daPasta := map[int]int{}
+	rows, err := m.db.Read.QueryContext(ctx, `
+		SELECT path FROM media_file
 		WHERE entity_id = ? AND state = 'present'
-		  AND substr(path, 1, length(?) + 1) = ? || '/'`, entityID, dir, dir).Scan(&n)
-	return n
-}
+		  AND substr(path, 1, length(?) + 1) = ? || '/'`, entityID, dir, dir)
+	if err != nil {
+		return ""
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var p string
+		if err := rows.Scan(&p); err != nil {
+			return ""
+		}
+		seasonFolder := filepath.Dir(p)
+		if !naming.EhPastaTemporada(filepath.Base(seasonFolder)) {
+			continue
+		}
+		daPasta[temporadaDaPasta(p)]++
+	}
+	if len(daPasta) == 0 {
+		return ""
+	}
 
-// contarEpisodiosDaSerie counts the episodes in the entity's tree (0 = the tree is empty, which
-// means "no evidence", not "the folder overflows").
-func (m *Manager) contarEpisodiosDaSerie(ctx context.Context, serieID string) int {
-	var n int
-	_ = m.db.Read.QueryRowContext(ctx, `
-		SELECT count(*) FROM entity_relation r
-		JOIN entity_relation s ON s.child_id = r.parent_id AND s.kind = 'tv_season'
-		WHERE s.parent_id = ? AND r.kind = 'tv_episode'`, serieID).Scan(&n)
-	return n
+	daSerie := map[int]int{}
+	eps, err := m.db.Read.QueryContext(ctx, `
+		SELECT s.sort_index, count(r.child_id)
+		FROM entity_relation s
+		LEFT JOIN entity_relation r ON r.parent_id = s.child_id AND r.kind = 'tv_episode'
+		WHERE s.parent_id = ? AND s.kind = 'tv_season'
+		GROUP BY s.sort_index`, entityID)
+	if err != nil {
+		return ""
+	}
+	defer func() { _ = eps.Close() }()
+	for eps.Next() {
+		var season, n int
+		if err := eps.Scan(&season, &n); err != nil {
+			return ""
+		}
+		daSerie[season] = n
+	}
+
+	temporadas := make([]int, 0, len(daPasta))
+	for season := range daPasta {
+		temporadas = append(temporadas, season)
+	}
+	sort.Ints(temporadas)
+	for _, season := range temporadas {
+		arquivos, episodios := daPasta[season], daSerie[season]
+		// 20% of slack: an extra file or two per season is an extra, not another work.
+		if episodios > 0 && arquivos > episodios && arquivos*5 > episodios*6 {
+			return fmt.Sprintf("a temporada %d da pasta tem %d arquivo(s) e a serie tem %d episodio(s) nela",
+				season, arquivos, episodios)
+		}
+	}
+	return ""
 }
