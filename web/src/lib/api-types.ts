@@ -1820,9 +1820,18 @@ export interface components {
       numbering?: components['schemas']['EpisodeNumbering'] | null
       /** @description RAW URL of the episode still (16:9 frame) (0042), as it came from the provider — language-NEUTRAL artwork, stored at import WITHOUT downloading the image. OPTIONAL: present only in `episode` cards with a still; absent/`null` for the other types and for an episode without a still (falls back to the placeholder). The front end serves it through the image proxy (GET /images?src=), which fetches+caches on demand at first display. */
       still_url?: string | null
+      /** @description Why the item is in the REVIEW queue when it is neither a draft nor a low-confidence match (0060, ADR-0051): the attach happened without enough evidence to prove the identity — a folder that states no year against an entity that has one, for instance. OPTIONAL: present only in the cards of GET /api/v1/review and only for an item with a finding; absent everywhere else. `reason` is a stable token, `detail` is a measurement in words (never parsed). Nothing is undone by it: the finding says where to look. */
+      attach_finding?: components['schemas']['AttachFinding'] | null
       /** @description Catalog completeness of the item (0058) against the ruler configured in /settings (0057). `null` when the item is a draft (never matched) OR when it has not gone through the first run of the `saude_biblioteca` job that fills the cache yet (0053) — this field is read from a persisted cache, recomputed in batch, so it can become outdated with respect to the config until the next run of the job (unlike `ResolvedEntity.catalog_completeness`, computed live on every request). */
       catalog_completeness:
         components['schemas']['CatalogCompletenessResult'] | null
+    }
+    /** @description The evidence an attach did NOT have (0060). One row per (entity, folder) in the database; the review card carries the first one. `pasta_sem_ano` is the reason in use today: the folder states no year and the entity does, so no comparison was possible and nothing was guessed. */
+    AttachFinding: {
+      /** @description Stable token of the reason (`pasta_sem_ano`). */
+      reason: string
+      /** @description The measurement that explains the finding, in words. */
+      detail?: string | null
     }
     /** @description Result of the CATALOG completeness evaluation (0058) of an item against the per-type ruler configured in 0057 — distinct from the OWNERSHIP completeness (`EntityCard.owned`/`OwnershipInfo`). Reused in `EntityCard.catalog_completeness` and `ResolvedEntity.catalog_completeness`. */
     CatalogCompletenessResult: {

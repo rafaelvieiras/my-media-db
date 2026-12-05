@@ -10,9 +10,12 @@ import { ehDraft } from '@/lib/entity-badges'
 
 export type ReviewCard = components['schemas']['EntityCard']
 
-// Why the item is in the queue: a draft (never identified) or a match below the
-// confidence threshold. The same classification the row shows and the filter offers.
-export type ReviewReason = 'not_identified' | 'low_confidence'
+// Why the item is in the queue: a draft (never identified), a match below the
+// confidence threshold, or an ATTACH FINDING (the item is catalogued but the attach could
+// not prove the identity — migration 0033, issue #155). The same classification the row
+// shows and the filter offers.
+export type ReviewReason =
+  'not_identified' | 'low_confidence' | 'attach_finding'
 
 export type ReviewReasonFilter = 'all' | ReviewReason
 
@@ -52,8 +55,13 @@ export function groupKind(card: ReviewCard): string {
   return card.review_group?.kind ?? 'pasta'
 }
 
-// Reason the card is in the queue, from the same signal the row shows.
+// Reason the card is in the queue, from the same signal the row shows. The attach finding
+// comes FIRST on purpose: a card with a finding is already catalogued and confident, so
+// calling it "low confidence" would be a lie about the number on the screen.
 export function reviewReason(card: ReviewCard): ReviewReason {
+  if (card.attach_finding?.reason) {
+    return 'attach_finding'
+  }
   return ehDraft(card.status) ? 'not_identified' : 'low_confidence'
 }
 

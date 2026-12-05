@@ -192,6 +192,10 @@ func TestMigrateDown(t *testing.T) {
 	// migration the moment a new one is added (which is exactly what happened
 	// with 0030 -- the whole cascade shifted by one and every assertion failed).
 	// Down reverts one migration at a time, from the top down to the base.
+	downPara(t, d, 32) // 0033: removes attach_finding (the attach that could not prove identity).
+	querFalha(t, d, "SELECT reason FROM attach_finding",
+		"tabela attach_finding ainda existe após o down do 0033")
+
 	downPara(t, d, 31) // 0032: removes media_file.version_label (the version label of the same movie).
 	querFalha(t, d, "SELECT version_label FROM media_file",
 		"coluna version_label ainda existe após o down do 0032")

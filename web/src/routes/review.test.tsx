@@ -88,6 +88,31 @@ const baixaCard: EntityCard = {
   },
 }
 
+// Item catalogado, com confiança 100 e um ATTACH FINDING (migration 0033, issue #155): a
+// pasta não declara ano contra uma entidade que declara. A razão na tela não pode ser "low
+// confidence" — o número na tela é 100.
+const findingCard: EntityCard = {
+  id: 'e-finding',
+  type: 'tv',
+  title: 'Batman',
+  status: 'cataloged',
+  owned: true,
+  file_count: 121,
+  match_confidence: 100,
+  poster_url: null,
+  catalog_completeness: null,
+  attach_finding: {
+    reason: 'pasta_sem_ano',
+    detail: 'a pasta nao declara ano; a entidade "Batman" e de 2004',
+  },
+  review_group: {
+    kind: 'serie',
+    key: 'serie:/Series/Batman',
+    label: 'Pasta Batman',
+    size: 1,
+  },
+}
+
 const externo: ExternalResult = {
   source: 'tmdb',
   source_id: '1234',
@@ -356,6 +381,23 @@ describe('ReviewScreen — review queue (0018)', () => {
     expect(
       screen.getByRole('button', { name: /Série de Teste/ }),
     ).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('names the ATTACH FINDING as the reason, not the confidence (issue #155, 0060)', async () => {
+    renderReview({ fila: [findingCard] })
+
+    await waitFor(() =>
+      expect(
+        screen.getByText(
+          '1 item · the folder states no year — the identity was not confirmed',
+        ),
+      ).toBeInTheDocument(),
+    )
+    // O número real da confiança é 100: chamar isso de "low confidence (100%)" seria mentir
+    // sobre o número que está na tela.
+    expect(
+      screen.queryByText('1 item · low confidence (100%)'),
+    ).not.toBeInTheDocument()
   })
 
   it('does NOT fetch the candidate preview while the queue is closed (no N+1; 0137)', async () => {

@@ -782,3 +782,44 @@ func TestFilaRevisaoIgnoraEpisodioProvisorio(t *testing.T) {
 		t.Error("fila de revisão incluiu episódio provisório (a decisão é da série)")
 	}
 }
+
+// TestRevisaoTrazFindingDeAttach covers issue #155 (migration 0033): an item that is NEITHER a
+// draft NOR a low-confidence match has to reach the owner when the attach could not prove the
+// identity. That is the shape of a yearless folder attached to a dated entity — measured in
+// production, a `Batman` folder (1966, no year on disk) attached to the catalogued *Batman* of
+// 2004 with match_confidence = 100 and 121 files.
+func TestRevisaoTrazFindingDeAttach(t *testing.T) {
+	h, d := setupEntitiesServer(t)
+
+	semearEntity(t, d, "e-batman", "tv", "Batman")
+	semearFile(t, d, "f-batman", "e-batman", "/lib/Batman/Season 01/Batman S01E01.mkv", "present", 100, "")
+	if err := escrita(t, d).UpsertAttachFinding(context.Background(), sqlcgen.UpsertAttachFindingParams{
+		EntityID: "e-batman",
+		Dir:      "/lib/Batman",
+		Reason:   "pasta_sem_ano",
+		Detail:   nsOf(`a pasta nao declara ano; a entidade "Batman" e de 2004`),
+	}); err != nil {
+		t.Fatalf("gravar finding: %v", err)
+	}
+
+	cards := decodeCards(t, do(t, h, http.MethodGet, "/api/v1/review", nil))
+	var achou bool
+	for _, c := range cards {
+		if c.ID != "e-batman" {
+			continue
+		}
+		achou = true
+		if c.AttachFinding == nil {
+			t.Fatalf("card sem attach_finding: %+v", c)
+		}
+		if c.AttachFinding.Reason != "pasta_sem_ano" {
+			t.Errorf("reason = %q, quero pasta_sem_ano", c.AttachFinding.Reason)
+		}
+		if c.AttachFinding.Detail == nil || *c.AttachFinding.Detail == "" {
+			t.Error("detail vazio: a tela precisa dizer o que faltou")
+		}
+	}
+	if !achou {
+		t.Fatalf("a fila de revisão não trouxe o item com finding de attach: %v", idsDe(cards))
+	}
+}

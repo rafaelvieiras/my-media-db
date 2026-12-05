@@ -213,6 +213,7 @@ type Querier interface {
 	// Not recursive on purpose: the tree this app builds has exactly these two levels (see ADR-0021),
 	// and a recursive CTE inside a counting SELECT keeps the sqlc parser unhappy for no gain.
 	ContarArquivosDaSerie(ctx context.Context, id string) (int64, error)
+	ContarAttachFindings(ctx context.Context) (int64, error)
 	// BASIC aggregate ownership: how many DIRECT CHILDREN of parent_id (via
 	// entity_relation) have, in the given kind, at least one 'present' file linked.
 	// Serves the SEASON directly (whose direct children are episodes: "owns 12 of 13").
@@ -378,6 +379,14 @@ type Querier interface {
 	// QUALIFY, whoever they are), and only rows the owner did not answer: a dismissed alert is the
 	// owner's decision and is never resurrected or removed here.
 	DeletarAlertasArvoreIncompativelObsoletos(ctx context.Context) (int64, error)
+	// The evidence stopped being missing (the folder gained a year, the identity was corrected, the
+	// files moved): the row disappears. A finding is state, not a decision -- there is no dismissal.
+	DeletarAttachFinding(ctx context.Context, arg DeletarAttachFindingParams) error
+	// A finding names a FOLDER; when that folder no longer holds a 'present' file of the entity
+	// (renamed, moved, deleted, the files re-anchored on the right identity), the row is stale and
+	// goes. `substr(...) = dir || '/'` instead of LIKE on purpose: a folder name is data, and `%`
+	// or `_` in it must not act as a wildcard.
+	DeletarAttachFindingsSemArquivos(ctx context.Context, entityID string) error
 	// Idempotent removal: called whenever the entity gets a real identity (correct, confirm,
 	// candidate applied, import) -- the hint described a state that no longer exists.
 	DeletarMatchSuggestion(ctx context.Context, entityID string) error
@@ -457,6 +466,7 @@ type Querier interface {
 	// bring the file row. Orders by ordinal and then by creation, stable.
 	ListarArquivosDaEntidade(ctx context.Context, arg ListarArquivosDaEntidadeParams) ([]ListarArquivosDaEntidadeRow, error)
 	ListarAssetsPorEntity(ctx context.Context, entityID string) ([]Asset, error)
+	ListarAttachFindingsDoEntity(ctx context.Context, entityID string) ([]AttachFinding, error)
 	// CARDS of ALL episodes of a series in ONE query, for GET /entities/{id}/episodes and
 	// for the ordering annotation of the detail page (ADR-0021/0033).
 	//
@@ -1130,6 +1140,13 @@ type Querier interface {
 	// Writes (or replaces) a config. A conflict on the PK (key) updates value_json and
 	// restamps updated_at -- it never creates a second row for the same key.
 	UpsertAppSetting(ctx context.Context, arg UpsertAppSettingParams) (AppSetting, error)
+	// Queries of the ATTACH FINDING (migration 0033, issue #155): the attach that happened with
+	// too little evidence to be sure. It is not an error and not a decision -- it is a row the
+	// review queue reads, so the owner knows where to look. Comments in ASCII, explicit columns.
+	// One row per (entity, folder). A new scan REPLACES the evidence (detail may have changed: the
+	// folder year, the titles) and increments `attempts`; `first_seen` is kept, because it answers
+	// "since when is this folder in this state?".
+	UpsertAttachFinding(ctx context.Context, arg UpsertAttachFindingParams) error
 	// Access to the company table (migration 0010): the production company/studio
 	// deduplicated by (source, source_id). Re-composable cache. Comments in ASCII and
 	// explicit columns -- see the note in entity.sql.

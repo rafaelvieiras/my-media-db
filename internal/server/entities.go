@@ -37,6 +37,14 @@ const (
 	limitMaximo = 200
 )
 
+// attachFindingDTO is the REASON an item is in the review queue when it is neither a draft nor
+// a low-confidence match: the attach happened without enough evidence (issue #155). `Reason` is
+// a stable token ('pasta_sem_ano'); `Detail` is the measurement in words, never parsed.
+type attachFindingDTO struct {
+	Reason string  `json:"reason"`
+	Detail *string `json:"detail,omitempty"`
+}
+
 // entityCardDTO is one item of the list (GET /api/v1/entities): the card
 // fields plus derived ownership, the file count, the match confidence (review
 // badge) and the poster link (only when there is local artwork).
@@ -70,6 +78,11 @@ type entityCardDTO struct {
 	// GET /api/v1/review (like Ownership/Numbering, outside the card query).
 	// `omitempty`: absent in every other card listing.
 	ReviewGroup *reviewGroupDTO `json:"review_group,omitempty"`
+	// AttachFinding says the item is in the review queue because the ATTACH could not prove the
+	// identity (migration 0033, issue #155) -- a folder with no year against an entity that has
+	// one, for instance. Annotated on the server ONLY in GET /api/v1/review, like ReviewGroup.
+	// `omitempty`: absent in every other card listing and for every item without a finding.
+	AttachFinding *attachFindingDTO `json:"attach_finding,omitempty"`
 	// StillURL is the RAW URL of the episode still (16:9 frame), read from
 	// extension_data core.tv@1 (still_url) — language-NEUTRAL artwork, written at
 	// import without downloading the image. The front end serves it through the
