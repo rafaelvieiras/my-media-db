@@ -397,6 +397,24 @@ const CHAVE_KIND: Record<string, string> = {
   pasta: 'review.group.kind.pasta',
   serie: 'review.group.kind.serie',
   album: 'review.group.kind.album',
+  attach: 'review.group.kind.attach',
+}
+
+// Title of the section for the synthetic ATTACH groups: keyed by the reason, because the reason
+// is what the section is about ("folders without a year"), not the folder.
+const CHAVE_ACHADO: Record<string, string> = {
+  pasta_sem_ano: 'review.group.attach.pasta_sem_ano',
+  ano_divergente: 'review.group.attach.ano_divergente',
+}
+
+// tituloDoGrupo is the label the section header shows: the folder's own label for a path group,
+// the reason's for an attach group (a reason the catalog does not know echoes raw).
+function tituloDoGrupo(grupo: ReviewGroup, t: Translate): string {
+  if (grupo.kind !== 'attach') {
+    return grupo.label
+  }
+  const chave = CHAVE_ACHADO[grupo.label]
+  return chave ? t(chave) : grupo.label
 }
 
 // Label of the section kind; a kind the catalog does not know echoes raw.
@@ -501,7 +519,8 @@ function SecaoRevisao({
     },
   })
 
-  const context = groupContext(grupo.path, grupo.label)
+  const titulo = tituloDoGrupo(grupo, t)
+  const context = groupContext(grupo.path, titulo)
   const items = grupo.items.slice(0, shown)
   const remaining = grupo.items.length - items.length
 
@@ -520,9 +539,7 @@ function SecaoRevisao({
           <ChevronRight className="size-4 shrink-0" aria-hidden />
         )}
         <span className="min-w-0 flex-1">
-          <span className="line-clamp-1 text-sm font-medium">
-            {grupo.label}
-          </span>
+          <span className="line-clamp-1 text-sm font-medium">{titulo}</span>
           {context ? (
             <span className="line-clamp-1 text-xs text-muted-foreground">
               {context}

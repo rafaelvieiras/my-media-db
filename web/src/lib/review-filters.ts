@@ -101,10 +101,34 @@ export function filterReviewItems(
   })
 }
 
+// Prefix of the SYNTHETIC group of an attach finding: one section per reason, no matter how
+// many folders it names. A folder without a year is the normal state of a library, so the
+// signal is the reason, not the folder -- 119 sections named after 119 folders hid the two that
+// matter.
+const CHAVE_ACHADO = 'attach:'
+
 export function groupReviewItems(cards: ReviewCard[]): ReviewGroup[] {
   const byKey = new Map<string, ReviewGroup>()
   for (const card of cards) {
     const group = card.review_group
+    // An attach finding is grouped by REASON, above its folder: the screen says "12 folders
+    // without a year" instead of twelve near-identical sections.
+    if (card.attach_finding?.reason) {
+      const acharKey = `${CHAVE_ACHADO}${card.attach_finding.reason}`
+      const achado = byKey.get(acharKey)
+      if (achado) {
+        achado.items.push(card)
+      } else {
+        byKey.set(acharKey, {
+          key: acharKey,
+          kind: 'attach',
+          label: card.attach_finding.reason,
+          path: '',
+          items: [card],
+        })
+      }
+      continue
+    }
     // A card without a group (older backend) gets a key of its own so it is never
     // merged into another section.
     const key = group?.key ?? `pasta:${card.id}`
