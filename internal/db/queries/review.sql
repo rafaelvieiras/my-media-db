@@ -41,6 +41,12 @@ SELECT
     -- ORDER BY DESC), used only to group the queue in the UI -- an annotation on the
     -- server, it does not change the queue predicate. Empty string for an entity
     -- with no file at all (imported item).
+    -- why the item is in the queue when the reason is not the confidence (0033): the first
+    -- finding by folder, both NULL for every item that has none
+    -- CAST(COALESCE(...)) on purpose: a bare scalar subquery is typed string by sqlc but is
+    -- NULL for every entity without a finding, and scanning NULL into a string fails at runtime.
+    CAST(COALESCE((SELECT f.reason FROM attach_finding f WHERE f.entity_id = e.id ORDER BY f.dir LIMIT 1), '') AS TEXT) AS finding_reason,
+    CAST(COALESCE((SELECT f.detail FROM attach_finding f WHERE f.entity_id = e.id ORDER BY f.dir LIMIT 1), '') AS TEXT) AS finding_detail,
     CAST(COALESCE((SELECT p FROM (
         SELECT m.path AS p, m.state AS st FROM media_file m WHERE m.entity_id = e.id
         UNION ALL
@@ -55,7 +61,11 @@ WHERE (e.status = 'draft'
           AND m.state = 'present'
           AND m.match_confidence > 0
           AND m.match_confidence < sqlc.arg('limiar')
-   ))
+   )
+   -- ATTACH FINDING (migration 0033, issue #155): the item IS cataloged, but the attach could
+   -- not prove the identity (a folder with no year against an entity that has one). It is not a
+   -- low confidence and not a draft -- without this arm it would never reach the owner.
+   OR EXISTS (SELECT 1 FROM attach_finding f WHERE f.entity_id = e.id))
    -- REVIEW REQUIRES A FILE. An entity the provider publishes and the library does not
    -- have is a HOLE IN THE COLLECTION, not a decision: 422 draft episodes measured in
    -- production, every one of them inside a season of an already cataloged series. They

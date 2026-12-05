@@ -58,6 +58,8 @@ export const review = defineDomain({
         'Duplicate merged automatically — the item already imported was combined with this one.',
       notIdentified: 'not identified',
       lowConfidence: 'low confidence ({score}%)',
+      attachFolderWithoutYear:
+        'the folder states no year — the identity was not confirmed',
       appliedKeep: '"{title}" kept as is — the identity was written.',
       appliedCandidate:
         '"{title}" — candidate applied, the item was re-enriched.',
@@ -180,6 +182,7 @@ export const review = defineDomain({
       reasonAll: 'All reasons',
       reasonNotIdentified: 'Not identified',
       reasonLowConfidence: 'Low confidence',
+      reasonAttachFinding: 'Identity not confirmed',
       clear: 'Clear filters',
       noResultsTitle: 'No item matches the filters',
       noResultsDescription:
@@ -241,6 +244,8 @@ export const review = defineDomain({
         'Duplicata mesclada automaticamente — o item já importado foi combinado com este.',
       notIdentified: 'não identificado',
       lowConfidence: 'baixa confiança ({score}%)',
+      attachFolderWithoutYear:
+        'a pasta não declara ano — a identidade não foi confirmada',
       appliedKeep: '"{title}" mantido como está — a identidade foi gravada.',
       appliedCandidate:
         '"{title}" — candidato aplicado, o item foi re-enriquecido.',
@@ -364,6 +369,7 @@ export const review = defineDomain({
       reasonAll: 'Todos os motivos',
       reasonNotIdentified: 'Não identificado',
       reasonLowConfidence: 'Baixa confiança',
+      reasonAttachFinding: 'Identidade não confirmada',
       clear: 'Limpar filtros',
       noResultsTitle: 'Nenhum item corresponde aos filtros',
       noResultsDescription:
@@ -426,6 +432,8 @@ export const review = defineDomain({
         'Duplicado fusionado automáticamente: el elemento ya importado se combinó con este.',
       notIdentified: 'no identificado',
       lowConfidence: 'baja confianza ({score}%)',
+      attachFolderWithoutYear:
+        'la carpeta no declara año — la identidad no se confirmó',
       appliedKeep: '"{title}" se mantuvo como está: la identidad se guardó.',
       appliedCandidate:
         '"{title}": candidato aplicado, el elemento se volvió a enriquecer.',
@@ -548,6 +556,7 @@ export const review = defineDomain({
       reasonAll: 'Todos los motivos',
       reasonNotIdentified: 'No identificado',
       reasonLowConfidence: 'Baja confianza',
+      reasonAttachFinding: 'Identidad no confirmada',
       clear: 'Limpiar filtros',
       noResultsTitle: 'Ningún elemento corresponde a los filtros',
       noResultsDescription:

@@ -193,6 +193,86 @@ func (r *scanRun) resolverSerie(ctx context.Context, serieFolder, serieNome stri
 // Success loads the episode index. Ambiguous/not found/import off → review draft
 // (find-or-create by title), WITHOUT a tree.
 func (r *scanRun) resolverSerieMiss(ctx context.Context, serieFolder, serieNome string, folderInfo naming.Info) serieResolvida {
+	res := r.resolverSerieMissSemFinding(ctx, serieFolder, serieNome, folderInfo)
+	// The attach is done; what it could NOT prove is recorded (issue #155, migration 0033). A
+	// draft is already in review and has no identity to check against, so it is skipped.
+	if !res.emRevisao && res.serieID != "" {
+		r.registrarFindingDeAttach(ctx, res.serieID, serieFolder, folderInfo)
+	}
+	return res
+}
+
+// registrarFindingDeAttach persists the evidence the attach did NOT have (issue #155).
+//
+// A folder that states no year cannot contradict anything, so the year rule of ADR-0051 never
+// fires -- and that is exactly how `Series/Batman` (1966) stayed attached to the catalogued
+// *Batman* of 2004 with match_confidence = 100: the folder says nothing, the entity says 2004,
+// and no comparison is possible. Rather than guess, the attach records that it compared
+// nothing, and the item shows up in the review queue.
+//
+// It is a FINDING, not an action: nothing is undone here, and there is no dismissal -- when the
+// folder gains a year (or the identity is corrected) the row disappears on the next scan.
+// Best-effort: a failure to record never aborts the scan.
+func (r *scanRun) registrarFindingDeAttach(ctx context.Context, serieID, serieFolder string, folderInfo naming.Info) {
+	if serieFolder == "" {
+		return
+	}
+	// The finding is STATE, so every visit either writes it or removes it -- a row that
+	// outlives the condition would turn the queue into a museum.
+	apagar := func() {
+		q := sqlcgen.New(r.m.db.Write)
+		if err := q.DeletarAttachFinding(ctx, sqlcgen.DeletarAttachFindingParams{
+			EntityID: serieID, Dir: serieFolder,
+		}); err != nil {
+			log.Printf("scanner: falha ao remover o finding de attach de %q (segue): %v", serieFolder, err)
+		}
+		// A row that names a folder which no longer holds a file of this entity is stale: the
+		// folder was renamed, moved, or the files were re-anchored on the right identity.
+		if err := q.DeletarAttachFindingsSemArquivos(ctx, serieID); err != nil {
+			log.Printf("scanner: falha ao limpar findings obsoletos de %s (segue): %v", serieID, err)
+		}
+		// The rename case needs the filesystem: the old folder is GONE, while its media_file rows
+		// can still be 'present' until the scan reconciles them.
+		if restantes, err := q.ListarAttachFindingsDoEntity(ctx, serieID); err == nil {
+			for _, f := range restantes {
+				if _, statErr := os.Stat(f.Dir); os.IsNotExist(statErr) {
+					_ = q.DeletarAttachFinding(ctx, sqlcgen.DeletarAttachFindingParams{
+						EntityID: serieID, Dir: f.Dir,
+					})
+				}
+			}
+		}
+	}
+	if folderInfo.Year > 0 {
+		apagar() // the folder states a year: it agreed, or the guard refused the attach
+		return
+	}
+	ent, err := sqlcgen.New(r.m.db.Read).ObterEntity(ctx, serieID)
+	if err != nil {
+		return
+	}
+	anoDaEntidade := matching.AnoDeReleaseDate(ent.ReleaseDate.String)
+	if anoDaEntidade <= 0 {
+		apagar() // nothing to compare on either side: no evidence is missing
+		return
+	}
+	det := fmt.Sprintf("a pasta nao declara ano; a entidade %q e de %d", ent.Title, anoDaEntidade)
+	if err := sqlcgen.New(r.m.db.Write).UpsertAttachFinding(ctx, sqlcgen.UpsertAttachFindingParams{
+		EntityID: serieID,
+		Dir:      serieFolder,
+		Reason:   motivoPastaSemAno,
+		Detail:   sql.NullString{String: det, Valid: true},
+	}); err != nil {
+		log.Printf("scanner: falha ao registrar o finding de attach de %q (segue): %v", serieFolder, err)
+	}
+}
+
+// motivoPastaSemAno is the `attach_finding.reason` of a folder that states no year and was
+// attached to an entity that does. Kept as a constant so the review screen and the tests name
+// the same string.
+const motivoPastaSemAno = "pasta_sem_ano"
+
+func (r *scanRun) resolverSerieMissSemFinding(ctx context.Context, serieFolder, serieNome string, folderInfo naming.Info) serieResolvida {
 	q := sqlcgen.New(r.m.db.Read)
 
 	if id, ok := acharSeriePorIDExterno(ctx, q, folderInfo); ok {

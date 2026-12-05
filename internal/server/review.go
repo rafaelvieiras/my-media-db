@@ -73,11 +73,21 @@ func (s *Server) listReview(w http.ResponseWriter, r *http.Request) {
 	items := make([]entityCardDTO, 0, len(rows))
 	caminhos := make([]string, 0, len(rows))
 	for _, row := range rows {
-		items = append(items, cardDTO(sqlcgen.ListarEntityCardsRow{
+		card := cardDTO(sqlcgen.ListarEntityCardsRow{
 			ID: row.ID, Type: row.Type, Title: row.Title, Status: row.Status,
 			Owned: row.Owned, FileCount: row.FileCount,
 			MatchConfidence: row.MatchConfidence, HasPoster: row.HasPoster,
-		}))
+		})
+		// The attach finding (migration 0033, issue #155): the item is cataloged, but the
+		// attach could not prove the identity. It comes in the row already -- no extra query.
+		if row.FindingReason != "" {
+			card.AttachFinding = &attachFindingDTO{Reason: row.FindingReason}
+			if row.FindingDetail != "" {
+				detalhe := row.FindingDetail
+				card.AttachFinding.Detail = &detalhe
+			}
+		}
+		items = append(items, card)
 		caminhos = append(caminhos, row.Path)
 	}
 	// Grouping: annotation per item, without changing the predicate of the

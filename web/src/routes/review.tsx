@@ -255,6 +255,9 @@ export function ReviewScreen() {
                 <option value="low_confidence">
                   {t('review.filters.reasonLowConfidence')}
                 </option>
+                <option value="attach_finding">
+                  {t('review.filters.reasonAttachFinding')}
+                </option>
               </Select>
             </div>
           </div>
@@ -402,10 +405,24 @@ function rotuloKind(kind: string, t: Translate): string {
   return chave ? t(chave) : kind
 }
 
-// Reason for the review: draft = not identified; otherwise, low confidence
-// with the percentage of the card (the backend only queues the ones < the threshold).
+// The reasons of an ATTACH FINDING the catalog knows how to name. A reason the catalog does
+// not know yet still reaches the screen (it is shown raw) instead of hiding the item: the
+// backend may add one before this table does.
+const MOTIVO_ATTACH: Record<string, string> = {
+  pasta_sem_ano: 'review.row.attachFolderWithoutYear',
+}
+
+// Reason for the review: an attach finding (the item IS catalogued, the attach could not
+// prove the identity), a draft (not identified), or low confidence with the percentage of
+// the card (the backend only queues the ones below the threshold).
 function motivoRevisao(card: EntityCard, t: Translate): string {
-  if (reviewReason(card) === 'not_identified') {
+  const motivo = reviewReason(card)
+  if (motivo === 'attach_finding') {
+    const achado = card.attach_finding
+    const chave = achado?.reason ? MOTIVO_ATTACH[achado.reason] : undefined
+    return chave ? t(chave) : (achado?.detail ?? achado?.reason ?? '')
+  }
+  if (motivo === 'not_identified') {
     return t('review.row.notIdentified')
   }
   return t('review.row.lowConfidence', { score: card.match_confidence ?? 0 })

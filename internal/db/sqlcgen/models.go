@@ -26,6 +26,16 @@ type Asset struct {
 	IsPrincipal int64
 }
 
+type AttachFinding struct {
+	EntityID  string
+	Dir       string
+	Reason    string
+	Detail    sql.NullString
+	FirstSeen string
+	LastSeen  string
+	Attempts  int64
+}
+
 type Company struct {
 	ID          string
 	Source      string
