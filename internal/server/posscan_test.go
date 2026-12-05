@@ -404,3 +404,29 @@ func TestPosScanRemoveAlertaDeArvoreObsoleto(t *testing.T) {
 		t.Errorf("alerta DISPENSADO foi removido (%v): decisão do dono não é sintoma", err)
 	}
 }
+
+// TestPosScanReparaObraDivergente is the wiring of the sweep inside the post-scan (issue #155,
+// "same year, different work"): the scan of a library ends by checking whether a movie folder
+// names the work it is attached to, and leaves the finding when the catalog cannot fix it.
+func TestPosScanReparaObraDivergente(t *testing.T) {
+	s, d := setupReconciliarOrfaosServer(t, &fakeMusicaProviderOrfaos{}, nil)
+	raiz := t.TempDir()
+	src := criarSourceTeste(t, d, filepath.Join(raiz, "filmes"), "movies")
+
+	semearEntity(t, d, "mv-mumia", "movie", "A Múmia")
+	semearFile(t, d, "mf-django", "mv-mumia",
+		filepath.Join(raiz, "filmes", "Django Livre (2012)", "django.mkv"), "present", 100, "")
+	apontarMediaFileParaFonte(t, d, "mf-django", src)
+
+	if err := s.ProcessarPosScan(context.Background(), src); err != nil {
+		t.Fatalf("ProcessarPosScan: %v", err)
+	}
+	var motivo, detalhe string
+	if err := d.Read.QueryRowContext(context.Background(),
+		`SELECT reason, detail FROM attach_finding WHERE dir LIKE '%Django Livre%'`).Scan(&motivo, &detalhe); err != nil {
+		t.Fatalf("o pós-scan não registrou a obra divergente: %v", err)
+	}
+	if motivo != "obra_divergente" || detalhe == "" {
+		t.Fatalf("finding = %q / %q, quero obra_divergente com a medida", motivo, detalhe)
+	}
+}

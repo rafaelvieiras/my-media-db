@@ -429,6 +429,7 @@ function rotuloKind(kind: string, t: Translate): string {
 const MOTIVO_ATTACH: Record<string, string> = {
   pasta_sem_ano: 'review.row.attachFolderWithoutYear',
   ano_divergente: 'review.row.attachYearDiverges',
+  obra_divergente: 'review.row.attachWorkDiffers',
 }
 
 // Reason for the review: an attach finding (the item IS catalogued, the attach could not

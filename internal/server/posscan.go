@@ -69,6 +69,19 @@ func (s *Server) ProcessarPosScan(ctx context.Context, sourceID string) error {
 			rep.Pastas, rep.Series, rep.Arquivos, sourceID)
 	}
 
+	// REPAIR OF THE ATTACH THAT THE TITLE CONTRADICTS (issue #155, "same year, different work").
+	// The year gate cannot see two different works of the same year -- a live-action film and its
+	// animated namesake -- so the folder keeps feeding the wrong entity with match_confidence 100.
+	// The title is the signal that separates them, and the sweep re-anchors the folder when the
+	// catalog already holds the work the folder names; otherwise it leaves the finding for the
+	// owner. Same shape as the year repair: inside the scan job, per library.
+	if rep, err := s.scanner.RepararObraDivergente(ctx, sourceID); err != nil {
+		log.Printf("server: reparo de obra divergente da biblioteca %q falhou (pós-scan segue): %v", sourceID, err)
+	} else if rep.Pastas > 0 {
+		log.Printf("server: obra divergente -- %d pasta(s), %d re-ancorada(s) e %d arquivo(s) na biblioteca %q",
+			rep.Pastas, rep.Reancoradas, rep.Arquivos, sourceID)
+	}
+
 	faixas, err := s.leitura().ListarFaixasDraftOrfasPorSource(ctx, sqlcgen.ListarFaixasDraftOrfasPorSourceParams{
 		SourceID:     sql.NullString{String: sourceID, Valid: true},
 		HorasMinimas: scanner.PosScanHorasMinimas,
