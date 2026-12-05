@@ -218,11 +218,15 @@ func (r *scanRun) registrarFindingDeAttach(ctx context.Context, serieID, serieFo
 		return
 	}
 	// The finding is STATE, so every visit either writes it or removes it -- a row that
-	// outlives the condition would turn the queue into a museum.
-	apagar := func() {
+	// outlives the condition would turn the queue into a museum. There is ONE row per (entity,
+	// folder) and the two reasons are mutually exclusive (a folder either states no year or states
+	// a contradicting one), so this is not about coexistence: it is about the scan not erasing
+	// evidence it does not own -- `ano_divergente` belongs to the repair pass, which runs after
+	// this and would have to write it again.
+	apagar := func(motivo string) {
 		q := sqlcgen.New(r.m.db.Write)
-		if err := q.DeletarAttachFinding(ctx, sqlcgen.DeletarAttachFindingParams{
-			EntityID: serieID, Dir: serieFolder,
+		if err := q.DeletarAttachFindingDoMotivo(ctx, sqlcgen.DeletarAttachFindingDoMotivoParams{
+			EntityID: serieID, Dir: serieFolder, Reason: motivo,
 		}); err != nil {
 			log.Printf("scanner: falha ao remover o finding de attach de %q (segue): %v", serieFolder, err)
 		}
@@ -244,7 +248,9 @@ func (r *scanRun) registrarFindingDeAttach(ctx context.Context, serieID, serieFo
 		}
 	}
 	if folderInfo.Year > 0 {
-		apagar() // the folder states a year: it agreed, or the guard refused the attach
+		// The folder states a year: the "no year" evidence is gone. Whatever the year says about
+		// the identity is the repair pass' business, not this one's.
+		apagar(motivoPastaSemAno)
 		return
 	}
 	ent, err := sqlcgen.New(r.m.db.Read).ObterEntity(ctx, serieID)
@@ -253,7 +259,10 @@ func (r *scanRun) registrarFindingDeAttach(ctx context.Context, serieID, serieFo
 	}
 	anoDaEntidade := matching.AnoDeReleaseDate(ent.ReleaseDate.String)
 	if anoDaEntidade <= 0 {
-		apagar() // nothing to compare on either side: no evidence is missing
+		// Nothing to compare on either side: no evidence is missing -- and a year contradiction
+		// is impossible without a year on the entity, so that row is stale too.
+		apagar(motivoPastaSemAno)
+		apagar(motivoAnoDivergente)
 		return
 	}
 	det := fmt.Sprintf("a pasta nao declara ano; a entidade %q e de %d", ent.Title, anoDaEntidade)
@@ -271,6 +280,13 @@ func (r *scanRun) registrarFindingDeAttach(ctx context.Context, serieID, serieFo
 // attached to an entity that does. Kept as a constant so the review screen and the tests name
 // the same string.
 const motivoPastaSemAno = "pasta_sem_ano"
+
+// motivoAnoDivergente is the `attach_finding.reason` of a folder whose stated year CONTRADICTS
+// the entity it is attached to and that the repair pass could not re-anchor on another identity
+// (the provider answers nothing for that title+year, or answers the same series). Without this
+// row the damage would be silent: a folder that states a year is not "a folder without a year",
+// so the scan has nothing to say about it.
+const motivoAnoDivergente = "ano_divergente"
 
 func (r *scanRun) resolverSerieMissSemFinding(ctx context.Context, serieFolder, serieNome string, folderInfo naming.Info) serieResolvida {
 	q := sqlcgen.New(r.m.db.Read)

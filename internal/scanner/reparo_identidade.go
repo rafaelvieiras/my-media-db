@@ -20,7 +20,10 @@ package scanner
 
 import (
 	"context"
+	"database/sql"
+	"fmt"
 	"log"
+	"os"
 	"path/filepath"
 
 	"github.com/rafaelvieiras/my-media-db/internal/db/sqlcgen"
@@ -113,6 +116,11 @@ func (m *Manager) RepararAttachContraditorio(ctx context.Context, sourceID strin
 		if !ok || nova.serieID == "" || nova.serieID == g.entityID || nova.emRevisao {
 			log.Printf("scanner: reparo de identidade -- a pasta %q (%d) nao resolveu para outra serie que a %q (%d); fica como esta",
 				g.dir, anoDaPasta, g.titulo, anoDaEntidade)
+			// NOT repaired is not the same as NOT DAMAGED: the folder states a year that the
+			// entity contradicts, and the provider cannot settle it. Silence here would leave 91
+			// files of the 2012 series sitting in a folder named (1983) -- so the contradiction
+			// becomes a FINDING, the same way a folder without a year does.
+			m.registrarAnoDivergente(ctx, g.entityID, g.dir, g.titulo, anoDaEntidade, anoDaPasta, len(g.arquivos))
 			continue
 		}
 		idx := m.carregarIndex(ctx, nova.serieID)
@@ -130,7 +138,64 @@ func (m *Manager) RepararAttachContraditorio(ctx context.Context, sourceID strin
 		log.Printf("scanner: reparo de identidade -- %d arquivo(s) de %q (%d) movidos da serie %s (%d) para a %s",
 			n, g.dir, anoDaPasta, g.entityID, anoDaEntidade, nova.serieID)
 	}
+	m.reconciliarAnoDivergente(ctx)
 	return res, nil
+}
+
+// registrarAnoDivergente records the contradiction the provider could not settle. Detail carries
+// the measure in words, because the review screen shows it as-is: two years, which side says
+// what, and how many files are on the wrong identity.
+func (m *Manager) registrarAnoDivergente(ctx context.Context, entityID, dir, titulo string, anoDaEntidade, anoDaPasta, arquivos int) {
+	det := fmt.Sprintf("a pasta diz %d e a entidade %q e de %d (%d arquivo(s)); o provider nao resolveu outra serie",
+		anoDaPasta, titulo, anoDaEntidade, arquivos)
+	if err := sqlcgen.New(m.db.Write).UpsertAttachFinding(ctx, sqlcgen.UpsertAttachFindingParams{
+		EntityID: entityID,
+		Dir:      dir,
+		Reason:   motivoAnoDivergente,
+		Detail:   sql.NullString{String: det, Valid: true},
+	}); err != nil {
+		log.Printf("scanner: falha ao registrar o ano divergente de %q (segue): %v", dir, err)
+	}
+}
+
+// reconciliarAnoDivergente is the state rule for the reason THIS pass owns: a row goes when the
+// condition is gone -- the folder was renamed to agree, lost its year, disappeared, or no longer
+// holds a file of that entity. The repair only visits the folders that still contradict, so
+// without this sweep a fixed folder would keep its row forever.
+func (m *Manager) reconciliarAnoDivergente(ctx context.Context) {
+	q := sqlcgen.New(m.db.Write)
+	rows, err := q.ListarAttachFindingsPorMotivo(ctx, motivoAnoDivergente)
+	if err != nil {
+		return
+	}
+	for _, f := range rows {
+		if ctx.Err() != nil {
+			return
+		}
+		apagar := func() {
+			if err := q.DeletarAttachFindingDoMotivo(ctx, sqlcgen.DeletarAttachFindingDoMotivoParams{
+				EntityID: f.EntityID, Dir: f.Dir, Reason: motivoAnoDivergente,
+			}); err != nil {
+				log.Printf("scanner: falha ao remover o ano divergente de %q (segue): %v", f.Dir, err)
+			}
+		}
+		anoDaPasta := naming.Parse(filepath.Base(f.Dir)).Year
+		ent, err := q.ObterEntity(ctx, f.EntityID)
+		if err != nil || anoDaPasta <= 0 || matching.AnoDeReleaseDate(ent.ReleaseDate.String) <= 0 ||
+			anoCompativel(matching.AnoDeReleaseDate(ent.ReleaseDate.String), anoDaPasta) {
+			apagar() // the contradiction is gone (or the folder/entity no longer states a year)
+			continue
+		}
+		if _, statErr := os.Stat(f.Dir); os.IsNotExist(statErr) {
+			apagar()
+			continue
+		}
+		// The folder still states the contradiction, but the entity may not hold a file there
+		// anymore (it was renamed and rescanned, or re-anchored): the same rule the scan uses.
+		if err := q.DeletarAttachFindingsSemArquivos(ctx, f.EntityID); err != nil {
+			log.Printf("scanner: falha ao limpar findings sem arquivo de %s (segue): %v", f.EntityID, err)
+		}
+	}
 }
 
 // reancorarPasta moves the present files of ONE folder to the series that the folder really

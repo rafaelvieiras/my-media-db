@@ -39,3 +39,15 @@ FROM attach_finding WHERE entity_id = ? ORDER BY dir;
 
 -- name: ContarAttachFindings :one
 SELECT count(*) FROM attach_finding;
+
+-- name: DeletarAttachFindingDoMotivo :exec
+-- Same as DeletarAttachFinding, but scoped by reason: the two reasons of the attach finding are
+-- repaired by DIFFERENT owners (the scan fixes "the folder gained a year"; the repair pass fixes
+-- "the folder and the entity now agree"), and one must never erase the other's evidence.
+DELETE FROM attach_finding WHERE entity_id = ? AND dir = ? AND reason = ?;
+
+-- name: ListarAttachFindingsPorMotivo :many
+-- Every finding of one reason, for the pass that reconciles that reason against the disk and the
+-- catalog. Small by construction (a finding is the exception, not the rule).
+SELECT entity_id, dir, reason, detail, first_seen, last_seen, attempts
+FROM attach_finding WHERE reason = ? ORDER BY entity_id, dir;
