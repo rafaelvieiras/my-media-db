@@ -56,6 +56,19 @@ func (s *Server) ProcessarPosScan(ctx context.Context, sourceID string) error {
 
 	limite := time.Now().Add(posScanBudget)
 
+	// REPAIR OF THE ATTACH THAT A YEAR CONTRADICTS (issue #155). The year became an invariant of
+	// the attach (ADR-0051), which stops NEW damage; this pass fixes what is already in the
+	// catalog -- a folder that states 1992 feeding the 1964 series -- re-reading each folder's own
+	// name and re-anchoring the files when that names another identity. It runs INSIDE the scan
+	// job (per library), so the owner never has to run a script, and it costs one indexed query
+	// when there is nothing to repair.
+	if rep, err := s.scanner.RepararAttachContraditorio(ctx, sourceID, langCfg.Allowed); err != nil {
+		log.Printf("server: reparo de identidade da biblioteca %q falhou (pós-scan segue): %v", sourceID, err)
+	} else if rep.Series > 0 {
+		log.Printf("server: reparo de identidade -- %d pasta(s), %d série(s) e %d arquivo(s) re-ancorados na biblioteca %q",
+			rep.Pastas, rep.Series, rep.Arquivos, sourceID)
+	}
+
 	faixas, err := s.leitura().ListarFaixasDraftOrfasPorSource(ctx, sqlcgen.ListarFaixasDraftOrfasPorSourceParams{
 		SourceID:     sql.NullString{String: sourceID, Valid: true},
 		HorasMinimas: scanner.PosScanHorasMinimas,
