@@ -4,10 +4,12 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/rafaelvieiras/my-media-db/internal/db"
 	"github.com/rafaelvieiras/my-media-db/internal/enrich"
+	"github.com/rafaelvieiras/my-media-db/internal/naming"
 )
 
 // semearSerieComArvore inserts a RESOLVED series with one season and the episodes `eps`,
@@ -160,5 +162,136 @@ func TestRepararAttachNaoMexeNoQueEstaCerto(t *testing.T) {
 	}
 	if n := contar(t, d, `SELECT count(*) FROM media_file WHERE entity_id='serie-1964'`); n != 2 {
 		t.Fatalf("os arquivos saíram da série certa (%d restantes)", n)
+	}
+}
+
+// TestRepararAttachRegistraAnoDivergente covers the shape the production scan found on
+// 2026-12-05: `As Tartarugas Ninjas (1983)` with 91 files on the 2012 series. The year
+// contradicts and the provider settles nothing, so the folder stays where it is -- but it must not
+// stay SILENT: the contradiction becomes a finding the review queue can show.
+func TestRepararAttachRegistraAnoDivergente(t *testing.T) {
+	d := abrirDB(t)
+	ctx := context.Background()
+	root := t.TempDir()
+	arq := filepath.Join(root, "As Tartarugas Ninjas (1983)", "Temporada 01", "As Tartarugas Ninjas - S01E01.mkv")
+	escrever(t, arq)
+
+	semearSerieComArvore(t, d, "serie-2012", "As Tartarugas Ninjas", "2012-09-28", []int{1})
+	src := criarSourceSerie(t, d, root)
+	if _, err := d.Write.ExecContext(ctx,
+		`INSERT INTO media_file (id, entity_id, path, state, match_confidence, library_source_id)
+		 VALUES ('mf-1', 'serie-2012', ?, 'present', 100, ?)`, arq, src.ID); err != nil {
+		t.Fatalf("media_file: %v", err)
+	}
+
+	m := managerFake(t, d)
+	// The provider knows the title, but never with the year the folder states.
+	m.ConfigurarSeries(&importerQueSoConhece{ano: 1987, id: "serie-1987"}, func(context.Context) []string {
+		return []string{"en"}
+	})
+
+	rep, err := m.RepararAttachContraditorio(ctx, src.ID, []string{"en"})
+	if err != nil {
+		t.Fatalf("reparo: %v", err)
+	}
+	if rep.Pastas != 1 || rep.Series != 0 || rep.Arquivos != 0 {
+		t.Fatalf("reparo = %+v, quero 1 pasta contraditória e nada movido", rep)
+	}
+	var motivo, detalhe string
+	if err := d.Read.QueryRowContext(ctx,
+		`SELECT reason, coalesce(detail,'') FROM attach_finding WHERE entity_id='serie-2012'`).Scan(&motivo, &detalhe); err != nil {
+		t.Fatalf("finding não registrado: %v", err)
+	}
+	if motivo != motivoAnoDivergente {
+		t.Fatalf("motivo = %q, quero %q", motivo, motivoAnoDivergente)
+	}
+	if !strings.Contains(detalhe, "1983") || !strings.Contains(detalhe, "2012") {
+		t.Fatalf("detalhe = %q, quero os dois anos", detalhe)
+	}
+
+	// The repair is idempotent, and the finding does not multiply.
+	if _, err := m.RepararAttachContraditorio(ctx, src.ID, []string{"en"}); err != nil {
+		t.Fatalf("segundo reparo: %v", err)
+	}
+	if n := contar(t, d, `SELECT count(*) FROM attach_finding WHERE reason='ano_divergente'`); n != 1 {
+		t.Fatalf("findings = %d, quero 1", n)
+	}
+}
+
+// TestAnoDivergenteSomeQuandoOPortaCorrige is the state rule: the row exists while the
+// contradiction exists. Renaming the folder to the entity's year (or dropping the year) removes
+// it -- a finding that outlives its condition would make the queue a museum.
+func TestAnoDivergenteSomeQuandoOPortaCorrige(t *testing.T) {
+	d := abrirDB(t)
+	ctx := context.Background()
+	root := t.TempDir()
+	dir := filepath.Join(root, "As Tartarugas Ninjas (1983)")
+	arq := filepath.Join(dir, "Temporada 01", "As Tartarugas Ninjas - S01E01.mkv")
+	escrever(t, arq)
+
+	semearSerieComArvore(t, d, "serie-2012", "As Tartarugas Ninjas", "2012-09-28", []int{1})
+	src := criarSourceSerie(t, d, root)
+	if _, err := d.Write.ExecContext(ctx,
+		`INSERT INTO media_file (id, entity_id, path, state, match_confidence, library_source_id)
+		 VALUES ('mf-1', 'serie-2012', ?, 'present', 100, ?)`, arq, src.ID); err != nil {
+		t.Fatalf("media_file: %v", err)
+	}
+	m := managerFake(t, d)
+	m.ConfigurarSeries(&importerQueSoConhece{ano: 1987, id: "serie-1987"}, func(context.Context) []string {
+		return []string{"en"}
+	})
+	if _, err := m.RepararAttachContraditorio(ctx, src.ID, []string{"en"}); err != nil {
+		t.Fatalf("reparo: %v", err)
+	}
+	if n := contar(t, d, `SELECT count(*) FROM attach_finding WHERE reason='ano_divergente'`); n != 1 {
+		t.Fatalf("o finding inicial não foi registrado (%d)", n)
+	}
+
+	// The owner renames the folder so it agrees with the identity; the file moves with it.
+	novo := filepath.Join(root, "As Tartarugas Ninjas (2012)", "Temporada 01", "As Tartarugas Ninjas - S01E01.mkv")
+	escrever(t, novo)
+	if _, err := d.Write.ExecContext(ctx, `UPDATE media_file SET path=? WHERE id='mf-1'`, novo); err != nil {
+		t.Fatalf("renomear: %v", err)
+	}
+	if _, err := m.RepararAttachContraditorio(ctx, src.ID, []string{"en"}); err != nil {
+		t.Fatalf("reparo 2: %v", err)
+	}
+	if n := contar(t, d, `SELECT count(*) FROM attach_finding WHERE reason='ano_divergente'`); n != 0 {
+		t.Fatalf("o finding sobreviveu à correção da pasta (%d)", n)
+	}
+}
+
+// TestScanNaoApagaFindingDeAnoDivergente keeps the two reasons from erasing each other: the scan
+// owns `pasta_sem_ano`, the repair owns `ano_divergente`.
+func TestScanNaoApagaFindingDeAnoDivergente(t *testing.T) {
+	d := abrirDB(t)
+	ctx := context.Background()
+	m := managerFake(t, d)
+	// A folder that EXISTS on disk: a finding whose folder is gone is stale for every reason, and
+	// the scan drops it -- which is not what this test is about.
+	dir := filepath.Join(t.TempDir(), "Some Show (1983)")
+	escrever(t, filepath.Join(dir, "Temporada 01", "Some Show - S01E01.mkv"))
+	if _, err := d.Write.ExecContext(ctx,
+		`INSERT INTO entity (id, type, title, release_date, status) VALUES ('s','tv','Some Show','2012-09-28','cataloged')`); err != nil {
+		t.Fatalf("entity: %v", err)
+	}
+	// The folder has a real file of the entity: a finding that names an empty folder is stale by
+	// its own rule and the scan would rightly drop it.
+	if _, err := d.Write.ExecContext(ctx,
+		`INSERT INTO media_file (id, entity_id, path, state) VALUES ('mf-1','s',?, 'present')`,
+		filepath.Join(dir, "Temporada 01", "Some Show - S01E01.mkv")); err != nil {
+		t.Fatalf("media_file: %v", err)
+	}
+	if _, err := d.Write.ExecContext(ctx,
+		`INSERT INTO attach_finding (entity_id, dir, reason) VALUES ('s', ?, ?)`, dir, motivoAnoDivergente); err != nil {
+		t.Fatalf("finding: %v", err)
+	}
+
+	// The scan visits the folder, which DOES state a year.
+	r := &scanRun{m: m}
+	r.registrarFindingDeAttach(ctx, "s", dir, naming.Info{Title: "Some Show", Year: 1983})
+
+	if n := contar(t, d, `SELECT count(*) FROM attach_finding WHERE reason='ano_divergente'`); n != 1 {
+		t.Fatal("o scan apagou o finding de ano divergente, que não é dele")
 	}
 }

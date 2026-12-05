@@ -60,6 +60,8 @@ export const review = defineDomain({
       lowConfidence: 'low confidence ({score}%)',
       attachFolderWithoutYear:
         'the folder states no year — the identity was not confirmed',
+      attachYearDiverges:
+        'the folder states a different year than the item — the identity was not confirmed',
       appliedKeep: '"{title}" kept as is — the identity was written.',
       appliedCandidate:
         '"{title}" — candidate applied, the item was re-enriched.',
@@ -246,6 +248,8 @@ export const review = defineDomain({
       lowConfidence: 'baixa confiança ({score}%)',
       attachFolderWithoutYear:
         'a pasta não declara ano — a identidade não foi confirmada',
+      attachYearDiverges:
+        'a pasta declara outro ano que o item — a identidade não foi confirmada',
       appliedKeep: '"{title}" mantido como está — a identidade foi gravada.',
       appliedCandidate:
         '"{title}" — candidato aplicado, o item foi re-enriquecido.',
@@ -434,6 +438,8 @@ export const review = defineDomain({
       lowConfidence: 'baja confianza ({score}%)',
       attachFolderWithoutYear:
         'la carpeta no declara año — la identidad no se confirmó',
+      attachYearDiverges:
+        'la carpeta declara otro año que el ítem — la identidad no se confirmó',
       appliedKeep: '"{title}" se mantuvo como está: la identidad se guardó.',
       appliedCandidate:
         '"{title}": candidato aplicado, el elemento se volvió a enriquecer.',

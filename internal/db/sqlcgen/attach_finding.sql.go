@@ -37,6 +37,24 @@ func (q *Queries) DeletarAttachFinding(ctx context.Context, arg DeletarAttachFin
 	return err
 }
 
+const deletarAttachFindingDoMotivo = `-- name: DeletarAttachFindingDoMotivo :exec
+DELETE FROM attach_finding WHERE entity_id = ? AND dir = ? AND reason = ?
+`
+
+type DeletarAttachFindingDoMotivoParams struct {
+	EntityID string
+	Dir      string
+	Reason   string
+}
+
+// Same as DeletarAttachFinding, but scoped by reason: the two reasons of the attach finding are
+// repaired by DIFFERENT owners (the scan fixes "the folder gained a year"; the repair pass fixes
+// "the folder and the entity now agree"), and one must never erase the other's evidence.
+func (q *Queries) DeletarAttachFindingDoMotivo(ctx context.Context, arg DeletarAttachFindingDoMotivoParams) error {
+	_, err := q.db.ExecContext(ctx, deletarAttachFindingDoMotivo, arg.EntityID, arg.Dir, arg.Reason)
+	return err
+}
+
 const deletarAttachFindingsSemArquivos = `-- name: DeletarAttachFindingsSemArquivos :exec
 DELETE FROM attach_finding AS af
 WHERE af.entity_id = ?
@@ -64,6 +82,44 @@ FROM attach_finding WHERE entity_id = ? ORDER BY dir
 
 func (q *Queries) ListarAttachFindingsDoEntity(ctx context.Context, entityID string) ([]AttachFinding, error) {
 	rows, err := q.db.QueryContext(ctx, listarAttachFindingsDoEntity, entityID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AttachFinding{}
+	for rows.Next() {
+		var i AttachFinding
+		if err := rows.Scan(
+			&i.EntityID,
+			&i.Dir,
+			&i.Reason,
+			&i.Detail,
+			&i.FirstSeen,
+			&i.LastSeen,
+			&i.Attempts,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listarAttachFindingsPorMotivo = `-- name: ListarAttachFindingsPorMotivo :many
+SELECT entity_id, dir, reason, detail, first_seen, last_seen, attempts
+FROM attach_finding WHERE reason = ? ORDER BY entity_id, dir
+`
+
+// Every finding of one reason, for the pass that reconciles that reason against the disk and the
+// catalog. Small by construction (a finding is the exception, not the rule).
+func (q *Queries) ListarAttachFindingsPorMotivo(ctx context.Context, reason string) ([]AttachFinding, error) {
+	rows, err := q.db.QueryContext(ctx, listarAttachFindingsPorMotivo, reason)
 	if err != nil {
 		return nil, err
 	}

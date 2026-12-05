@@ -382,6 +382,10 @@ type Querier interface {
 	// The evidence stopped being missing (the folder gained a year, the identity was corrected, the
 	// files moved): the row disappears. A finding is state, not a decision -- there is no dismissal.
 	DeletarAttachFinding(ctx context.Context, arg DeletarAttachFindingParams) error
+	// Same as DeletarAttachFinding, but scoped by reason: the two reasons of the attach finding are
+	// repaired by DIFFERENT owners (the scan fixes "the folder gained a year"; the repair pass fixes
+	// "the folder and the entity now agree"), and one must never erase the other's evidence.
+	DeletarAttachFindingDoMotivo(ctx context.Context, arg DeletarAttachFindingDoMotivoParams) error
 	// A finding names a FOLDER; when that folder no longer holds a 'present' file of the entity
 	// (renamed, moved, deleted, the files re-anchored on the right identity), the row is stale and
 	// goes. `substr(...) = dir || '/'` instead of LIKE on purpose: a folder name is data, and `%`
@@ -467,6 +471,9 @@ type Querier interface {
 	ListarArquivosDaEntidade(ctx context.Context, arg ListarArquivosDaEntidadeParams) ([]ListarArquivosDaEntidadeRow, error)
 	ListarAssetsPorEntity(ctx context.Context, entityID string) ([]Asset, error)
 	ListarAttachFindingsDoEntity(ctx context.Context, entityID string) ([]AttachFinding, error)
+	// Every finding of one reason, for the pass that reconciles that reason against the disk and the
+	// catalog. Small by construction (a finding is the exception, not the rule).
+	ListarAttachFindingsPorMotivo(ctx context.Context, reason string) ([]AttachFinding, error)
 	// CARDS of ALL episodes of a series in ONE query, for GET /entities/{id}/episodes and
 	// for the ordering annotation of the detail page (ADR-0021/0033).
 	//
