@@ -42,6 +42,7 @@ export const review = defineDomain({
       attach: {
         pasta_sem_ano: 'folders without a year',
         ano_divergente: 'folders with a diverging year',
+        obra_divergente: 'folders naming another work',
       },
       shownOf: 'Showing {shown} of {total}',
       showMore: 'Show more ({n})',
@@ -67,6 +68,8 @@ export const review = defineDomain({
         'the folder states no year — the identity was not confirmed',
       attachYearDiverges:
         'the folder states a different year than the item — the identity was not confirmed',
+      attachWorkDiffers:
+        'the folder names another work than the item — the identity was not confirmed',
       appliedKeep: '"{title}" kept as is — the identity was written.',
       appliedCandidate:
         '"{title}" — candidate applied, the item was re-enriched.',
@@ -235,6 +238,7 @@ export const review = defineDomain({
       attach: {
         pasta_sem_ano: 'pastas sem ano',
         ano_divergente: 'pastas com ano divergente',
+        obra_divergente: 'pastas que nomeiam outra obra',
       },
       shownOf: 'Mostrando {shown} de {total}',
       showMore: 'Mostrar mais ({n})',
@@ -260,6 +264,8 @@ export const review = defineDomain({
         'a pasta não declara ano — a identidade não foi confirmada',
       attachYearDiverges:
         'a pasta declara outro ano que o item — a identidade não foi confirmada',
+      attachWorkDiffers:
+        'a pasta nomeia outra obra que o item — a identidade não foi confirmada',
       appliedKeep: '"{title}" mantido como está — a identidade foi gravada.',
       appliedCandidate:
         '"{title}" — candidato aplicado, o item foi re-enriquecido.',
@@ -428,6 +434,7 @@ export const review = defineDomain({
       },
       attach: {
         pasta_sem_ano: 'carpetas sin año',
+        obra_divergente: 'carpetas que nombran otra obra',
         ano_divergente: 'carpetas con año divergente',
       },
       shownOf: 'Mostrando {shown} de {total}',
@@ -455,6 +462,8 @@ export const review = defineDomain({
         'la carpeta no declara año — la identidad no se confirmó',
       attachYearDiverges:
         'la carpeta declara otro año que el ítem — la identidad no se confirmó',
+      attachWorkDiffers:
+        'la carpeta nombra otra obra que el ítem — la identidad no se confirmó',
       appliedKeep: '"{title}" se mantuvo como está: la identidad se guardó.',
       appliedCandidate:
         '"{title}": candidato aplicado, el elemento se volvió a enriquecer.',
