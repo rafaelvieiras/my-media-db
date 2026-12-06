@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "../fixtures";
 import { resetBiblioteca } from "../lib/reset";
+import { abrirAba } from "../lib/abas";
 
 // OWNER ORDER editor (ADR-0033). A release that put two aired episodes in ONE numbered
 // entry has no provider to describe it, so the owner declares it in the drawer of the
@@ -92,6 +93,9 @@ test("the owner merges two episodes into one unit of their release", async ({
   await expect(
     page.getByRole("heading", { level: 1, name: /Springfield/ }),
   ).toBeVisible();
+
+  // The empty tree and the order editor live in the "Seasons" panel of the detail.
+  await abrirAba(page, "Seasons");
 
   // The drawer opens empty and offers to start from the order the series uses today.
   await page.getByRole("button", { name: "Episode order" }).click();

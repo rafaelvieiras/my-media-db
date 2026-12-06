@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test } from '../fixtures'
 import { resetBiblioteca } from '../lib/reset'
+import { abrirAba } from '../lib/abas'
 
 // Art life cycle of the entity (later updated for the lightbox gallery and for
 // ownership): the owner uploads a poster and removes it. Here the entity only
@@ -34,6 +35,7 @@ test('artwork: upload, prefer and remove in the entity gallery', async ({
   const { id } = (await imp.json()) as { id: string }
 
   await page.goto(`/entities/${id}`)
+  await abrirAba(page, 'Artwork')
 
   // Scope: the "Artwork" section (the chrome follows the interface language, which is English).
   const arte = page
@@ -132,6 +134,7 @@ test('setting an artwork as principal materializes it in the folder and updates 
 
     await page.goto(`/entities/${id}`)
     const srcAntes = await leSrcDoPosterDoTopo(page)
+    await abrirAba(page, 'Artwork')
 
     // Uploads an owner poster (the kind already comes as "Poster" by default) -- it
     // becomes a NON-primary candidate in the gallery, distinct from any poster of the
