@@ -141,6 +141,18 @@ func TestNomeArquivoArteTrailer(t *testing.T) {
 	}
 }
 
+// diretorioDestino calls DiretorioDestino with NO library sources, so the tests below keep
+// exercising the common-prefix rule (and the season bump) alone. The source attribution
+// (issue #165) has its own file, fonte_test.go.
+func diretorioDestino(t *testing.T, ent Entity, files []MediaFile, ancestors []Entity) (string, bool) {
+	t.Helper()
+	dir, ok, err := DiretorioDestino(ent, files, ancestors, nil)
+	if err != nil {
+		t.Fatalf("DiretorioDestino: erro inesperado: %v", err)
+	}
+	return dir, ok
+}
+
 // TestDiretorioDestinoMovie: movie uses the oldest media_file (created_at
 // asc, state=present) of the entity ITSELF.
 func TestDiretorioDestinoMovie(t *testing.T) {
@@ -150,7 +162,7 @@ func TestDiretorioDestinoMovie(t *testing.T) {
 		{EntityID: "movie1", Path: "/lib/Matrix/matrix.mkv", State: "present", CreatedAt: "2024-01-01T00:00:00.000Z"},
 		{EntityID: "outra", Path: "/lib/Outra/outra.mkv", State: "present", CreatedAt: "2023-01-01T00:00:00.000Z"},
 	}
-	dir, ok := DiretorioDestino(ent, files, nil)
+	dir, ok := diretorioDestino(t, ent, files, nil)
 	if !ok {
 		t.Fatal("DiretorioDestino: ok = false, queria true")
 	}
@@ -167,7 +179,7 @@ func TestDiretorioDestinoMovieIgnoraMissing(t *testing.T) {
 		{EntityID: "movie1", Path: "/lib/Missing/x.mkv", State: "missing", CreatedAt: "2020-01-01T00:00:00.000Z"},
 		{EntityID: "movie1", Path: "/lib/Present/x.mkv", State: "present", CreatedAt: "2024-01-01T00:00:00.000Z"},
 	}
-	dir, ok := DiretorioDestino(ent, files, nil)
+	dir, ok := diretorioDestino(t, ent, files, nil)
 	if !ok || dir != "/lib/Present" {
 		t.Fatalf("dir = %q ok=%v, quero /lib/Present true", dir, ok)
 	}
@@ -177,7 +189,7 @@ func TestDiretorioDestinoMovieIgnoraMissing(t *testing.T) {
 // ok=false (no destination folder, doc 08, §5 "404/clear error").
 func TestDiretorioDestinoSemArquivo(t *testing.T) {
 	ent := Entity{ID: "movie1", Type: "movie"}
-	if _, ok := DiretorioDestino(ent, nil, nil); ok {
+	if _, ok := diretorioDestino(t, ent, nil, nil); ok {
 		t.Fatal("ok = true, queria false (sem media_file)")
 	}
 }
@@ -191,7 +203,7 @@ func TestDiretorioDestinoSerie(t *testing.T) {
 		{EntityID: "serie1", Path: "/lib/Show/S01E02.mkv", State: "present", CreatedAt: "2024-02-01T00:00:00.000Z"},
 		{EntityID: "serie1", Path: "/lib/Show/S01E01.mkv", State: "present", CreatedAt: "2024-01-01T00:00:00.000Z"},
 	}
-	dir, ok := DiretorioDestino(ent, files, nil)
+	dir, ok := diretorioDestino(t, ent, files, nil)
 	if !ok || dir != "/lib/Show" {
 		t.Fatalf("dir = %q ok=%v, quero /lib/Show true", dir, ok)
 	}
@@ -207,7 +219,7 @@ func TestDiretorioDestinoSeasonUsaRaizDaSerie(t *testing.T) {
 		// season1 has no media_file of its own (entity_id always points to the series).
 		{EntityID: "serie1", Path: "/lib/Show/S01E01.mkv", State: "present", CreatedAt: "2024-01-01T00:00:00.000Z"},
 	}
-	dir, ok := DiretorioDestino(ent, files, ancestors)
+	dir, ok := diretorioDestino(t, ent, files, ancestors)
 	if !ok || dir != "/lib/Show" {
 		t.Fatalf("dir = %q ok=%v, quero /lib/Show true (raiz da serie)", dir, ok)
 	}
@@ -223,7 +235,7 @@ func TestDiretorioDestinoSerieMultiTemporadaPrefixoComum(t *testing.T) {
 		{EntityID: "serie1", Path: "/lib/Show/Season 01/S01E02.mkv", State: "present", CreatedAt: "2024-01-02T00:00:00.000Z"},
 		{EntityID: "serie1", Path: "/lib/Show/Season 02/S02E01.mkv", State: "present", CreatedAt: "2024-02-01T00:00:00.000Z"},
 	}
-	dir, ok := DiretorioDestino(ent, files, nil)
+	dir, ok := diretorioDestino(t, ent, files, nil)
 	if !ok || dir != "/lib/Show" {
 		t.Fatalf("dir = %q ok=%v, quero /lib/Show true (raiz, nao Season 01/02)", dir, ok)
 	}
@@ -239,7 +251,7 @@ func TestDiretorioDestinoSerieTemporadaUnicaSobeNivel(t *testing.T) {
 		{EntityID: "serie1", Path: "/lib/Show/Season 01/S01E01.mkv", State: "present", CreatedAt: "2024-01-01T00:00:00.000Z"},
 		{EntityID: "serie1", Path: "/lib/Show/Season 01/S01E02.mkv", State: "present", CreatedAt: "2024-01-02T00:00:00.000Z"},
 	}
-	dir, ok := DiretorioDestino(ent, files, nil)
+	dir, ok := diretorioDestino(t, ent, files, nil)
 	if !ok || dir != "/lib/Show" {
 		t.Fatalf("dir = %q ok=%v, quero /lib/Show true (subiu de Season 01)", dir, ok)
 	}
@@ -261,7 +273,7 @@ func TestDiretorioDestinoSeriePastaDeTemporadaEmOutroIdioma(t *testing.T) {
 			{EntityID: "serie1", Path: "/lib/Show/" + temporada + "/E01.mkv", State: "present", CreatedAt: "2024-01-01T00:00:00.000Z"},
 			{EntityID: "serie1", Path: "/lib/Show/" + temporada + "/E02.mkv", State: "present", CreatedAt: "2024-01-02T00:00:00.000Z"},
 		}
-		dir, ok := DiretorioDestino(ent, files, nil)
+		dir, ok := diretorioDestino(t, ent, files, nil)
 		if !ok || dir != "/lib/Show" {
 			t.Fatalf("pasta %q: dir = %q ok=%v, quero /lib/Show true", temporada, dir, ok)
 		}
@@ -277,7 +289,7 @@ func TestDiretorioDestinoSeriePastaQueNaoEhDeTemporada(t *testing.T) {
 	files := []MediaFile{
 		{EntityID: "serie1", Path: "/lib/Show/Extras/E01.mkv", State: "present", CreatedAt: "2024-01-01T00:00:00.000Z"},
 	}
-	dir, ok := DiretorioDestino(ent, files, nil)
+	dir, ok := diretorioDestino(t, ent, files, nil)
 	if !ok || dir != "/lib/Show/Extras" {
 		t.Fatalf("dir = %q ok=%v, quero /lib/Show/Extras (nao sobe de Extras)", dir, ok)
 	}
@@ -290,7 +302,7 @@ func TestDiretorioDestinoSerieTemporadaUnicaFormatoCurto(t *testing.T) {
 	files := []MediaFile{
 		{EntityID: "serie1", Path: "/lib/Show/S01/E01.mkv", State: "present", CreatedAt: "2024-01-01T00:00:00.000Z"},
 	}
-	dir, ok := DiretorioDestino(ent, files, nil)
+	dir, ok := diretorioDestino(t, ent, files, nil)
 	if !ok || dir != "/lib/Show" {
 		t.Fatalf("dir = %q ok=%v, quero /lib/Show true (subiu de S01)", dir, ok)
 	}
@@ -306,7 +318,7 @@ func TestDiretorioDestinoEpisodioNaoSobeDeSeasonFolder(t *testing.T) {
 	files := []MediaFile{
 		{EntityID: "ep1", Path: "/lib/Show/Season 01/S01E01.mkv", State: "present", CreatedAt: "2024-01-01T00:00:00.000Z"},
 	}
-	dir, ok := DiretorioDestino(ent, files, nil)
+	dir, ok := diretorioDestino(t, ent, files, nil)
 	if !ok || dir != "/lib/Show/Season 01" {
 		t.Fatalf("dir = %q ok=%v, quero /lib/Show/Season 01 true (episodio fica na propria pasta)", dir, ok)
 	}

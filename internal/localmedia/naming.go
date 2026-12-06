@@ -329,16 +329,22 @@ const estadoPresente = "present"
 // LEGITIMATELY is a folder named "Season NN" (the Kodi convention of the
 // episode itself) — applying the same fallback there would incorrectly go up
 // to the series root.
-func DiretorioDestino(entity Entity, mediaFiles []MediaFile, ancestors []Entity) (string, bool) {
+//
+// `raizes` are the registered library sources and they exist to answer ONE question the
+// prefix cannot (issue #165, fonte.go): a work that lives in two trees has `/media` as its
+// common prefix, and the mount root is nobody's folder. The destination is then computed
+// inside the source holding the file that names the artwork. An EMPTY `raizes` (the caller
+// could not read the sources) keeps the prefix rule alone.
+func DiretorioDestino(entity Entity, mediaFiles []MediaFile, ancestors []Entity, raizes []string) (string, bool, error) {
 	dirs := diretoriosPresentesDoAlvo(entity, mediaFiles, ancestors)
 	if len(dirs) == 0 {
-		return "", false
+		return "", false, nil
 	}
 	raiz := prefixoComumDeDiretorios(dirs)
 	if entity.Type == TipoSerie || entity.Type == TipoTemporada {
 		raiz = subirEnquantoPastaDeTemporada(raiz)
 	}
-	return raiz, true
+	return atribuirAFonte(entity, mediaFiles, ancestors, dirs, raiz, raizes)
 }
 
 // regexPastaTemporada matches season folder names (Kodi/Jellyfin, see the
