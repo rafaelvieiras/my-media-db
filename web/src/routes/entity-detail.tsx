@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { TriangleAlert } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { OwnerOrderEditor } from '@/components/owner-order-editor'
 import { SuggestedMatchWarning } from '@/components/suggested-match-warning'
 import type { OrderingsInfo } from '@/lib/api'
@@ -23,6 +24,7 @@ import { useLanguage } from '@/lib/language-context'
 import { rotuloIdioma } from '@/lib/languages'
 import { temOverrideEditado } from '@/lib/override-fields'
 import { ArtGallery } from '@/components/art-gallery'
+import { EntityFilesTree } from '@/components/entity-files-tree'
 import { CollectionMembers } from '@/components/collection-members'
 import { DiscografiaArtista } from '@/components/discografia-artista'
 import { EntityManageMenu } from '@/components/entity-manage-menu'
@@ -34,10 +36,22 @@ import {
 } from '@/components/episode-ordering'
 import { TracklistAlbum } from '@/components/tracklist-album'
 import { HistoricoSection } from '@/components/historico-section'
-import { MediaInfoTable } from '@/components/media-info-table'
-import { DetalheEstadoCarga, VoltarBiblioteca } from '@/components/query-states'
+import { DetalheEstadoCarga } from '@/components/query-states'
 import { Migalhas } from '@/components/migalhas'
-import { RichDetailView } from '@/components/rich-detail-view'
+import {
+  ColecaoBand,
+  ElencoGrid,
+  EquipeGrupos,
+  ExternalLinksRow,
+  KeywordsSection,
+  ProdutorasBand,
+  RichDetailView,
+  SimilaresRail,
+  VideosRail,
+} from '@/components/rich-detail-view'
+import { tipoParaSlug } from '@/lib/library-slugs'
+import { abasDoTipo, CHAVE_ABA, type AbaId } from '@/lib/entity-tabs'
+import { rotuloTipoPlural } from '@/lib/entity-badges'
 import { deResolvedEntity } from '@/lib/rich-detail'
 import { useT } from '@/lib/i18n'
 
@@ -255,7 +269,13 @@ function SecaoSerie({
 export function EntityDetailScreen() {
   const t = useT()
   const { id } = useParams({ from: '/entities/$id' })
-  const { ordering } = useSearch({ from: '/entities/$id' })
+  const { ordering, tab } = useSearch({ from: '/entities/$id' })
+  const navigate = useNavigate()
+  // Selected sub-page. The URL only SEEDS it (`?tab=`), and the switch itself is local
+  // state: changing tabs is immediate (no navigation round trip, no re-fetch of the
+  // entity) while the URL stays in sync for links and the back button. Declared BEFORE
+  // the loading guard so the hook order does not change between renders.
+  const [abaAtual, setAbaAtual] = useState<AbaId>((tab ?? 'main') as AbaId)
   const { lang } = useLanguage()
   const { data, isPending, isError, error } = useQuery(
     entityQueryOptions(id, lang),
@@ -265,11 +285,9 @@ export function EntityDetailScreen() {
   const overrideQuery = useQuery(overrideBlobQueryOptions(id))
   const blob = overrideQuery.data
   const fields = useQuery(entityFieldsQueryOptions).data
-  // Artwork inventory: it feeds the ROW of badges of the top card. The
-  // SAME query is read by the ArtGallery (child) — TanStack dedupes it into a single round trip.
+  // Artwork inventory: it feeds the ROW of badges of the hero. The "Artwork"
+  // panel reads the SAME query (TanStack dedupes it into a single round trip).
   const artwork = useQuery(artworkQueryOptions(id)).data
-
-  const voltar = <VoltarBiblioteca />
 
   if (isPending || isError) {
     return (
@@ -284,18 +302,21 @@ export function EntityDetailScreen() {
     )
   }
 
-  // Top of the screen: the "Voltar à biblioteca" and, for the nodes of the series tree
-  // (season/episode), the ascending breadcrumb right below. A top-level work
-  // has an empty `ancestors` → `Migalhas` does not render and the top keeps only the back link.
-  const topo = (
-    <div className="flex flex-col gap-2">
-      {voltar}
-      <Migalhas
-        ancestors={data.ancestors}
-        atual={{ title: data.title, type: data.type }}
-      />
-      <SecaoCompletudeIncompleta cc={data.catalog_completeness} />
-    </div>
+  // Trail INSIDE the hero, above the name: the library listing the top-level type
+  // (`/library/series`) and then the series tree. It replaced the "Back to the library"
+  // link that used to sit over the hero — one line does both jobs (where am I, how do I
+  // go up). The current item is NOT repeated here: the `<h1>` two lines below states it.
+  const tipoRaiz = data.ancestors[0]?.type ?? data.type
+  const slugRaiz = tipoParaSlug(tipoRaiz)
+  const trilha = (
+    <Migalhas
+      raiz={
+        slugRaiz
+          ? { label: rotuloTipoPlural(tipoRaiz, t), entitySlug: slugRaiz }
+          : null
+      }
+      ancestors={data.ancestors}
+    />
   )
 
   // `data.owned` (ADR-0027) includes ownership via the TREE for artist/album — only the
@@ -307,12 +328,33 @@ export function EntityDetailScreen() {
   const podeGravarNaPastaReal =
     data.owned && data.type !== 'album' && data.type !== 'artista'
 
+  // Sub-pages. The selected tab lives in the URL (`?tab=`), the same rule as the series
+  // `ordering`: a link to "the files of this item" opens on the files. An id outside the
+  // type's list (a stale link, a type that changed) falls back to the main panel.
+  const abas = abasDoTipo(data.type)
+  // An id outside the type's list (a stale link, a type that changed) falls back to main.
+  const abaEfetiva: AbaId = abas.includes(abaAtual) ? abaAtual : 'main'
+  const trocarAba = (nova: string) => {
+    setAbaAtual(nova as AbaId)
+    navigate({
+      to: '/entities/$id',
+      params: { id },
+      search: {
+        ordering,
+        tab: nova === 'main' ? undefined : nova,
+      },
+      replace: true,
+    })
+  }
+
+  const detail = deResolvedEntity(data)
+
   return (
     <main className="mx-auto max-w-4xl px-4 py-6">
       <RichDetailView
-        detail={deResolvedEntity(data)}
+        detail={detail}
         source="tmdb"
-        back={topo}
+        aboveTitle={trilha}
         entityId={id}
         availableArtwork={artwork?.available}
         titleBadges={
@@ -377,60 +419,93 @@ export function EntityDetailScreen() {
             />
           </>
         }
+        body={
+          <>
+            <SecaoCompletudeIncompleta cc={data.catalog_completeness} />
+            <Tabs value={abaEfetiva} onValueChange={trocarAba}>
+              <TabsList>
+                {abas.map((aba) => (
+                  <TabsTrigger key={aba} value={aba}>
+                    {t(CHAVE_ABA[aba])}
+                    {aba === 'files' ? (
+                      <span className="text-xs text-muted-foreground">
+                        {data.file_count}
+                      </span>
+                    ) : null}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+
+              {/* Main: what identifies the work at a glance — where it comes from
+                  (production companies), its subjects (keywords) and the provider links.
+                  The tree of a series/album/artist comes FIRST because it is the content
+                  the owner came for; the rest of the panel is context. */}
+              <TabsContent value="main">
+                {data.type === 'collection' ? (
+                  <CollectionMembers id={id} editable />
+                ) : null}
+                {data.type === 'album' ? (
+                  <TracklistAlbum id={id} mbid={data.external_ids.mbid} />
+                ) : null}
+                {data.type === 'artista' ? (
+                  <DiscografiaArtista id={id} />
+                ) : null}
+                {/* A series/season with the "Temporadas" panel keeps the tree there; a
+                    type without that panel (none today) would still see it here. */}
+                <ProdutorasBand companies={detail.companies} />
+                <KeywordsSection keywords={detail.keywords} />
+                <ExternalLinksRow links={detail.externalLinks} />
+                <VideosRail videos={detail.videos} />
+                {detail.collection ? (
+                  <ColecaoBand source="tmdb" colecao={detail.collection} />
+                ) : null}
+                <SimilaresRail source="tmdb" similares={detail.similar} />
+              </TabsContent>
+
+              <TabsContent value="cast">
+                <ElencoGrid cast={detail.cast} />
+                <EquipeGrupos crew={detail.crew} />
+              </TabsContent>
+
+              {abas.includes('seasons') ? (
+                <TabsContent value="seasons">
+                  {data.type === 'tv' ? (
+                    <SecaoSerie
+                      id={id}
+                      orderings={data.orderings ?? null}
+                      ordering={ordering}
+                    />
+                  ) : null}
+                  {data.type === 'season' ? (
+                    <ListaEpisodiosTemporada id={id} />
+                  ) : null}
+                </TabsContent>
+              ) : null}
+
+              {abas.includes('artwork') ? (
+                <TabsContent value="artwork">
+                  <ArtGallery
+                    entityId={id}
+                    type={data.type}
+                    stillUrl={data.still_url ?? null}
+                    owned={podeGravarNaPastaReal}
+                  />
+                </TabsContent>
+              ) : null}
+
+              {abas.includes('files') ? (
+                <TabsContent value="files">
+                  <EntityFilesTree entityId={id} />
+                </TabsContent>
+              ) : null}
+            </Tabs>
+          </>
+        }
       >
-        {/* Collection: it shows the MEMBERS in place of the Files (a collection has no
-            media_file). The artwork gallery still applies (the collection's own artwork).
-            "Excluir coleção" migrated to the "Gerenciar" dropdown (0086,
-            `actions` above) — a destructive item with confirmation via AlertDialog. */}
-        {data.type === 'collection' ? (
-          <CollectionMembers id={id} editable />
-        ) : null}
-
-        {/* Series tree, read-only: the series lists the SEASONS
-            navigable in the default order; a selector (0040) switches to an alternative
-            order, which regroups the EPISODES into sections. The season lists the
-            numbered EPISODES. It reuses the parent-with-children mold (/members) without the
-            add/remove — Phase 1 does not edit the tree by hand. */}
-        {data.type === 'tv' ? (
-          <SecaoSerie
-            id={id}
-            orderings={data.orderings ?? null}
-            ordering={ordering}
-          />
-        ) : null}
-        {data.type === 'season' ? <ListaEpisodiosTemporada id={id} /> : null}
-
-        {/* Music vertical (ADR-0027): an album shows the
-            tracklist (tracks via entity_relation kind=music_album); artista
-            shows the discography (albums via kind=music_artista_principal,
-            filtering type=album). The same branch pattern by `data.type` of the
-            caller, above. */}
-        {data.type === 'album' ? (
-          <TracklistAlbum id={id} mbid={data.external_ids.mbid} />
-        ) : null}
-        {data.type === 'artista' ? <DiscografiaArtista id={id} /> : null}
-
-        <ArtGallery
-          entityId={id}
-          type={data.type}
-          stillUrl={data.still_url ?? null}
-          owned={podeGravarNaPastaReal}
-        />
-
-        {/* Files only in the leaf nodes that have a media_file: movie and episode. Collection,
-            series and season group children (without a folder of their own) — no section. */}
-        {data.type === 'movie' || data.type === 'episode' ? (
-          <section className="flex flex-col gap-3">
-            <h2 className="font-heading text-lg font-medium">
-              {t('entity.detail.files')}
-            </h2>
-            <MediaInfoTable entityId={id} />
-          </section>
-        ) : null}
-
         {/* Consumption history: timeline of "assistir" events (webhook
             Jellyfin webhook or manual action of the "Gerenciar" dropdown above). It disappears
-            entirely without any event — the same pattern as SimilaresRail. */}
+            entirely without any event — the same pattern as SimilaresRail. It stays BELOW
+            the tabs because it belongs to the item, not to one of its panels. */}
         <HistoricoSection entityId={id} />
       </RichDetailView>
     </main>

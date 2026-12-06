@@ -65,6 +65,15 @@ export const entity = defineDomain({
       cast: 'Cast',
       crew: 'Crew',
       companies: 'Production companies',
+      // Sub-pages of the detail: the hero stays, the body becomes one panel per
+      // tab. "Main" keeps only what identifies the work at a glance (where it airs,
+      // its subjects and the provider links); cast, seasons, artwork and files moved
+      // to their own panel instead of making one endless scroll.
+      tabMain: 'Main',
+      tabCast: 'Cast',
+      tabSeasons: 'Seasons',
+      tabArtwork: 'Artwork',
+      tabFiles: 'Files',
     },
     rating: {
       yours: 'Your rating: {value}',
@@ -398,6 +407,11 @@ export const entity = defineDomain({
       cast: 'Elenco',
       crew: 'Equipe',
       companies: 'Produtoras',
+      tabMain: 'Principal',
+      tabCast: 'Elenco',
+      tabSeasons: 'Temporadas',
+      tabArtwork: 'Artes',
+      tabFiles: 'Arquivos',
     },
     rating: {
       yours: 'Sua nota: {value}',
@@ -731,6 +745,11 @@ export const entity = defineDomain({
       cast: 'Reparto',
       crew: 'Equipo',
       companies: 'Productoras',
+      tabMain: 'Principal',
+      tabCast: 'Reparto',
+      tabSeasons: 'Temporadas',
+      tabArtwork: 'Artes',
+      tabFiles: 'Archivos',
     },
     rating: {
       yours: 'Tu nota: {value}',

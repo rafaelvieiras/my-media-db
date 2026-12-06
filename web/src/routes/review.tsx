@@ -540,9 +540,13 @@ function SecaoRevisao({
           <ChevronRight className="size-4 shrink-0" aria-hidden />
         )}
         <span className="min-w-0 flex-1">
-          <span className="line-clamp-1 text-sm font-medium">{titulo}</span>
+          {/* Neither the label nor the path is truncated: the tail of the path is
+              exactly what tells two similar folders apart (`Series` × `Series
+              Infantis`, `Filmes` × `Filmes Documentario`), and it is what the owner
+              reads to decide the conflict. They wrap instead. */}
+          <span className="text-sm font-medium break-all">{titulo}</span>
           {context ? (
-            <span className="line-clamp-1 text-xs text-muted-foreground">
+            <span className="block text-xs break-all text-muted-foreground">
               {context}
             </span>
           ) : null}

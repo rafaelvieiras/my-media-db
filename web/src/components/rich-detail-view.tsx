@@ -402,7 +402,7 @@ function VideoCard({ video }: { video: ExternalVideo }) {
   )
 }
 
-function VideosRail({ videos }: { videos: ExternalVideo[] }) {
+export function VideosRail({ videos }: { videos: ExternalVideo[] }) {
   const t = useT()
   // Renderable = embeddable (YouTube+key) OR with an external link. The others disappear.
   const renderaveis = videos.filter((v) => ehYouTube(v) || v.url)
@@ -584,7 +584,7 @@ function TrailerDownloadButton({
 // collection ALREADY is an entity (`internal_id`), the card links to `/entities/{id}` (the INTERNAL
 // destination, centralized); otherwise, to the external page of the collection (`/collection/
 // $source/$id`). The whole card is the destination, with the same look in both cases.
-function ColecaoBand({
+export function ColecaoBand({
   source,
   colecao,
 }: {
@@ -636,7 +636,7 @@ function ColecaoBand({
 // INTERNAL destination, centralized) and gains the "In the library" badge; otherwise, to the external
 // detail of the target (`/external/$source/$type/$id`), navigable and not cataloged (the detail
 // persists on the first visit). It applies to both screens (external and entity).
-function SimilaresRail({
+export function SimilaresRail({
   source,
   similares,
 }: {
@@ -726,7 +726,7 @@ function SimilarCard({
 // section of the page, after Production companies — it moved to the top). `metaDaFonte`
 // resolves logo+label; a source without an entry in the registry falls back to the generic icon
 // `ExternalLink` + name in uppercase — it never breaks, never hides the link.
-function ExternalLinksRow({ links }: { links: Record<string, string> }) {
+export function ExternalLinksRow({ links }: { links: Record<string, string> }) {
   const entradas = Object.entries(links)
   if (entradas.length === 0) {
     return null
@@ -1250,7 +1250,7 @@ function PessoaCard({
 // ElencoGrid shows the cast in a grid, in billing order (`order`). It opens with the
 // TETO_ELENCO most billed ones; if there are more, a "Show all (N)" button expands the
 // whole list (and "Show less" collapses it). Empty → the section disappears.
-function ElencoGrid({ cast }: { cast: CreditCast[] }) {
+export function ElencoGrid({ cast }: { cast: CreditCast[] }) {
   const t = useT()
   const estreita = useTelaEstreita()
   const [expandido, setExpandido] = useState(false)
@@ -1462,7 +1462,7 @@ function GrupoEquipeTexto({ grupo }: { grupo: GrupoEquipe }) {
 // EquipeGrupos shows the crew grouped by department: the prioritized ones
 // (Directing/Writing) in a grid with photos (parity with the Cast); the others in a
 // compact textual list, as it already was. Empty → the section disappears.
-function EquipeGrupos({ crew }: { crew: CreditCrew[] }) {
+export function EquipeGrupos({ crew }: { crew: CreditCrew[] }) {
   const t = useT()
   const locale = useLocale()
   if (crew.length === 0) {
@@ -1512,7 +1512,7 @@ function LogoProdutora({ company }: { company: CreditCompany }) {
 // ProdutorasBand shows the production companies/studios in a band: the logo (already proxied) in a
 // chip with a light background (so dark logos show up in the dark theme) or the name in a
 // `<Badge>` when there is no logo. Empty → the section disappears.
-function ProdutorasBand({ companies }: { companies: CreditCompany[] }) {
+export function ProdutorasBand({ companies }: { companies: CreditCompany[] }) {
   const t = useT()
   if (companies.length === 0) {
     return null
@@ -1546,6 +1546,7 @@ function ProdutorasBand({ companies }: { companies: CreditCompany[] }) {
 function HeroImersivo({
   detail,
   situacao,
+  aboveTitle,
   titleBadges,
   actions,
   descriptionExtra,
@@ -1558,6 +1559,10 @@ function HeroImersivo({
 }: {
   detail: RichDetail
   situacao: RotuloSituacao | null
+  // Trail rendered ABOVE the title, inside the hero: the entity screen puts the
+  // breadcrumb here instead of a separate "Back to the library" bar over the hero — the
+  // trail is navigation of the tree, and the hero is where the item identifies itself.
+  aboveTitle?: ReactNode
   titleBadges?: ReactNode
   // Actions of the item: "Watch trailer" + the "Gerenciar" dropdown (entity)
   // or "Import" (external) — now INSIDE the hero, close to the title, instead of
@@ -1670,6 +1675,10 @@ function HeroImersivo({
                 onError={() => setBannerFalhou(true)}
               />
             ) : null}
+
+            {/* Trail (entity only): a thin line of context above the name, over the
+                scrim — light text, no surface of its own. */}
+            {aboveTitle ? <div className="min-w-0">{aboveTitle}</div> : null}
 
             {/* Title row: the LOGO (when preferred) replaces the text
                 of the title — without it, it falls back to the usual `<h1>` (no regression). The year
@@ -1813,16 +1822,42 @@ function HeroImersivo({
 
 // ── Main component ───────────────────────────────────────────────────────────
 
+// KeywordsSection is the block of subject tags. It is its own component because the
+// entity screen now renders it inside the "Main" tab, while the external screen still
+// gets it from the default body of RichDetailView.
+export function KeywordsSection({ keywords }: { keywords: string[] }) {
+  const t = useT()
+  if (keywords.length === 0) {
+    return null
+  }
+  return (
+    <section className="flex flex-col gap-2">
+      <h2 className="font-heading text-lg font-medium">
+        {t('entity.section.keywords')}
+      </h2>
+      <div className="flex flex-wrap gap-1.5">
+        {keywords.map((k) => (
+          <Badge key={k} variant="secondary">
+            {k}
+          </Badge>
+        ))}
+      </div>
+    </section>
+  )
+}
+
 export function RichDetailView({
   detail,
   source,
   back,
+  aboveTitle,
   titleBadges,
   actions,
   descriptionExtra,
   genresExtra,
   availableArtwork,
   entityId,
+  body,
   children,
 }: {
   detail: RichDetail
@@ -1830,6 +1865,9 @@ export function RichDetailView({
   source: string
   // "back" area (Link or button) — each screen decides the destination.
   back?: ReactNode
+  // Trail INSIDE the hero, above the title — the entity screen puts the breadcrumb
+  // here (the library root + the series tree). The external screen does not use it.
+  aboveTitle?: ReactNode
   // Badges next to the title (status, "edited") — entity.
   titleBadges?: ReactNode
   // Actions INSIDE the hero, close to the title (Import on the external one; the
@@ -1850,6 +1888,11 @@ export function RichDetailView({
   entityId?: string
   // Extra sections attached (override editor, gallery, files) — entity.
   children?: ReactNode
+  // BODY of the page, replacing the default sections. The entity screen passes its
+  // tab panels here: cast/seasons/artwork/files stopped being one long scroll and became
+  // sub-pages, so it composes the sections itself. Omitted → the default order (external
+  // screen and any caller that wants the flat page).
+  body?: ReactNode
 }) {
   // SITUATION badge of the series: it only exists when the source informed the situation
   // (enriched series). For movie/episode the field is absent → `situacao` is null and
@@ -1876,6 +1919,7 @@ export function RichDetailView({
       <HeroImersivo
         detail={detail}
         situacao={situacao}
+        aboveTitle={aboveTitle}
         titleBadges={titleBadges}
         actions={actions}
         descriptionExtra={descriptionExtra}
@@ -1887,34 +1931,25 @@ export function RichDetailView({
         entityId={entityId}
       />
 
-      {/* Row of external links: the FIRST section after the hero — it was the
-          LAST one of the page (after Production companies); it moved to the top because it is
-          outbound navigation (TMDB/IMDb/TVDB), not reading metadata. */}
-      <ExternalLinksRow links={detail.externalLinks} />
+      {body ?? (
+        <>
+          {/* Row of external links: the FIRST section after the hero — it was the
+              LAST one of the page (after Production companies); it moved to the top because it is
+              outbound navigation (TMDB/IMDb/TVDB), not reading metadata. */}
+          <ExternalLinksRow links={detail.externalLinks} />
 
-      {detail.keywords.length > 0 ? (
-        <section className="flex flex-col gap-2">
-          <h2 className="font-heading text-lg font-medium">
-            {t('entity.section.keywords')}
-          </h2>
-          <div className="flex flex-wrap gap-1.5">
-            {detail.keywords.map((k) => (
-              <Badge key={k} variant="secondary">
-                {k}
-              </Badge>
-            ))}
-          </div>
-        </section>
-      ) : null}
+          <KeywordsSection keywords={detail.keywords} />
 
-      <VideosRail videos={detail.videos} />
-      {detail.collection ? (
-        <ColecaoBand source={source} colecao={detail.collection} />
-      ) : null}
-      <SimilaresRail source={source} similares={detail.similar} />
-      <ElencoGrid cast={detail.cast} />
-      <EquipeGrupos crew={detail.crew} />
-      <ProdutorasBand companies={detail.companies} />
+          <VideosRail videos={detail.videos} />
+          {detail.collection ? (
+            <ColecaoBand source={source} colecao={detail.collection} />
+          ) : null}
+          <SimilaresRail source={source} similares={detail.similar} />
+          <ElencoGrid cast={detail.cast} />
+          <EquipeGrupos crew={detail.crew} />
+          <ProdutorasBand companies={detail.companies} />
+        </>
+      )}
 
       {children}
     </div>

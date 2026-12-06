@@ -157,6 +157,10 @@ const collectionNewRoute = createRoute({
 // persistence). Optional; absent = default order of the series (seasons view).
 const entityDetailSearchSchema = z.object({
   ordering: z.string().optional(),
+  // Sub-page of the detail ("main", "cast", "seasons", "artwork", "files"). It lives
+  // in the URL for the same reason as `ordering`: a link can open the panel it talks
+  // about, and the back button returns to the panel the owner was reading.
+  tab: z.string().optional(),
 })
 
 const entityDetailRoute = createRoute({

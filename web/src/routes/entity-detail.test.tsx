@@ -34,6 +34,8 @@ function fetchRouter(
   entity: ResolvedEntity,
   blob: OverrideBlob = {},
   membros: EntityCard[] = [],
+  arquivos: unknown[] = [],
+  fontes: unknown[] = [],
 ) {
   return vi.fn(async (url: string) => {
     const u = String(url)
@@ -47,7 +49,10 @@ function fetchRouter(
       return okJson(blob)
     }
     if (u.startsWith('/api/v1/entities/e1/files')) {
-      return okJson({ items: [] })
+      return okJson({ items: arquivos })
+    }
+    if (u === '/api/v1/library') {
+      return okJson({ items: fontes })
     }
     if (u.startsWith('/api/v1/entities/e1/assets')) {
       return okJson([])
@@ -81,8 +86,10 @@ function renderDetail(
   entity: ResolvedEntity,
   blob?: OverrideBlob,
   membros?: EntityCard[],
+  arquivos?: unknown[],
+  fontes?: unknown[],
 ) {
-  vi.stubGlobal('fetch', fetchRouter(entity, blob, membros))
+  vi.stubGlobal('fetch', fetchRouter(entity, blob, membros, arquivos, fontes))
   return renderWithClient(
     <I18nProvider>
       <LanguageProvider>
@@ -200,6 +207,13 @@ describe('EntityDetailScreen — "edited" badge and local rating', () => {
   })
 })
 
+// The detail is now split into sub-pages (Main/Cast/Seasons/Artwork/Files). A panel
+// is only mounted when it is the selected one, so a test that asserts its content has to
+// open it first — the same click the owner makes.
+async function abrirAba(nome: string | RegExp) {
+  await userEvent.click(screen.getByRole('tab', { name: nome }))
+}
+
 describe('EntityDetailScreen — series tree (0031)', () => {
   it('series (tv) lists the Seasons and shows no Files', async () => {
     renderDetail(baseEntity({ type: 'tv', title: 'Os Simpsons' }), {}, [
@@ -210,13 +224,14 @@ describe('EntityDetailScreen — series tree (0031)', () => {
     await waitFor(() =>
       expect(screen.getByText('Os Simpsons')).toBeInTheDocument(),
     )
-    expect(screen.getByRole('heading', { name: 'Seasons' })).toBeInTheDocument()
+    // The sub-pages exist, and the tree lives in "Seasons" — not in a long scroll.
+    expect(screen.getByRole('tab', { name: 'Seasons' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: /Files/ })).toBeInTheDocument()
+    await abrirAba('Seasons')
     expect(await screen.findByText('Temporada 1')).toBeInTheDocument()
     expect(screen.getByText('Temporada 2')).toBeInTheDocument()
     // Read-only (Phase 1): without the editable add/remove of the collection.
     expect(screen.queryByText('Add item')).toBeNull()
-    // A series groups seasons — without a folder of its own.
-    expect(screen.queryByRole('heading', { name: 'Files' })).toBeNull()
   })
 
   it('season lists the Episodes with the REAL number (0039), without Files', async () => {
@@ -238,24 +253,94 @@ describe('EntityDetailScreen — series tree (0031)', () => {
     ])
 
     await waitFor(() =>
-      expect(
-        screen.getByRole('heading', { name: 'Episodes' }),
-      ).toBeInTheDocument(),
+      expect(screen.getByRole('tab', { name: 'Seasons' })).toBeInTheDocument(),
     )
+    await abrirAba('Seasons')
     expect(await screen.findByText('Piloto')).toBeInTheDocument()
     expect(screen.getByText('E01')).toBeInTheDocument()
     expect(screen.getByText('E05')).toBeInTheDocument()
     expect(screen.queryByText('E02')).toBeNull()
-    expect(screen.queryByRole('heading', { name: 'Files' })).toBeNull()
   })
 
-  it('episode shows Files and is not a parent node', async () => {
+  it('episode has a Files tab and is not a parent node', async () => {
     renderDetail(baseEntity({ type: 'episode', title: 'Piloto' }))
 
     await waitFor(() => expect(screen.getByText('Piloto')).toBeInTheDocument())
-    expect(screen.getByRole('heading', { name: 'Files' })).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: 'Seasons' })).toBeNull()
-    expect(screen.queryByRole('heading', { name: 'Episodes' })).toBeNull()
+    expect(screen.getByRole('tab', { name: /Files/ })).toBeInTheDocument()
+    // An episode has no tree below it: neither panel exists.
+    expect(screen.queryByRole('tab', { name: 'Seasons' })).toBeNull()
+  })
+
+  // The Files panel answers the question the old table could not: WHERE the file is.
+  // Two files of the same work in two different roots must name their folders, and the
+  // folder badge names the library source that contains each one.
+  it('files panel groups by folder and shows the full path of each file', async () => {
+    renderDetail(
+      baseEntity({ type: 'movie', title: 'Dune' }),
+      {},
+      [],
+      [
+        {
+          id: 'f1',
+          path: '/media/videos/Filmes/Dune (2021)/Dune.2021.2160p.mkv',
+          size: 1024,
+          edition: null,
+          part_no: null,
+          state: 'present',
+          mediainfo: null,
+          version_label: null,
+          version_rank: null,
+          version_total: null,
+          is_default_version: true,
+        },
+        {
+          id: 'f2',
+          path: '/media/antigo/Videos/Filmes/Dune (1984)/Dune.1984.1080p.mkv',
+          size: 512,
+          edition: null,
+          part_no: null,
+          state: 'missing',
+          mediainfo: null,
+          version_label: null,
+          version_rank: null,
+          version_total: null,
+          is_default_version: true,
+        },
+      ],
+      [
+        {
+          id: 's1',
+          path: '/media/videos',
+          type: 'movie',
+          state: 'online',
+          content_type: 'movie',
+          watch_enabled: 0,
+        },
+        {
+          id: 's2',
+          path: '/media/antigo/Videos',
+          type: 'movie',
+          state: 'online',
+          content_type: 'movie',
+          watch_enabled: 0,
+        },
+      ],
+    )
+
+    await waitFor(() => expect(screen.getByText('Dune')).toBeInTheDocument())
+    await abrirAba(/Files/)
+    expect(
+      await screen.findByText('/media/videos/Filmes/Dune (2021)'),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText('/media/antigo/Videos/Filmes/Dune (1984)'),
+    ).toBeInTheDocument()
+    // The full path of the file, not only its basename.
+    expect(
+      screen.getByText('/media/videos/Filmes/Dune (2021)/Dune.2021.2160p.mkv'),
+    ).toBeInTheDocument()
+    // Each folder names its library source.
+    expect(screen.getByText('/media/antigo/Videos')).toBeInTheDocument()
   })
 })
 

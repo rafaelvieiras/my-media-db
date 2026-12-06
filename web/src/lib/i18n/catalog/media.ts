@@ -103,6 +103,15 @@ export const media = defineDomain({
       noTechnicalInfo: 'No technical information',
       audio: 'Audio:',
       subtitles: 'Subtitles:',
+      // Tree of the "Files" panel: the folder each file lives in, always visible. The
+      // catalog is a cache of the disk, so the path IS part of the answer — a table
+      // that only shows the basename cannot tell `Videos/Filmes` from
+      // `Videos/Filmes Infantis` (two folders of the same library).
+      folder: 'Folder',
+      path: 'Path',
+      filesInFolder: '{n} files',
+      oneFileInFolder: '1 file',
+      otherFiles: 'Loose in the library root',
     },
     tracks: {
       seeMissing: 'See missing tracks',
@@ -228,6 +237,11 @@ export const media = defineDomain({
       noTechnicalInfo: 'Sem informações técnicas',
       audio: 'Áudio:',
       subtitles: 'Legendas:',
+      folder: 'Pasta',
+      path: 'Caminho',
+      filesInFolder: '{n} arquivos',
+      oneFileInFolder: '1 arquivo',
+      otherFiles: 'Solto na raiz da biblioteca',
     },
     tracks: {
       seeMissing: 'Ver faixas faltando',
@@ -353,6 +367,11 @@ export const media = defineDomain({
       noTechnicalInfo: 'Sin información técnica',
       audio: 'Audio:',
       subtitles: 'Subtítulos:',
+      folder: 'Carpeta',
+      path: 'Ruta',
+      filesInFolder: '{n} archivos',
+      oneFileInFolder: '1 archivo',
+      otherFiles: 'Suelto en la raíz de la biblioteca',
     },
     tracks: {
       seeMissing: 'Ver pistas faltantes',
