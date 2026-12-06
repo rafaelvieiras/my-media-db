@@ -662,7 +662,7 @@ func TestMelhorCandidatoExternoUsaTituloOriginal(t *testing.T) {
 		},
 	}
 
-	melhor, score, _, achou := s.melhorCandidatoExterno(context.Background(), candidatos, "White Collar", 0)
+	melhor, score, _, achou, _ := s.melhorCandidatoExterno(context.Background(), candidatos, "White Collar", 0)
 	if !achou {
 		t.Fatal("nenhum candidato sobreviveu ao descarte")
 	}

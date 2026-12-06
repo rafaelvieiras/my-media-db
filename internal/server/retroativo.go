@@ -233,6 +233,19 @@ func (s *Server) variantesBuscaRetroativo(ctx context.Context, ent sqlcgen.Entit
 // -- EnriquecerRetroativo (the batch job) ignores both,
 // interested only in resultado for the aggregated counts. err is ONLY a real
 // database/infrastructure error.
+// aplicarLocalSeDecidivel is the local decision of the retroactive sweep, in one place so the
+// tie rule reads the same here and in tentarAutoMatch (ADR-0053): it merges ONLY when exactly one
+// candidate cleared the cut. It reports whether the merge happened.
+func (s *Server) aplicarLocalSeDecidivel(ctx context.Context, ent sqlcgen.Entity, melhor candidatoPontuado, achou bool) (bool, error) {
+	if !achou || melhor.Score < LimiarAutoMatch || recusarEmpate(ent, "do catalogo", melhor.Empate) {
+		return false, nil
+	}
+	if err := s.fundirEntities(ctx, melhor.ID, ent.ID); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 func (s *Server) tentarEnriquecerOuSinalizar(ctx context.Context, ent sqlcgen.Entity) (resultado, method string, score float64, err error) {
 	variantes, err := s.variantesBuscaRetroativo(ctx, ent)
 	if err != nil {
@@ -256,10 +269,11 @@ func (s *Server) tentarEnriquecerOuSinalizar(ctx context.Context, ent sqlcgen.En
 	if err != nil {
 		return "", "", 0, err
 	}
-	if achouLocal && melhorLocal.Score >= LimiarAutoMatch {
-		if err := s.fundirEntities(ctx, melhorLocal.ID, ent.ID); err != nil {
-			return "", "", 0, err
-		}
+	aplicado, err := s.aplicarLocalSeDecidivel(ctx, ent, melhorLocal, achouLocal)
+	if err != nil {
+		return "", "", 0, err
+	}
+	if aplicado {
 		return "applied", "local", melhorLocal.Score, nil
 	}
 
@@ -274,7 +288,7 @@ func (s *Server) tentarEnriquecerOuSinalizar(ctx context.Context, ent sqlcgen.En
 		if buscado.Achou {
 			cand, scoreExterno := buscado.Candidato, buscado.Score
 			melhorExternoScore, achouExterno = scoreExterno, true
-			if scoreExterno >= LimiarAutoMatch {
+			if scoreExterno >= LimiarAutoMatch && !recusarEmpate(ent, "externos", buscado.Empate) {
 				aplicado, err := s.aplicarCandidatoExterno(ctx, ent, cand, scoreExterno)
 				if err != nil {
 					return "", "", 0, err

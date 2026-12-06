@@ -70,3 +70,4 @@ replaces the flat list of "open decisions" with a traceable record, one file per
 | [0050](0050-versions-of-the-same-movie.md) | Versions of the same movie: the label comes from the disk and is stored, the order is derived on every read, and the NFO never changes | #152 | Accepted |
 | [0051](0051-the-year-is-an-invariant-of-the-attach.md) | The year is an invariant of the attach, not only of the score: the find-by-title shortcut and the draft anchor obey the same rule as the scorer | #155 | Accepted |
 | [0052](0052-the-title-is-the-second-invariant-of-the-attach.md) | The title is the second invariant of the attach: a folder that names another work is a finding, and the sweep repairs only what the catalog can prove | #155 | Accepted |
+| [0053](0053-a-tie-has-no-evidence.md) | A tie has no evidence, so it goes to review: two candidates above the cut never decide the attach or the merge | #155 | Accepted |

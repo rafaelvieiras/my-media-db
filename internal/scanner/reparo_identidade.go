@@ -141,6 +141,7 @@ func (m *Manager) RepararAttachContraditorio(ctx context.Context, sourceID strin
 	}
 	m.reconciliarAnoDivergente(ctx)
 	m.reconciliarPastaSemAno(ctx, sourceID)
+	m.reconciliarTituloAmbiguo(ctx)
 	return res, nil
 }
 
@@ -420,4 +421,51 @@ func (m *Manager) excessoPorTemporada(ctx context.Context, entityID, dir string)
 		}
 	}
 	return ""
+}
+
+// reconciliarTituloAmbiguo is the state rule of the tie (motivoTituloAmbiguo, ADR-0053). The row
+// lives on the DRAFT that anchors the files of an ambiguous folder, so nothing else sweeps it: the
+// draft stops being scanned the moment the folder resolves, and its row would outlive the
+// condition forever.
+//
+// Three ways for the tie to be gone, all cheap and all local:
+//
+//  1. the folder no longer holds a present file of that entity (the owner re-anchored the files,
+//     or a later scan did) -- the generic rule, reused verbatim;
+//  2. the folder disappeared (renamed/moved) -- the draft dies with it;
+//  3. the catalog no longer has two compatible candidates for that name (the owner merged or
+//     renamed an entity) -- the tie stopped existing.
+func (m *Manager) reconciliarTituloAmbiguo(ctx context.Context) {
+	q := sqlcgen.New(m.db.Write)
+	rows, err := q.ListarAttachFindingsPorMotivo(ctx, motivoTituloAmbiguo)
+	if err != nil {
+		return
+	}
+	for _, f := range rows {
+		if ctx.Err() != nil {
+			return
+		}
+		apagar := func() {
+			if err := q.DeletarAttachFindingDoMotivo(ctx, sqlcgen.DeletarAttachFindingDoMotivoParams{
+				EntityID: f.EntityID, Dir: f.Dir, Reason: motivoTituloAmbiguo,
+			}); err != nil {
+				log.Printf("scanner: falha ao remover o titulo ambiguo de %q (segue): %v", f.Dir, err)
+			}
+		}
+		if _, statErr := os.Stat(f.Dir); os.IsNotExist(statErr) {
+			apagar()
+			continue
+		}
+		// A folder that now states a year may DISAMBIGUATE the catalog: it is the year gate, not
+		// the tie, that decides from now on. The finding goes; the next scan re-attaches.
+		anoDaPasta := naming.Parse(filepath.Base(f.Dir)).Year
+		nome := naming.Parse(filepath.Base(f.Dir)).Title
+		if len(acharSeriesResolvidasPorTitulo(ctx, q, nome, anoDaPasta)) < 2 {
+			apagar()
+			continue
+		}
+		if err := q.DeletarAttachFindingsSemArquivos(ctx, f.EntityID); err != nil {
+			log.Printf("scanner: falha ao limpar findings sem arquivo de %s (segue): %v", f.EntityID, err)
+		}
+	}
 }
