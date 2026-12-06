@@ -213,6 +213,19 @@ func (s *Server) AutoMatchElegiveis(ctx context.Context, registro execqueue.Regi
 
 // ── Shared orchestration ─────────────────────────────────────────────────────
 
+// recusarEmpate is the tie rule of the auto-match in one place (ADR-0053): when the search
+// leaves MORE THAN ONE candidate above LimiarAutoMatch, nothing separates them but the ranking,
+// so the machine does not decide. It logs the refusal (the log is the only trace outside the
+// queue) and answers whether the caller must stop.
+func recusarEmpate(ent sqlcgen.Entity, origem string, empate bool) bool {
+	if !empate {
+		return false
+	}
+	log.Printf("server: auto-match de %s (%q) -- empate entre candidatos %s acima de %.0f; fica pendente de decisao",
+		ent.ID, ent.Title, origem, LimiarAutoMatch)
+	return true
+}
+
 // tentarAutoMatch tries to resolve `ent` on its own: derives title/year from the file,
 // searches local-first, rescores and applies (fundirEntities) if it reaches the
 // threshold; otherwise searches externally, rescores and applies through the
@@ -250,6 +263,13 @@ func (s *Server) tentarAutoMatch(ctx context.Context, ent sqlcgen.Entity) (autoM
 		return autoMatchResultDTO{}, err
 	}
 	if achou && alvo.Score >= LimiarAutoMatch {
+		// A TIE IS NOT AN ANSWER (ADR-0053). Two entities of the catalog accept the same query
+		// with a score the cut allows: merging into the higher one is a coin toss, and the merge
+		// is not undone by the next scan -- it hands the files of one work to the other. The item
+		// stays pending, which is where the owner sees it.
+		if recusarEmpate(ent, "do catalogo", alvo.Empate) {
+			return autoMatchNone, nil
+		}
 		if err := s.fundirEntities(ctx, alvo.ID, ent.ID); err != nil {
 			return autoMatchResultDTO{}, err
 		}
@@ -274,6 +294,11 @@ func (s *Server) tentarAutoMatch(ctx context.Context, ent sqlcgen.Entity) (autoM
 	// here. TituloVencedor does not interest the auto-match (only the preview,
 	// match_preview.go).
 	if !buscado.Disponivel || !buscado.Achou || buscado.Score < LimiarAutoMatch {
+		return autoMatchNone, nil
+	}
+	// Same rule as the local tie above: two works of a source accepted on their own. Applying
+	// one of them would overwrite the identity of the item on a coin toss.
+	if recusarEmpate(ent, "externos", buscado.Empate) {
 		return autoMatchNone, nil
 	}
 
@@ -524,6 +549,11 @@ type candidatoPontuado struct {
 	Year      *int
 	Score     float64
 	PosterURL *string
+	// Empate says the best candidate is NOT alone above LimiarAutoMatch: another entity of the
+	// catalog answers to the same query with a score the auto-match would accept on its own.
+	// Nothing in the query separates them, so applying either one is a guess -- see
+	// tentarAutoMatch and ADR-0053.
+	Empate bool
 }
 
 // melhorCandidatoLocal rescores the shortlist of the LOCAL search (buscarLocal — the
@@ -539,6 +569,9 @@ type candidatoPontuado struct {
 func (s *Server) melhorCandidatoLocal(ctx context.Context, candidatos []entityCardDTO, selfID, titulo string, ano int) (candidatoPontuado, bool) {
 	var melhor candidatoPontuado
 	achou := false
+	// How many candidates the auto-match would accept on their own. One is an answer; two are a
+	// question the machine cannot answer (ADR-0053).
+	acimaDoCorte := 0
 	for _, c := range candidatos {
 		if c.ID == selfID {
 			continue
@@ -547,6 +580,9 @@ func (s *Server) melhorCandidatoLocal(ctx context.Context, candidatos []entityCa
 		pontos, descartado := matching.Pontuar(titulo, ano, c.Title, anoCand)
 		if descartado {
 			continue
+		}
+		if pontos >= LimiarAutoMatch {
+			acimaDoCorte++
 		}
 		if !achou || pontos > melhor.Score {
 			melhor = candidatoPontuado{ID: c.ID, Title: c.Title, Score: pontos, PosterURL: c.PosterURL}
@@ -557,6 +593,7 @@ func (s *Server) melhorCandidatoLocal(ctx context.Context, candidatos []entityCa
 			achou = true
 		}
 	}
+	melhor.Empate = achou && melhor.Score >= LimiarAutoMatch && acimaDoCorte > 1
 	return melhor, achou
 }
 
@@ -599,7 +636,7 @@ func titulosDoCandidato(c provider.ResultadoExterno) []string {
 // ALTERNATIVE title that produced the winner's score, when it beat the candidate's own
 // main title; "" when the winner did not go through the rescoring (outside the top-3)
 // or when the main title was already the best.
-func (s *Server) melhorCandidatoExterno(ctx context.Context, candidatos []provider.ResultadoExterno, titulo string, ano int) (provider.ResultadoExterno, float64, string, bool) {
+func (s *Server) melhorCandidatoExterno(ctx context.Context, candidatos []provider.ResultadoExterno, titulo string, ano int) (provider.ResultadoExterno, float64, string, bool, bool) {
 	// The year slack comes from the TYPE of the candidates: a series folder states a year more
 	// loosely than a movie folder does (a folder marked 1990 was measured against the 1992 show),
 	// so a 1-year
@@ -625,9 +662,13 @@ func (s *Server) melhorCandidatoExterno(ctx context.Context, candidatos []provid
 		pontuados = append(pontuados, candidatoExternoPontuado{cand: c, score: pontos})
 	}
 	if len(pontuados) == 0 {
-		return provider.ResultadoExterno{}, 0, "", false
+		return provider.ResultadoExterno{}, 0, "", false, false
 	}
 	sort.SliceStable(pontuados, func(i, j int) bool { return pontuados[i].score > pontuados[j].score })
+	// Two candidates the auto-match would accept on their own = a question, not an answer
+	// (ADR-0053). Counted before the alternative-title rescoring, which only ever reorders the
+	// top-3; the winner's own score is compared again at the end.
+	acimaDoCorte := contarAcimaDoCorte(pontuados)
 
 	melhor := pontuados[0]
 	tituloVencedor := ""
@@ -654,7 +695,19 @@ func (s *Server) melhorCandidatoExterno(ctx context.Context, candidatos []provid
 			tituloVencedor = ""
 		}
 	}
-	return melhor.cand, melhor.score, tituloVencedor, true
+	return melhor.cand, melhor.score, tituloVencedor, true, melhor.score >= LimiarAutoMatch && acimaDoCorte > 1
+}
+
+// contarAcimaDoCorte answers how many scored candidates the auto-match would accept on its own.
+// One is an answer; two or more are a question the machine must not answer (ADR-0053).
+func contarAcimaDoCorte(pontuados []candidatoExternoPontuado) int {
+	n := 0
+	for _, p := range pontuados {
+		if p.score >= LimiarAutoMatch {
+			n++
+		}
+	}
+	return n
 }
 
 // melhorCandidatoLocalEntre walks the search variants IN ORDER and STOPS at the first one
@@ -695,6 +748,9 @@ type candidatoExternoBusca struct {
 	Score          float64
 	Achou          bool
 	Disponivel     bool
+	// Empate: another candidate of the SAME search would also be accepted on its own, so
+	// nothing separates them but the ranking (ADR-0053).
+	Empate bool
 }
 
 // melhorCandidatoExternoEntre is the external counterpart of melhorCandidatoLocalEntre:
@@ -710,7 +766,7 @@ func (s *Server) melhorCandidatoExternoEntre(ctx context.Context, ent sqlcgen.En
 			continue
 		}
 		melhor.Disponivel = true
-		cand, score, tituloVencedor, achou := s.melhorCandidatoExterno(ctx, externos, v.Titulo, v.Ano)
+		cand, score, tituloVencedor, achou, empate := s.melhorCandidatoExterno(ctx, externos, v.Titulo, v.Ano)
 		if !achou {
 			continue
 		}
@@ -721,6 +777,7 @@ func (s *Server) melhorCandidatoExternoEntre(ctx context.Context, ent sqlcgen.En
 				Score:          score,
 				Achou:          true,
 				Disponivel:     true,
+				Empate:         empate,
 			}
 		}
 		if melhor.Score >= LimiarAutoMatch {

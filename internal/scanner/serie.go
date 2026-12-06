@@ -288,6 +288,43 @@ const motivoPastaSemAno = "pasta_sem_ano"
 // so the scan has nothing to say about it.
 const motivoAnoDivergente = "ano_divergente"
 
+// motivoTituloAmbiguo is the `attach_finding.reason` of a folder whose name matches TWO OR
+// MORE catalogued series and that nothing in the folder separates (no year on disk, or two
+// candidates of compatible years). It is the shape no year rule reaches (ADR-0051) and that
+// the title rule cannot reach either, because both titles ARE the folder's title (ADR-0052).
+//
+// The row is written on the DRAFT that anchors the files, and its detail names every
+// candidate with its year: the review queue shows an item the owner can decide in one look,
+// instead of a silent attach to whichever row the query returned first.
+const motivoTituloAmbiguo = "titulo_ambiguo"
+
+// registrarFindingDeTituloAmbiguo records the tie. Best-effort, like every other finding:
+// failing to record never aborts the scan. It returns nothing because the caller already
+// decided (review), and the finding is the explanation, not the decision.
+func (r *scanRun) registrarFindingDeTituloAmbiguo(ctx context.Context, entityID, dir string, candidatas []sqlcgen.Entity) {
+	if entityID == "" || dir == "" {
+		return
+	}
+	nomes := make([]string, 0, len(candidatas))
+	for _, c := range candidatas {
+		ano := matching.AnoDeReleaseDate(c.ReleaseDate.String)
+		if ano > 0 {
+			nomes = append(nomes, fmt.Sprintf("%q (%d)", c.Title, ano))
+			continue
+		}
+		nomes = append(nomes, fmt.Sprintf("%q (sem ano)", c.Title))
+	}
+	det := fmt.Sprintf("o nome da pasta casa com %d series do catalogo: %s", len(candidatas), strings.Join(nomes, ", "))
+	if err := sqlcgen.New(r.m.db.Write).UpsertAttachFinding(ctx, sqlcgen.UpsertAttachFindingParams{
+		EntityID: entityID,
+		Dir:      dir,
+		Reason:   motivoTituloAmbiguo,
+		Detail:   sql.NullString{String: det, Valid: true},
+	}); err != nil {
+		log.Printf("scanner: falha ao registrar o finding de titulo ambiguo de %q (segue): %v", dir, err)
+	}
+}
+
 func (r *scanRun) resolverSerieMissSemFinding(ctx context.Context, serieFolder, serieNome string, folderInfo naming.Info) serieResolvida {
 	q := sqlcgen.New(r.m.db.Read)
 
@@ -301,8 +338,22 @@ func (r *scanRun) resolverSerieMissSemFinding(ctx context.Context, serieFolder, 
 	if res, ok := r.m.tentarImportarSeriePorID(ctx, folderInfo, r.langsPermitidos(ctx)); ok {
 		return res
 	}
-	if id, ok := acharSerieResolvidaPorTitulo(ctx, q, serieNome, folderInfo.Year); ok {
+	// The catalog by name. ONE candidate: reuse it (unchanged). TWO OR MORE: the folder and
+	// the catalog together do not name the show, so the provider is not asked either -- it
+	// would only add a third guess -- and the folder goes to review with both candidates
+	// named (ADR-0053).
+	switch candidatas := acharSeriesResolvidasPorTitulo(ctx, q, serieNome, folderInfo.Year); len(candidatas) {
+	case 1:
+		id := candidatas[0].ID
 		return serieResolvida{serieID: id, index: r.m.carregarIndex(ctx, id), conf: confSerieEp}
+	case 0:
+		// nothing in the catalog: the provider search below is the next door
+	default:
+		log.Printf("scanner: a pasta %q casa com %d series do catalogo pelo nome %q -- empate sem evidencia, vai para revisao",
+			serieFolder, len(candidatas), serieNome)
+		id := r.acharOuCriarDraftSerie(ctx, serieNome)
+		r.registrarFindingDeTituloAmbiguo(ctx, id, serieFolder, candidatas)
+		return serieResolvida{serieID: id, conf: confRevisaoSerie, emRevisao: true}
 	}
 
 	alvo := enrich.AlvoSerie{Nome: serieNome, Ano: folderInfo.Year, Arquivos: r.arquivosNaSerie(serieFolder)}
@@ -474,36 +525,23 @@ func acharDraftSeriePorTitulo(ctx context.Context, q *sqlcgen.Queries, nome stri
 	return "", false
 }
 
-// acharSerieResolvidaPorTitulo looks up the series that is really RESOLVED
-// (type='tv', title, any status DIFFERENT from 'draft') -- used ONLY by the
-// RESOLUTION path (resolverSerieMiss). Bug fixed: a review draft (status='draft',
-// created by acharOuCriarDraftSerie) must never be found here as if it were a
-// resolved identity -- before this fix, that PERMANENTLY blocked the real
-// auto-import attempt (tentarImportarSerie was never reached again once the draft
-// existed). "", false both for "did not find it" and for "found it, but it is a
-// draft".
+// acharSeriesResolvidasPorTitulo returns EVERY resolved series that the folder can be
+// attached to without contradicting the year (the year is an invariant of the attach,
+// ADR-0051). Drafts are never here: a draft has no identity to compare against.
 //
-// THE YEAR IS AN INVARIANT OF THE ATTACH (issue #155). This shortcut reuses a cataloged
-// series by NAME alone, without asking any provider -- and it used to do that even when the
-// folder stated a year the entity contradicts. Measured in production: folder
-// `Series Infantis/A Família Addams (1992)` was attached to the 1964 series, and every one of
-// its 21 files carries match_confidence = 100. A folder whose year differs from the entity's
-// by more than matching.ToleranciaAnoSerie (the same slack the scoring uses) is NOT reused:
-// the caller falls through to the provider search, which does compare the year and can find
-// the right show. A folder that states NO year cannot contradict anything, so it is still
-// reused (that shortcut is what saves a provider trip on every already-cataloged folder).
-func acharSerieResolvidaPorTitulo(ctx context.Context, q *sqlcgen.Queries, nome string, anoDaPasta int) (string, bool) {
+// It returns the WHOLE list, and not the first row, because the number of candidates is
+// itself evidence (ADR-0053): when two catalogued series answer to the same name and the
+// folder does not separate them, there is no answer -- the caller sends the folder to
+// review instead of taking the row that the query happened to put first.
+func acharSeriesResolvidasPorTitulo(ctx context.Context, q *sqlcgen.Queries, nome string, anoDaPasta int) []sqlcgen.Entity {
 	if nome == "" {
-		return "", false
+		return nil
 	}
 	es, err := q.ListarEntitiesPorTituloTipo(ctx, sqlcgen.ListarEntitiesPorTituloTipoParams{Type: tipoSerieTV, Title: nome})
 	if err != nil {
-		return "", false
+		return nil
 	}
-	// When the folder states a year, only a series whose year is COMPATIBLE can be reused; a
-	// series with no year at all still can (nothing contradicts it, and the shortcut exists to
-	// save the provider trip). Without a year on disk, the first resolved series wins -- the
-	// same order the single-row query used.
+	compativeis := make([]sqlcgen.Entity, 0, len(es))
 	for _, e := range es {
 		if e.Status == "draft" {
 			continue
@@ -516,9 +554,28 @@ func acharSerieResolvidaPorTitulo(ctx context.Context, q *sqlcgen.Queries, nome 
 				continue
 			}
 		}
-		return e.ID, true
+		compativeis = append(compativeis, e)
 	}
-	return "", false
+	return compativeis
+}
+
+// acharSerieResolvidaPorTitulo is the by-name shortcut with a single answer: it returns the
+// series ONLY when exactly one candidate survives the year gate. A tie is not an answer --
+// two catalogued series answer to the folder's name and nothing in the folder says which one
+// (ADR-0053), so the shortcut refuses and the caller decides with the whole list.
+//
+// THE YEAR IS AN INVARIANT OF THE ATTACH (issue #155). This shortcut reuses a cataloged
+// series by NAME alone, without asking any provider -- and it used to do that even when the
+// folder stated a year the entity contradicts. Measured in production: folder
+// `Series Infantis/A Família Addams (1992)` was attached to the 1964 series, and every one of
+// its 21 files carries match_confidence = 100. A folder whose year differs from the entity's
+// by more than matching.ToleranciaAnoSerie (the same slack the scoring uses) is NOT reused.
+func acharSerieResolvidaPorTitulo(ctx context.Context, q *sqlcgen.Queries, nome string, anoDaPasta int) (string, bool) {
+	candidatas := acharSeriesResolvidasPorTitulo(ctx, q, nome, anoDaPasta)
+	if len(candidatas) != 1 {
+		return "", false
+	}
+	return candidatas[0].ID, true
 }
 
 // anoCompativel is the year invariant of the attach (issue #155): two years agree when they

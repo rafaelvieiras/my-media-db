@@ -62,7 +62,7 @@ func TestMelhorCandidatoExterno_TituloAlternativoDoTop3Vence(t *testing.T) {
 	}
 	s := New("v-teste", nil, WithSearchProvider(prov))
 
-	cand, score, vencedor, achou := s.melhorCandidatoExterno(context.Background(), candidatos, titulo, 0)
+	cand, score, vencedor, achou, _ := s.melhorCandidatoExterno(context.Background(), candidatos, titulo, 0)
 	if !achou {
 		t.Fatal("deveria achar candidato")
 	}
@@ -92,7 +92,7 @@ func TestMelhorCandidatoExterno_TituloPrincipalJaOtimoNaoExpoeVencedor(t *testin
 	}
 	s := New("v-teste", nil, WithSearchProvider(prov))
 
-	cand, score, vencedor, achou := s.melhorCandidatoExterno(context.Background(), candidatos, titulo, 0)
+	cand, score, vencedor, achou, _ := s.melhorCandidatoExterno(context.Background(), candidatos, titulo, 0)
 	if !achou || cand.SourceID != "1" {
 		t.Fatalf("candidato = %+v achou=%v, quero id=1", cand, achou)
 	}
@@ -133,7 +133,7 @@ func TestMelhorCandidatoExterno_ForaDoTop3NuncaDisparaBusca(t *testing.T) {
 	prov := &fakeAltProvider{nome: "tmdb", chamadas: map[string]int{}}
 	s := New("v-teste", nil, WithSearchProvider(prov))
 
-	if _, _, _, achou := s.melhorCandidatoExterno(context.Background(), candidatos, titulo, 0); !achou {
+	if _, _, _, achou, _ := s.melhorCandidatoExterno(context.Background(), candidatos, titulo, 0); !achou {
 		t.Fatal("deveria achar candidato")
 	}
 
@@ -183,7 +183,7 @@ func TestMelhorCandidatoExterno_ProviderSemCapacidadeDegrada(t *testing.T) {
 	prov := &automatchProvider{resultados: candidatos}
 	s := New("v-teste", nil, WithSearchProvider(prov))
 
-	_, score, vencedor, achou := s.melhorCandidatoExterno(context.Background(), candidatos, titulo, 0)
+	_, score, vencedor, achou, _ := s.melhorCandidatoExterno(context.Background(), candidatos, titulo, 0)
 	if !achou {
 		t.Fatal("deveria achar candidato")
 	}
