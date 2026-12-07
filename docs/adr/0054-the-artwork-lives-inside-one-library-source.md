@@ -34,6 +34,14 @@ A prefix is a **geometric** answer to a question that is not geometric: it is ab
 whenever the work spans two of them, and the further apart the trees are, the higher — and less
 meaningful — the answer becomes.
 
+The same prefix rule had a second, quieter failure. Two works **merged by mistake** into one
+entity have files in two sibling folders of the SAME source, so the prefix is the source root —
+which is writable, and the writer used it. Measured on the same server, 06/dec/2026: 6 files
+(`poster.jpg`, `fanart.jpg`, `season01..03-poster.jpg`, `tvshow.nfo`) in
+`/media/videos/Series Infantis`, and 9 in `/media/videos` (the share root, above every source),
+both left by entities whose files spanned two folders. Twelve entities of the catalog still have
+that shape today (wrong merges such as "Loucademia de Polícia 4" holding files of parts 4 and 6).
+
 ## Decision
 
 **The destination has to sit inside ONE library source, and the source is the one holding the
@@ -51,13 +59,22 @@ file that names the artwork.**
    (`NomeBaseVideo`), so name and folder come from the same file. This is the invariant that
    makes the choice deterministic and explainable: *the artwork is named after a file and lives
    next to it*.
-4. **A destination that still belongs to no source is an ERROR** (`ErrDestinoForaDaBiblioteca`),
-   never a silent no-op: the library says the file exists and no source claims it (a share
-   removed from the configuration while its files stayed behind). The message carries the
-   computed folder, the file it came from and the sources compared — and the job summary adds the
-   work's title, so the owner reads "work + folder", not "permission denied on the mount".
-   The HTTP layer answers `409 destino_fora_da_biblioteca`.
-5. **No source list → the old rule, untouched.** An empty list means the caller could not read
+4. **A destination that belongs to no source is an ERROR** (`ErrDestinoForaDaBiblioteca`), never
+   a silent no-op: the library says the file exists and no source claims it (a share removed from
+   the configuration while its files stayed behind). The message carries the computed folder, the
+   file it came from and the sources compared — and the job summary adds the work's title, so the
+   owner reads "work + folder", not "permission denied on the mount". The HTTP layer answers
+   `409 destino_fora_da_biblioteca`.
+5. **A destination that IS a source root is an ERROR too** (`ErrDestinoEhRaizDaFonte`,
+   `409 destino_na_raiz_da_fonte`) — with one exception. The root of a library is not a work's
+   folder; it is where the prefix lands when an entity mixes files from two sibling folders, a
+   catalog problem the message names instead of painting the library root with one work's
+   artwork. The exception is the **flat library**: when the files themselves live in the root
+   (`Movie (1999).mkv` after `Movie (1998).mkv`), the root IS the work's folder and the artwork
+   belongs next to the video. The two cases are told apart by the directories the prefix came
+   from, never by the shape of the path — and the check runs AFTER the season bump, so a source
+   registered on a season or series folder is caught too.
+6. **No source list → the old rule, untouched.** An empty list means the caller could not read
    the sources (database unavailable); a degraded configuration must not start refusing every
    folder of the library.
 
@@ -76,7 +93,10 @@ artwork until the owner merges or removes it.
   the app writes *above* the library (or refuses with an unrelated reason) is closed by an
   invariant, not by a list of known paths.
 - `/media` shows up in a message only as the computed folder of a file that no source claims —
-  with the sources listed next to it.
+  with the sources listed next to it — or as a source root that an entity wrongly spans.
+- The 12 entities that mix two folders of one source stop writing into the library root and start
+  failing with the root and the file in the message: the wrong merge becomes visible in the job
+  summary instead of quietly polluting the library.
 - Multi-source works get their artwork in the primary tree only; the secondary copy keeps the
   bare video files. Merging the copies stays an owner decision (`#163` makes the two folders
   visible in the entity detail, one folder per source, so the choice is informed).

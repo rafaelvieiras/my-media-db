@@ -122,12 +122,16 @@ func (s *Server) materializeAsset(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, assetToDTO(atualizado))
 }
 
-// respondErroLocalmedia maps the errors of this file's helpers to the HTTP response:
-// errSemDestino -> 404; localmedia.ErrDiretorioNaoGravavel -> 409 with the path (issue
-// #146: the destination exists but refuses a new file, which the owner fixes with a chown);
-// localmedia.ErrDestinoForaDaBiblioteca -> 409 with its own code (issue #165: the computed
-// folder is above every library source, so the work's folder cannot be told apart); anything
-// else -> 500.
+// respondErroLocalmedia maps the errors of this file's helpers to the HTTP response.
+//
+//   - errSemDestino -> 404: no present file, so nowhere to write;
+//   - localmedia.ErrDiretorioNaoGravavel -> 409 destino_nao_gravavel, with the path (issue #146:
+//     the destination exists but refuses a new file, which the owner fixes with a chown);
+//   - localmedia.ErrDestinoEhRaizDaFonte -> 409 destino_na_raiz_da_fonte (issue #165: the
+//     computed folder is the root of a library source, not the work's folder);
+//   - localmedia.ErrDestinoForaDaBiblioteca -> 409 destino_fora_da_biblioteca (issue #165: the
+//     computed folder is above every library source, so the work's folder cannot be told apart);
+//   - anything else -> 500.
 func respondErroLocalmedia(w http.ResponseWriter, err error) {
 	if errors.Is(err, errSemDestino) {
 		writeError(w, http.StatusNotFound, "not_found",
@@ -146,6 +150,12 @@ func respondErroLocalmedia(w http.ResponseWriter, err error) {
 	// the message carries the computed path and the sources compared.
 	if errors.Is(err, localmedia.ErrDestinoForaDaBiblioteca) {
 		writeError(w, http.StatusConflict, "destino_fora_da_biblioteca", err.Error())
+		return
+	}
+	// The destination IS a library source root (issue #165): 409 with its own code -- the root
+	// of a library is not a work's folder, and the message names the root and the file.
+	if errors.Is(err, localmedia.ErrDestinoEhRaizDaFonte) {
+		writeError(w, http.StatusConflict, "destino_na_raiz_da_fonte", err.Error())
 		return
 	}
 	respondErroInterno(w)
@@ -1145,7 +1155,8 @@ func respondErroBaixarTrailer(w http.ResponseWriter, err error) {
 	case errors.Is(err, errSemDestino):
 		respondErroLocalmedia(w, errSemDestino)
 	case errors.Is(err, localmedia.ErrDiretorioNaoGravavel),
-		errors.Is(err, localmedia.ErrDestinoForaDaBiblioteca):
+		errors.Is(err, localmedia.ErrDestinoForaDaBiblioteca),
+		errors.Is(err, localmedia.ErrDestinoEhRaizDaFonte):
 		respondErroLocalmedia(w, err)
 	case errors.Is(err, errTrailerJaExiste):
 		writeError(w, http.StatusConflict, "ja_existe",
@@ -1392,7 +1403,8 @@ func respondErroBaixarTema(w http.ResponseWriter, err error) {
 	case errors.Is(err, errSemDestino):
 		respondErroLocalmedia(w, errSemDestino)
 	case errors.Is(err, localmedia.ErrDiretorioNaoGravavel),
-		errors.Is(err, localmedia.ErrDestinoForaDaBiblioteca):
+		errors.Is(err, localmedia.ErrDestinoForaDaBiblioteca),
+		errors.Is(err, localmedia.ErrDestinoEhRaizDaFonte):
 		respondErroLocalmedia(w, err)
 	case errors.Is(err, errTemaJaExiste):
 		writeError(w, http.StatusConflict, "ja_existe",
