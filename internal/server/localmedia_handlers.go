@@ -125,7 +125,9 @@ func (s *Server) materializeAsset(w http.ResponseWriter, r *http.Request) {
 // respondErroLocalmedia maps the errors of this file's helpers to the HTTP response:
 // errSemDestino -> 404; localmedia.ErrDiretorioNaoGravavel -> 409 with the path (issue
 // #146: the destination exists but refuses a new file, which the owner fixes with a chown);
-// anything else -> 500.
+// localmedia.ErrDestinoForaDaBiblioteca -> 409 with its own code (issue #165: the computed
+// folder is above every library source, so the work's folder cannot be told apart); anything
+// else -> 500.
 func respondErroLocalmedia(w http.ResponseWriter, err error) {
 	if errors.Is(err, errSemDestino) {
 		writeError(w, http.StatusNotFound, "not_found",
@@ -137,6 +139,13 @@ func respondErroLocalmedia(w http.ResponseWriter, err error) {
 	// the owner's folder needs a chown/chmod, and the message says which folder.
 	if errors.Is(err, localmedia.ErrDiretorioNaoGravavel) {
 		writeError(w, http.StatusConflict, "destino_nao_gravavel", err.Error())
+		return
+	}
+	// The destination belongs to no library source (issue #165): also 409, its own code --
+	// the answer is "there is no folder for this work that I am allowed to write into", and
+	// the message carries the computed path and the sources compared.
+	if errors.Is(err, localmedia.ErrDestinoForaDaBiblioteca) {
+		writeError(w, http.StatusConflict, "destino_fora_da_biblioteca", err.Error())
 		return
 	}
 	respondErroInterno(w)
@@ -365,7 +374,10 @@ func (s *Server) resolverDestino(ctx context.Context, ent sqlcgen.Entity) (dir, 
 		return "", "", false, false, err
 	}
 	entLocal := localmedia.Entity{ID: ent.ID, Type: ent.Type}
-	dir, ok = localmedia.DiretorioDestino(entLocal, localFiles, ancestors)
+	dir, ok, derr := localmedia.DiretorioDestino(entLocal, localFiles, ancestors, s.raizesDeBiblioteca(ctx))
+	if derr != nil {
+		return "", "", false, false, derr
+	}
 	if !ok {
 		return "", "", false, false, nil
 	}
@@ -1132,8 +1144,9 @@ func respondErroBaixarTrailer(w http.ResponseWriter, err error) {
 			"nenhum trailer do YouTube disponível para este item")
 	case errors.Is(err, errSemDestino):
 		respondErroLocalmedia(w, errSemDestino)
-	case errors.Is(err, localmedia.ErrDiretorioNaoGravavel):
-		writeError(w, http.StatusConflict, "destino_nao_gravavel", err.Error())
+	case errors.Is(err, localmedia.ErrDiretorioNaoGravavel),
+		errors.Is(err, localmedia.ErrDestinoForaDaBiblioteca):
+		respondErroLocalmedia(w, err)
 	case errors.Is(err, errTrailerJaExiste):
 		writeError(w, http.StatusConflict, "ja_existe",
 			"trailer já baixado (use force=true para re-baixar)")
@@ -1378,8 +1391,9 @@ func respondErroBaixarTema(w http.ResponseWriter, err error) {
 			"nenhum candidato de tema musical disponível para este item")
 	case errors.Is(err, errSemDestino):
 		respondErroLocalmedia(w, errSemDestino)
-	case errors.Is(err, localmedia.ErrDiretorioNaoGravavel):
-		writeError(w, http.StatusConflict, "destino_nao_gravavel", err.Error())
+	case errors.Is(err, localmedia.ErrDiretorioNaoGravavel),
+		errors.Is(err, localmedia.ErrDestinoForaDaBiblioteca):
+		respondErroLocalmedia(w, err)
 	case errors.Is(err, errTemaJaExiste):
 		writeError(w, http.StatusConflict, "ja_existe",
 			"tema musical já presente (apague o arquivo manualmente para re-baixar)")

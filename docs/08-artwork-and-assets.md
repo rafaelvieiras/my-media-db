@@ -44,6 +44,17 @@ artist folder one level above it), under the names the library already uses:
 A music entity with no reachable folder is **not** materialized: the destination is resolved
 before the download, and "no destination" is a no-op, never a success.
 
+## Where the folder comes from
+
+The destination is the **work's folder inside one library source**: the common prefix of the
+folders of the present `media_file` rows, with the series-root rule on top (ADR-0021). When the
+work lives in more than one source — the same show catalogued under the current share and under
+the legacy one — the prefix is the mount root, which is nobody's folder, so the destination is
+computed inside the source that holds the file naming the artwork (the oldest present one, the
+same file that gives `poster.jpg` its name). A destination that belongs to no source is a
+refusal with the computed path in the message, never a silent write above the library
+([ADR-0054](adr/0054-the-artwork-lives-inside-one-library-source.md)).
+
 ## Image proxy and cache
 
 External images are fetched on demand and **cached locally** after the first

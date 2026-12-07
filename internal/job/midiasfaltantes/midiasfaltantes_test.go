@@ -433,3 +433,29 @@ func TestExecutarComProgressoTituloIndisponivelUsaID(t *testing.T) {
 		t.Errorf("itens = %v, quero o id como fallback", itens)
 	}
 }
+
+// TestExecutarResumoNomeiaADestinoForaDaBiblioteca pins criterion 3 of issue #165 for the NEW
+// reason: the summary names the WORK and the computed folder. The folder used to be "/media"
+// (the mount root) with the misleading "permission denied"; now the reason says the folder
+// belongs to no library source, which is what the owner has to fix.
+func TestExecutarResumoNomeiaADestinoForaDaBiblioteca(t *testing.T) {
+	entities := &entityListerFake{ids: []string{"e1"}}
+	falha := errors.New(`localmedia: o diretório de destino não pertence a nenhuma fonte de biblioteca: "/mnt/fora/Filme" (calculado a partir de "/mnt/fora/Filme/x.mkv"; fontes: /media/videos/Filmes)`)
+	mat := &materializadorFake{errPorID: map[string]error{"e1": falha}}
+	h := New(entities, mat, &contadorMissingFake{}, &tituladorFake{
+		tituloPorID: map[string]string{"e1": "Um Filme"},
+	})
+
+	msg, err := h.Executar(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("Executar: %v", err)
+	}
+	for _, quero := range []string{"primeira: Um Filme", `"/mnt/fora/Filme"`, "/media/videos/Filmes"} {
+		if !strings.Contains(msg, quero) {
+			t.Errorf("mensagem %q deveria conter %q", msg, quero)
+		}
+	}
+	if strings.Contains(msg, "\n") {
+		t.Errorf("mensagem %q não pode conter quebra de linha", msg)
+	}
+}
