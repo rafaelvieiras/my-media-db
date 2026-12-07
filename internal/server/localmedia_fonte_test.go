@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/rafaelvieiras/my-media-db/internal/db"
@@ -112,5 +113,32 @@ func TestMaterializeEntityComArquivoMissingNaoTentaNada(t *testing.T) {
 	checkErrorShape(t, rec, "not_found")
 	if _, err := os.Stat(filepath.Join(base, "filmes", "Filme (1999)")); !os.IsNotExist(err) {
 		t.Fatalf("nenhuma pasta deveria nascer de um arquivo 'missing' (err=%v)", err)
+	}
+}
+
+// TestMaterializeObraEmDuasPastasDaMesmaFonte409 covers the other shape of issue #165 found in
+// production: two files in SIBLING folders of the same source have the source ROOT as their
+// common prefix. That root is writable, so the old code happily wrote one work's poster into
+// the root of the whole library (measured: 6 files in /media/videos/Series Infantis and 9 in
+// /media/videos). Now it is a 409 that names the root, and nothing is written.
+func TestMaterializeObraEmDuasPastasDaMesmaFonte409(t *testing.T) {
+	h, d, _ := setupAssetsServer(t)
+	raiz := filepath.Join(t.TempDir(), "Filmes")
+	semearSource(t, d, "src-filmes", raiz)
+	semearEntity(t, d, "filme1", "movie", "Loucademia de Polícia 4")
+	semearFile(t, d, "mf1", "filme1", filepath.Join(raiz, "Loucademia 4", "a.mkv"), "present", 1.0, "")
+	semearFile(t, d, "mf2", "filme1", filepath.Join(raiz, "Loucademia 6", "b.mkv"), "present", 1.0, "")
+
+	a := decodeAsset(t, postAsset(t, h, "filme1", "poster", pngPayload(64)))
+	rec := do(t, h, http.MethodPost, "/api/v1/entities/filme1/assets/"+a.ID+"/materialize", nil)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("status = %d, quero 409 (corpo=%s)", rec.Code, rec.Body.String())
+	}
+	checkErrorShape(t, rec, "destino_na_raiz_da_fonte")
+	if !strings.Contains(rec.Body.String(), raiz) {
+		t.Errorf("corpo %s deveria nomear a raiz da fonte %q", rec.Body.String(), raiz)
+	}
+	if _, err := os.Stat(filepath.Join(raiz, "poster.png")); !os.IsNotExist(err) {
+		t.Fatalf("nada deveria ser escrito na raiz da fonte (err=%v)", err)
 	}
 }

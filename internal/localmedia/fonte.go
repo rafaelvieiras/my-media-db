@@ -26,6 +26,13 @@ package localmedia
 // A destination still outside every source after that is an ERROR, not a no-op: the library
 // says the file exists and no source claims it (a share removed from the config while its
 // files stayed, say). Silently succeeding there is what issue #146 was about.
+//
+// The same applies to a destination that IS a source root: the root of a library is not a
+// work's folder. Two works in different folders of the same source have that root as their
+// common prefix, which is how `poster.jpg` for one work ended up in
+// `/media/videos/Series Infantis` (measured on 06/dec/2026: 6 files in that source root and 9
+// in the share root `/media/videos`, both left by entities whose files spanned two sibling
+// folders -- wrong merges that the catalog has to fix, not the writer).
 
 import (
 	"errors"
@@ -58,6 +65,66 @@ func (e *ErroDestinoForaDaBiblioteca) Unwrap() error { return ErrDestinoForaDaBi
 // Dir returns the destination the computation produced.
 func (e *ErroDestinoForaDaBiblioteca) Dir() string { return e.dir }
 
+// ErrDestinoEhRaizDaFonte is the sentinel for "the computed destination IS a library source
+// root" -- the root of a library is not a work's folder, so nothing may be written there.
+var ErrDestinoEhRaizDaFonte = errors.New("localmedia: o diretório de destino é a raiz da fonte de biblioteca, não a pasta da obra")
+
+// ErroDestinoEhRaizDaFonte carries the root that was hit and the file the computation started
+// from. It is the sibling of ErroDestinoForaDaBiblioteca: one is "no source owns this folder",
+// the other is "this folder is the whole source".
+//
+// `origem` is empty when the target has no present file to name the artwork (a season whose
+// series has none, say) -- the message then says so instead of quoting an empty path.
+type ErroDestinoEhRaizDaFonte struct {
+	dir    string // the source root that came out as the destination
+	origem string // present media_file the computation started from (may be empty)
+	raiz   string // the source that owns `dir` (equal to it)
+}
+
+func (e *ErroDestinoEhRaizDaFonte) Error() string {
+	if e.origem == "" {
+		return fmt.Sprintf("%s: %q é a raiz da fonte %q (sem arquivo presente para nomear a arte)",
+			ErrDestinoEhRaizDaFonte, e.dir, e.raiz)
+	}
+	return fmt.Sprintf("%s: %q é a raiz da fonte %q (calculado a partir de %q)",
+		ErrDestinoEhRaizDaFonte, e.dir, e.raiz, e.origem)
+}
+
+// Unwrap exposes the sentinel, so errors.Is(err, ErrDestinoEhRaizDaFonte) answers.
+func (e *ErroDestinoEhRaizDaFonte) Unwrap() error { return ErrDestinoEhRaizDaFonte }
+
+// Dir returns the destination the computation produced (a source root).
+func (e *ErroDestinoEhRaizDaFonte) Dir() string { return e.dir }
+
+// validarDestino guarantees the computed folder is a WORK folder inside a source: not above
+// every source, and not the source root — UNLESS the files themselves live in that root, which
+// is the flat-movie layout (one `Movie (1999).mkv` after the other, artwork next to the video).
+// There the root IS the work's folder. `dirs` are the directories the prefix came from and
+// `origem` is the file the computation started from (empty when there is none).
+func validarDestino(destino string, dirs []string, origem string, raizes []string) error {
+	raiz, dentro := raizQueContem(destino, raizes)
+	if !dentro {
+		return &ErroDestinoForaDaBiblioteca{dir: destino, origem: origem, raizes: raizes}
+	}
+	if filepath.Clean(destino) == raiz && !todosOsArquivosNaPasta(dirs, destino) {
+		return &ErroDestinoEhRaizDaFonte{dir: destino, origem: origem, raiz: raiz}
+	}
+	return nil
+}
+
+// todosOsArquivosNaPasta answers "is every file of the target directly inside `dir`?". True for
+// the flat library (the folder of each work IS the library root) and false when the prefix
+// climbed above real work folders — the wrong-merge case that used to paint the library root.
+func todosOsArquivosNaPasta(dirs []string, destino string) bool {
+	alvo := filepath.Clean(destino)
+	for _, d := range dirs {
+		if filepath.Clean(d) != alvo {
+			return false
+		}
+	}
+	return len(dirs) > 0
+}
+
 // atribuirAFonte returns the destination AND guarantees it belongs to one library source.
 //
 // `dirs` are the directories of the present files of the target and `destino` is what the
@@ -69,6 +136,16 @@ func atribuirAFonte(entity Entity, mediaFiles []MediaFile, ancestors []Entity, d
 		return destino, true, nil
 	}
 	if _, dentro := raizQueContem(destino, raizes); dentro {
+		// Inside a source: either the work's folder or the flat-library case (the files live
+		// in the root itself). Both are answers; the second only when it is really the files'
+		// folder, never when the prefix climbed above two sibling work folders.
+		origem := ""
+		if primario, ok := ArquivoMaisAntigo(entity, mediaFiles, ancestors); ok {
+			origem = primario.Path
+		}
+		if err := validarDestino(destino, dirs, origem, raizes); err != nil {
+			return "", false, err
+		}
 		return destino, true, nil
 	}
 
@@ -86,10 +163,11 @@ func atribuirAFonte(entity Entity, mediaFiles []MediaFile, ancestors []Entity, d
 	if entity.Type == TipoSerie || entity.Type == TipoTemporada {
 		reduzido = subirEnquantoPastaDeTemporada(reduzido)
 	}
-	// The season bump can climb out of the source (a source root whose last segment IS a
-	// season folder). The invariant is checked again after the correction, never assumed.
-	if _, dentro := raizQueContem(reduzido, raizes); !dentro {
-		return "", false, &ErroDestinoForaDaBiblioteca{dir: reduzido, origem: primario.Path, raizes: raizes}
+	// The correction can still leave the source (a source root whose last segment IS a season
+	// folder, or a season bump that climbs to the root). The invariant is checked again after
+	// it, never assumed.
+	if err := validarDestino(reduzido, filtrarPorRaiz(dirs, raiz), primario.Path, raizes); err != nil {
+		return "", false, err
 	}
 	return reduzido, true, nil
 }
