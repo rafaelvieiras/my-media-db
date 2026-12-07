@@ -2,6 +2,7 @@ import type {
   Asset,
   FieldDescriptor,
   LanguageSettings,
+  MediaFile,
   ResolvedEntity,
 } from '@/lib/api'
 
@@ -197,6 +198,30 @@ export function baseEntity(over: Partial<ResolvedEntity> = {}): ResolvedEntity {
     ownership: null,
     catalog_completeness: null,
     ratings: [],
+    ...over,
+  }
+}
+
+// arquivoDeMidia builds a `MediaFile` for the tests of the "Files" panel: the shape the
+// API returns, with the fields a test does not care about filled in. Shared so the two
+// test files of the panel do not carry the same fixture (and the duplication gate does not
+// see the same 12 lines twice).
+export function arquivoDeMidia(
+  path: string,
+  over: Partial<MediaFile> = {},
+): MediaFile {
+  return {
+    id: path,
+    path,
+    size: null,
+    edition: null,
+    part_no: null,
+    version_label: null,
+    version_rank: null,
+    version_total: null,
+    is_default_version: false,
+    state: 'present',
+    mediainfo: null,
     ...over,
   }
 }

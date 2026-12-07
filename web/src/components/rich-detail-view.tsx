@@ -1586,7 +1586,7 @@ function HeroImersivo({
   const [bannerFalhou, setBannerFalhou] = useState(false)
   const [discoFalhou, setDiscoFalhou] = useState(false)
   return (
-    <div className="dark relative left-1/2 right-1/2 grid w-screen -mx-[50vw]">
+    <div className="dark relative grid w-full">
       {/* Contrast fix: the `dark` class here is DELIBERATE and
           INDEPENDENT of the app theme (light/dark) — the `.dark` selector of this
           project is a plain class (`@custom-variant dark (&:is(.dark *))`
@@ -1913,8 +1913,12 @@ export function RichDetailView({
   )
 
   return (
-    <div className="flex flex-col gap-6">
-      {back}
+    <div className="flex flex-col">
+      {/* `back` fica ACIMA do hero, no mesmo container centrado do conteúdo — o hero em si
+          vai de borda a borda (é arte de fundo) e é o primeiro elemento da página. */}
+      {back ? (
+        <div className="mx-auto w-full max-w-4xl px-4 pt-4">{back}</div>
+      ) : null}
 
       <HeroImersivo
         detail={detail}
@@ -1931,27 +1935,29 @@ export function RichDetailView({
         entityId={entityId}
       />
 
-      {body ?? (
-        <>
-          {/* Row of external links: the FIRST section after the hero — it was the
+      <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 px-4 py-6">
+        {body ?? (
+          <>
+            {/* Row of external links: the FIRST section after the hero — it was the
               LAST one of the page (after Production companies); it moved to the top because it is
               outbound navigation (TMDB/IMDb/TVDB), not reading metadata. */}
-          <ExternalLinksRow links={detail.externalLinks} />
+            <ExternalLinksRow links={detail.externalLinks} />
 
-          <KeywordsSection keywords={detail.keywords} />
+            <KeywordsSection keywords={detail.keywords} />
 
-          <VideosRail videos={detail.videos} />
-          {detail.collection ? (
-            <ColecaoBand source={source} colecao={detail.collection} />
-          ) : null}
-          <SimilaresRail source={source} similares={detail.similar} />
-          <ElencoGrid cast={detail.cast} />
-          <EquipeGrupos crew={detail.crew} />
-          <ProdutorasBand companies={detail.companies} />
-        </>
-      )}
+            <VideosRail videos={detail.videos} />
+            {detail.collection ? (
+              <ColecaoBand source={source} colecao={detail.collection} />
+            ) : null}
+            <SimilaresRail source={source} similares={detail.similar} />
+            <ElencoGrid cast={detail.cast} />
+            <EquipeGrupos crew={detail.crew} />
+            <ProdutorasBand companies={detail.companies} />
+          </>
+        )}
 
-      {children}
+        {children}
+      </div>
     </div>
   )
 }

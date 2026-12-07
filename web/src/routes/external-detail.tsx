@@ -80,14 +80,16 @@ function ExternalItemView({
   )
 
   return (
-    <main className="mx-auto max-w-4xl px-4 py-6">
+    <main className="w-full">
       {isPending ? (
-        <LoadingState label={t('entity.external.loading')} />
+        <div className="mx-auto max-w-4xl px-4 py-6">
+          <LoadingState label={t('entity.external.loading')} />
+        </div>
       ) : isError ? (
-        <>
+        <div className="mx-auto max-w-4xl px-4 py-6">
           <VoltarButton onClick={() => router.history.back()} />
           <ErrorState {...propsDeErro(error, t)} />
-        </>
+        </div>
       ) : (
         <RichDetailView
           detail={deExternalDetail(data)}

@@ -329,18 +329,27 @@ describe('EntityDetailScreen — series tree (0031)', () => {
 
     await waitFor(() => expect(screen.getByText('Dune')).toBeInTheDocument())
     await abrirAba(/Files/)
-    expect(
-      await screen.findByText('/media/videos/Filmes/Dune (2021)'),
-    ).toBeInTheDocument()
-    expect(
-      screen.getByText('/media/antigo/Videos/Filmes/Dune (1984)'),
-    ).toBeInTheDocument()
-    // The full path of the file, not only its basename.
-    expect(
-      screen.getByText('/media/videos/Filmes/Dune (2021)/Dune.2021.2160p.mkv'),
-    ).toBeInTheDocument()
-    // Each folder names its library source.
+    // One SECTION per library root: the same work in two roots is two folders, and the
+    // root is what tells them apart.
+    expect(await screen.findByText('/media/videos')).toBeInTheDocument()
     expect(screen.getByText('/media/antigo/Videos')).toBeInTheDocument()
+    // The folder tree itself, below the root.
+    expect(screen.getAllByText('Filmes').length).toBeGreaterThan(0)
+    expect(screen.getByText('Dune (2021)')).toBeInTheDocument()
+    expect(screen.getByText('Dune (1984)')).toBeInTheDocument()
+    // The line is the FILE NAME; the full path is contained in its details, on demand.
+    const linha = screen.getByRole('button', { name: /Dune\.2021\.2160p\.mkv/ })
+    expect(
+      screen.queryByText(
+        '/media/videos/Filmes/Dune (2021)/Dune.2021.2160p.mkv',
+      ),
+    ).toBeNull()
+    await userEvent.click(linha)
+    expect(
+      await screen.findByText(
+        '/media/videos/Filmes/Dune (2021)/Dune.2021.2160p.mkv',
+      ),
+    ).toBeInTheDocument()
   })
 })
 

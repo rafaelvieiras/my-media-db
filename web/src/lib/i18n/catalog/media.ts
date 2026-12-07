@@ -112,6 +112,24 @@ export const media = defineDomain({
       filesInFolder: '{n} files',
       oneFileInFolder: '1 file',
       otherFiles: 'Loose in the library root',
+      // File-system tree of the panel: one section per library root, folders that open
+      // and close, and the kind of each file decided by its extension.
+      root: 'Library root',
+      noLibrary: 'No library',
+      collapseAll: 'Collapse all',
+      expandAll: 'Expand all',
+      expandFolder: 'Expand folder',
+      collapseFolder: 'Collapse folder',
+      details: 'Details',
+      hideDetails: 'Hide details',
+      fileType: {
+        video: 'Video',
+        legenda: 'Subtitles',
+        nfo: 'Metadata',
+        arte: 'Artwork',
+        audio: 'Audio',
+        outro: 'Other',
+      },
     },
     tracks: {
       seeMissing: 'See missing tracks',
@@ -242,6 +260,24 @@ export const media = defineDomain({
       filesInFolder: '{n} arquivos',
       oneFileInFolder: '1 arquivo',
       otherFiles: 'Solto na raiz da biblioteca',
+      // Árvore do painel: uma seção por raiz de biblioteca, pastas que abrem e fecham e o
+      // tipo de cada arquivo decidido pela extensão.
+      root: 'Raiz da biblioteca',
+      noLibrary: 'Sem biblioteca',
+      collapseAll: 'Recolher tudo',
+      expandAll: 'Expandir tudo',
+      expandFolder: 'Expandir pasta',
+      collapseFolder: 'Recolher pasta',
+      details: 'Detalhes',
+      hideDetails: 'Ocultar detalhes',
+      fileType: {
+        video: 'Vídeo',
+        legenda: 'Legendas',
+        nfo: 'Metadados',
+        arte: 'Arte',
+        audio: 'Áudio',
+        outro: 'Outros',
+      },
     },
     tracks: {
       seeMissing: 'Ver faixas faltando',
@@ -372,6 +408,24 @@ export const media = defineDomain({
       filesInFolder: '{n} archivos',
       oneFileInFolder: '1 archivo',
       otherFiles: 'Suelto en la raíz de la biblioteca',
+      // Árbol del panel: una sección por raíz de biblioteca, carpetas que abren y cierran
+      // y el tipo de cada archivo decidido por la extensión.
+      root: 'Raíz de la biblioteca',
+      noLibrary: 'Sin biblioteca',
+      collapseAll: 'Contraer todo',
+      expandAll: 'Expandir todo',
+      expandFolder: 'Expandir carpeta',
+      collapseFolder: 'Contraer carpeta',
+      details: 'Detalles',
+      hideDetails: 'Ocultar detalles',
+      fileType: {
+        video: 'Vídeo',
+        legenda: 'Subtítulos',
+        nfo: 'Metadatos',
+        arte: 'Arte',
+        audio: 'Audio',
+        outro: 'Otros',
+      },
     },
     tracks: {
       seeMissing: 'Ver pistas faltantes',
