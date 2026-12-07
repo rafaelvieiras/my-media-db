@@ -350,7 +350,7 @@ export function EntityDetailScreen() {
   const detail = deResolvedEntity(data)
 
   return (
-    <main className="mx-auto max-w-4xl px-4 py-6">
+    <main className="w-full">
       <RichDetailView
         detail={detail}
         source="tmdb"
