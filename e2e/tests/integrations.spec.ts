@@ -65,11 +65,12 @@ test("full journey: list, configure, clear and the badge reflects each step", as
     .click();
   await expect(campoToken).toHaveAttribute("type", "password");
 
-  // Fills the token and saves -- static restart toast.
+  // Fills the token and saves. The credential is LIVE (ADR-0056): the toast says it
+  // applies on the next request, with no restart.
   await campoToken.fill("token-de-teste-e2e");
   await page.getByRole("button", { name: "Save" }).click();
   await expect(
-    page.getByText("Saved. Restart the server (docker restart) to apply."),
+    page.getByText("Saved. It applies on the next request, no restart needed."),
   ).toBeVisible();
 
   // After the write: it NEVER rehydrates the secret field with the typed value --
@@ -95,7 +96,7 @@ test("full journey: list, configure, clear and the badge reflects each step", as
   await page.getByRole("button", { name: "Clear" }).click();
   await page.getByRole("button", { name: "Save" }).click();
   await expect(
-    page.getByText("Saved. Restart the server (docker restart) to apply."),
+    page.getByText("Saved. It applies on the next request, no restart needed."),
   ).toBeVisible();
   await expect(page.getByText(/^Set (?:in the panel|by )/)).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Clear" })).toHaveCount(0);
