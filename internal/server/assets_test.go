@@ -603,10 +603,12 @@ func semearArteExternaViva(t *testing.T, d *db.DB, id, entityID, kind, assetsDir
 }
 
 // TestPosterCaiParaOCandidatoVivoQuandoOLocalSumiu is the production shape of the bug
-// (measured 5/dec/2026: 749 entities): the origin='local' poster points at a folder that
+// (measured 13/dec/2026: a handful of entities): the origin='local' poster points at a folder that
 // no longer exists and the origin='external' copy still sits in the assets dir. The stale
 // row used to WIN the precedence, so the route answered 404 while the good image was on
 // disk. Now the serving falls through to the next layer — 200 with the external bytes.
+// (The production impact was small — 2 entities — but the defect is structural: any
+// folder that moves produces it.)
 func TestPosterCaiParaOCandidatoVivoQuandoOLocalSumiu(t *testing.T) {
 	h, d, assetsDir := setupAssetsServer(t)
 	libDir := t.TempDir()
