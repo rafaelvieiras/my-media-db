@@ -243,14 +243,23 @@ func arquivoLocalAindaExiste(path string) bool {
 // database (the value does not change) -- it returns the asset unchanged, the same return
 // signature as materializarAsset.
 func (s *Server) regravarBinarioAssetNoLocalPathExistente(ctx context.Context, asset sqlcgen.Asset) (sqlcgen.Asset, error) {
-	dados, err := s.lerBinarioAssetDoCache(ctx, asset)
-	if err != nil {
-		return sqlcgen.Asset{}, err
-	}
-	if err := localmedia.EscreverArquivoAtomico(asset.LocalPath.String, dados); err != nil {
+	if err := s.escreverBinarioDoCacheEm(ctx, asset, asset.LocalPath.String); err != nil {
 		return sqlcgen.Asset{}, err
 	}
 	return asset, nil
+}
+
+// escreverBinarioDoCacheEm re-reads the binary of `asset` from the internal CACHE and
+// writes it atomically at `destino`. It is the "the copy inside the folder disappeared,
+// write it again under the CURRENT canonical name" step of convergirNomeCanonico
+// (midias_faltantes.go): after a folder was renamed or moved, the only copy left is the
+// one in the assets dir, and renaming the old path is impossible (ADR-0055).
+func (s *Server) escreverBinarioDoCacheEm(ctx context.Context, asset sqlcgen.Asset, destino string) error {
+	dados, err := s.lerBinarioAssetDoCache(ctx, asset)
+	if err != nil {
+		return err
+	}
+	return localmedia.EscreverArquivoAtomico(destino, dados)
 }
 
 // kindJaTemPrincipal tells whether some asset of the (entity,kind) is already

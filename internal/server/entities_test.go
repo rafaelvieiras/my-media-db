@@ -96,6 +96,20 @@ func semearAsset(t *testing.T, d *db.DB, id, entityID, kind, path string) {
 	}
 }
 
+// semearAssetVivo writes a real PNG in a temp dir and seeds the asset pointing at it.
+// Since ADR-0055 an asset whose file does not exist is NOT an asset (it loses the serving
+// precedence and the sweep deletes origin='local' rows), so a test that wants the asset to
+// count has to put a binary on disk — the same thing the scanner does in production.
+func semearAssetVivo(t *testing.T, d *db.DB, id, entityID, kind, nome string) string {
+	t.Helper()
+	caminho := filepath.Join(t.TempDir(), nome)
+	if err := os.WriteFile(caminho, pngPayload(64), 0o644); err != nil {
+		t.Fatalf("WriteFile %s: %v", caminho, err)
+	}
+	semearAsset(t, d, id, entityID, kind, caminho)
+	return caminho
+}
+
 // semearSource creates a library_source pointing at path.
 func semearSource(t *testing.T, d *db.DB, id, path string) {
 	t.Helper()
@@ -497,7 +511,7 @@ func TestGetEntityResolvido(t *testing.T) {
 		t.Fatalf("CriarEntity: %v", err)
 	}
 	semearFile(t, d, "xf", "x", "/lib/matrix.mkv", "present", 1, "")
-	semearAsset(t, d, "xa", "x", "poster", "/lib/matrix.jpg")
+	semearAssetVivo(t, d, "xa", "x", "poster", "matrix.png")
 
 	rec := do(t, h, http.MethodGet, "/api/v1/entities/x", nil)
 	if rec.Code != http.StatusOK {
@@ -798,7 +812,7 @@ func TestGetEntityFanartAusente404(t *testing.T) {
 func TestResolveBackdropLocalQuandoHaFanart(t *testing.T) {
 	h, d := setupEntitiesServer(t)
 	semearEntity(t, d, "e", "movie", "ComFundo")
-	semearAsset(t, d, "fa", "e", "fanart", "/lib/fundo.jpg")
+	semearAssetVivo(t, d, "fa", "e", "fanart", "fundo.png")
 
 	rec := do(t, h, http.MethodGet, "/api/v1/entities/e", nil)
 	if rec.Code != http.StatusOK {

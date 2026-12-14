@@ -15,6 +15,7 @@ import (
 
 	"github.com/rafaelvieiras/my-media-db/internal/db"
 	"github.com/rafaelvieiras/my-media-db/internal/db/sqlcgen"
+	"github.com/rafaelvieiras/my-media-db/internal/resolver"
 )
 
 // Tests of the CUSTOM ARTWORK: upload origin='user', mime validation
@@ -577,5 +578,136 @@ func TestGetAssetFileServeBinario(t *testing.T) {
 	cross := do(t, h, http.MethodGet, "/api/v1/entities/e2/assets/"+a.ID+"/file", nil)
 	if cross.Code != http.StatusNotFound {
 		t.Errorf("id cruzado: status = %d, quero 404", cross.Code)
+	}
+}
+
+// ── ADR-0055: a file that is gone is not an asset ────────────────────────────
+
+// semearArteMorta seeds an asset whose file does NOT exist, inside `raiz` (a registered
+// library source or the assets dir) — the production shape of a stale row.
+func semearArteMorta(t *testing.T, d *db.DB, id, entityID, kind, origin, raiz, nome string) {
+	t.Helper()
+	semearAssetOrigin(t, d, id, entityID, kind, origin, filepath.Join(raiz, nome), "")
+}
+
+// semearArteExternaViva seeds an origin='external' asset with a real binary inside the
+// assets dir (the downloaded image).
+func semearArteExternaViva(t *testing.T, d *db.DB, id, entityID, kind, assetsDir, nome string) string {
+	t.Helper()
+	caminho := filepath.Join(assetsDir, nome)
+	if err := os.WriteFile(caminho, pngPayload(64), 0o644); err != nil {
+		t.Fatalf("WriteFile %s: %v", caminho, err)
+	}
+	semearAssetOrigin(t, d, id, entityID, kind, originExternal, caminho, "")
+	return caminho
+}
+
+// TestPosterCaiParaOCandidatoVivoQuandoOLocalSumiu is the production shape of the bug
+// (measured 5/dec/2026: 749 entities): the origin='local' poster points at a folder that
+// no longer exists and the origin='external' copy still sits in the assets dir. The stale
+// row used to WIN the precedence, so the route answered 404 while the good image was on
+// disk. Now the serving falls through to the next layer — 200 with the external bytes.
+func TestPosterCaiParaOCandidatoVivoQuandoOLocalSumiu(t *testing.T) {
+	h, d, assetsDir := setupAssetsServer(t)
+	libDir := t.TempDir()
+	semearSource(t, d, "src", libDir)
+	semearEntity(t, d, "e", "movie", "GoldenEye")
+
+	semearArteMorta(t, d, "a-local", "e", kindPoster, originLocal, libDir, "007 - Contra GoldenEye (1995)/poster.jpg")
+	caminho := semearArteExternaViva(t, d, "a-ext", "e", kindPoster, assetsDir, "poster.png")
+
+	rec := do(t, h, http.MethodGet, "/api/v1/entities/e/assets/poster", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, quero 200 (o local sumiu, o externo existe; corpo=%s)", rec.Code, rec.Body.String())
+	}
+	quer, err := os.ReadFile(caminho)
+	if err != nil {
+		t.Fatalf("ReadFile: %v", err)
+	}
+	if !bytes.Equal(rec.Body.Bytes(), quer) {
+		t.Fatalf("serviu %d bytes, quero os %d do candidato vivo", rec.Body.Len(), len(quer))
+	}
+}
+
+// TestPosterTodosMortos404: without any live candidate it stays 404 — the fallback never
+// invents an image.
+func TestPosterTodosMortos404(t *testing.T) {
+	h, d, _ := setupAssetsServer(t)
+	libDir := t.TempDir()
+	semearSource(t, d, "src", libDir)
+	semearEntity(t, d, "e", "movie", "Fantasma")
+	semearArteMorta(t, d, "a-local", "e", kindPoster, originLocal, libDir, "pasta/poster.jpg")
+	semearArteMorta(t, d, "a-ext", "e", kindPoster, originExternal, libDir, "pasta/ext.jpg")
+
+	rec := do(t, h, http.MethodGet, "/api/v1/entities/e/assets/poster", nil)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, quero 404", rec.Code)
+	}
+}
+
+// TestDetalheSemPosterVivoNaoExpoePosterURL: the "has a poster" DECISION uses the same
+// rule — otherwise the screen asks for an image the route cannot serve.
+func TestDetalheSemPosterVivoNaoExpoePosterURL(t *testing.T) {
+	h, d, _ := setupAssetsServer(t)
+	libDir := t.TempDir()
+	semearSource(t, d, "src", libDir)
+	semearEntity(t, d, "e", "movie", "Fantasma")
+	semearArteMorta(t, d, "a-local", "e", kindPoster, originLocal, libDir, "pasta/poster.jpg")
+
+	rec := do(t, h, http.MethodGet, "/api/v1/entities/e", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, quero 200", rec.Code)
+	}
+	var ent resolver.Entidade
+	if err := json.Unmarshal(rec.Body.Bytes(), &ent); err != nil {
+		t.Fatalf("decodificar: %v", err)
+	}
+	if ent.PosterURL != nil {
+		t.Fatalf("poster_url = %q, quero nil (o arquivo do asset não existe)", *ent.PosterURL)
+	}
+}
+
+// TestCandidatosOrdenadosSegueAPrecedencia cobre o helper puro: a lista vem na ordem
+// preferred -> user -> local -> external -> base, no máximo um por camada.
+func TestCandidatosOrdenadosSegueAPrecedencia(t *testing.T) {
+	assets := []sqlcgen.Asset{
+		{ID: "local", Kind: kindPoster, Origin: originLocal},
+		{ID: "ext", Kind: kindPoster, Origin: originExternal},
+		{ID: "user", Kind: kindPoster, Origin: originUser},
+		{ID: "outro", Kind: kindFanart, Origin: originLocal},
+	}
+	got := candidatosOrdenados(assets, kindPoster)
+	quer := []string{"user", "local", "ext"}
+	if len(got) != len(quer) {
+		t.Fatalf("candidatos = %d, quero %d (%v)", len(got), len(quer), got)
+	}
+	for i, id := range quer {
+		if got[i].ID != id {
+			t.Fatalf("candidato[%d] = %q, quero %q", i, got[i].ID, id)
+		}
+	}
+}
+
+// TestAssetServivel considera URL remota sempre servível e arquivo local só se existe.
+func TestAssetServivel(t *testing.T) {
+	vivo := filepath.Join(t.TempDir(), "ok.png")
+	if err := os.WriteFile(vivo, pngPayload(8), 0o644); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	casos := []struct {
+		nome  string
+		asset sqlcgen.Asset
+		quer  bool
+	}{
+		{"remota", sqlcgen.Asset{PathOrUri: "https://image.tmdb.org/x.jpg"}, true},
+		{"arquivo vivo", sqlcgen.Asset{PathOrUri: vivo}, true},
+		{"arquivo morto", sqlcgen.Asset{PathOrUri: filepath.Join(t.TempDir(), "nao.png")}, false},
+		{"path vazio", sqlcgen.Asset{PathOrUri: ""}, false},
+		{"diretório", sqlcgen.Asset{PathOrUri: t.TempDir()}, false},
+	}
+	for _, c := range casos {
+		if got := assetServivel(c.asset); got != c.quer {
+			t.Fatalf("%s: assetServivel = %v, quero %v", c.nome, got, c.quer)
+		}
 	}
 }

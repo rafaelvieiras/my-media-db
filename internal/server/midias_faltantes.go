@@ -113,6 +113,16 @@ func (s *Server) MaterializarMidiasFaltantes(ctx context.Context, entityID strin
 		return nil, false, err
 	}
 
+	// The stale artwork rows are dropped BEFORE the winner is chosen (ADR-0055): an
+	// origin='local' asset whose file is gone is not an asset, and if it stays in the
+	// database it wins the ordering (is_principal/local_path first) and the sweep tries
+	// to RENAME a file that no longer exists — that is exactly how the job spent days
+	// reporting "0 artes materializadas, 17 falhas (primeira: … poster: rename
+	// /media/antigo/… : no such file or directory)" over a library that received nothing.
+	if _, derr := s.descartarArtesLocaisMortas(ctx, ent.ID); derr != nil {
+		return nil, false, derr
+	}
+
 	// ONE aggregation for the whole entity (issue #73). The kind loop used to call
 	// montarGruposArtwork itself, so the same three queries plus the same JSON parse ran
 	// six times per entity and five of the results were thrown away.
@@ -179,6 +189,40 @@ func (s *Server) MaterializarMidiasFaltantes(ctx context.Context, entityID strin
 		falhas = append(falhas, fmt.Errorf("nfo: %w", nerr))
 	}
 	return artesBaixadas, nfoGravado, errors.Join(falhas...)
+}
+
+// descartarArtesLocaisMortas deletes the origin='local' artwork rows whose file no
+// longer exists on disk and returns how many it dropped (ADR-0055). It is the
+// MAINTENANCE side of the "a file that is gone is not an asset" rule: the scanner
+// created the row when it found poster.jpg/folder.jpg in the folder, and nothing ever
+// removed it when the folder was deleted, renamed or moved — so the row kept pointing at
+// a path that only exists in the database.
+//
+// Only origin='local' is dropped. origin='user' is the owner's upload (dropping it would
+// erase a decision, and its binary lives in the assets dir, not in the folder) and
+// origin='external' is a re-downloadable cache with the source URL in meta_json — both
+// are the job's job to REFILL, never to forget. A read/write error is returned: the
+// caller counts the entity as failed instead of pretending it healed.
+func (s *Server) descartarArtesLocaisMortas(ctx context.Context, entityID string) (int, error) {
+	assets, err := s.leitura().ListarAssetsPorEntity(ctx, entityID)
+	if err != nil {
+		return 0, err
+	}
+	escrita := sqlcgen.New(s.db.Write)
+	descartados := 0
+	for _, a := range assets {
+		if a.Origin != originLocal || assetServivel(a) {
+			continue
+		}
+		if err := escrita.ApagarAsset(ctx, a.ID); err != nil {
+			return descartados, err
+		}
+		descartados++
+	}
+	if descartados > 0 {
+		log.Printf("midias_faltantes: %d arte(s) local(is) descartada(s) da entity %q (o arquivo nao existe mais no disco)", descartados, entityID)
+	}
+	return descartados, nil
 }
 
 // materializarKindVencedor takes the FIRST item of the aggregator
@@ -295,13 +339,25 @@ func (s *Server) convergirNomeCanonico(ctx context.Context, ent sqlcgen.Entity, 
 		nome = localmedia.NomeArquivoArteMusica(alvo.Kind, true, 0, ext)
 	}
 	destino := filepath.Join(dir, nome)
-	if destino == alvo.LocalPath.String {
-		if arquivoLocalAindaExiste(alvo.LocalPath.String) {
-			return destino, nil
-		}
-		if _, err := s.regravarBinarioAssetNoLocalPathExistente(ctx, alvo); err != nil {
+	if !arquivoLocalAindaExiste(alvo.LocalPath.String) {
+		// The source vanished (the folder was deleted, renamed or moved): there is
+		// nothing to rename, and renaming a ghost is what made the sweep fail every day
+		// (ADR-0055). The binary is rewritten at the CURRENT canonical destination, read
+		// from the internal cache — the origin='local' rows in this situation are gone
+		// before this point (descartarArtesLocaisMortas), so what lands here is an
+		// origin='external'/'user' asset whose copy in the folder disappeared.
+		if err := s.escreverBinarioDoCacheEm(ctx, alvo, destino); err != nil {
 			return "", err
 		}
+		if err := sqlcgen.New(s.db.Write).AtualizarAssetLocalPath(ctx, sqlcgen.AtualizarAssetLocalPathParams{
+			LocalPath: sql.NullString{String: destino, Valid: true},
+			ID:        alvo.ID,
+		}); err != nil {
+			return "", err
+		}
+		return destino, nil
+	}
+	if destino == alvo.LocalPath.String {
 		return destino, nil
 	}
 	if err := localmedia.RenomearArquivo(alvo.LocalPath.String, destino); err != nil {

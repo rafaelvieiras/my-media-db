@@ -178,7 +178,7 @@ func TestDetalheItemNaoDraftCalculaCompletudeAoVivo(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("AtualizarEntity: %v", err)
 	}
-	semearAsset(t, d, "asset-poster", "m1", "poster", "/data/poster.jpg")
+	semearAssetVivo(t, d, "asset-poster", "m1", "poster", "poster.png")
 
 	rec2 := do(t, h, http.MethodGet, "/api/v1/entities/m1", nil)
 	if rec2.Code != http.StatusOK {

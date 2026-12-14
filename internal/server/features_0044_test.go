@@ -64,7 +64,7 @@ func TestTemporadaHerdaFanartDaSerie(t *testing.T) {
 	semearEntity(t, d, "se1", "season", "Temporada 1")
 	ligarFilhoOrdenado(t, d, "r1", "s1", "se1", "tv_season", 1)
 	// The series has servable fanart; the season does not have its own.
-	semearAsset(t, d, "fa1", "s1", "fanart", "/x/serie-fanart.jpg")
+	semearAssetVivo(t, d, "fa1", "s1", "fanart", "serie-fanart.png")
 
 	det := detalheDe(t, h, "se1")
 	eqPtr(t, "backdrop herdado da serie", det.BackdropURL, "/api/v1/entities/s1/assets/fanart")
@@ -77,8 +77,8 @@ func TestTemporadaComFanartPropriaNaoHerda(t *testing.T) {
 	semearEntity(t, d, "s1", "tv", "Serie")
 	semearEntity(t, d, "se1", "season", "Temporada 1")
 	ligarFilhoOrdenado(t, d, "r1", "s1", "se1", "tv_season", 1)
-	semearAsset(t, d, "fa1", "s1", "fanart", "/x/serie-fanart.jpg")
-	semearAsset(t, d, "fa2", "se1", "fanart", "/x/temporada-fanart.jpg")
+	semearAssetVivo(t, d, "fa1", "s1", "fanart", "serie-fanart.png")
+	semearAssetVivo(t, d, "fa2", "se1", "fanart", "temporada-fanart.png")
 
 	det := detalheDe(t, h, "se1")
 	eqPtr(t, "backdrop proprio da temporada", det.BackdropURL, "/api/v1/entities/se1/assets/fanart")

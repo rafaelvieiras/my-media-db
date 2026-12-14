@@ -72,3 +72,4 @@ replaces the flat list of "open decisions" with a traceable record, one file per
 | [0052](0052-the-title-is-the-second-invariant-of-the-attach.md) | The title is the second invariant of the attach: a folder that names another work is a finding, and the sweep repairs only what the catalog can prove | #155 | Accepted |
 | [0053](0053-a-tie-has-no-evidence.md) | A tie has no evidence, so it goes to review: two candidates above the cut never decide the attach or the merge | #155 | Accepted |
 | [0054](0054-the-artwork-lives-inside-one-library-source.md) | The artwork lives inside one library source: a work in two trees gets its folder from the file that names the art, never the mount root | #165 | Accepted |
+| [0055](0055-a-file-that-is-gone-is-not-an-asset.md) | A file that is gone is not an asset: the precedence skips a row whose binary cannot be opened, and the sweep deletes the stale local row instead of renaming a ghost | — | Accepted |
