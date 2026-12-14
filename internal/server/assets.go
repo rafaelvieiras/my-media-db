@@ -468,7 +468,7 @@ func (s *Server) servirBinarioAsset(w http.ResponseWriter, r *http.Request, ctx 
 // servirCandidatos serves the FIRST candidate whose binary can be opened, walking the
 // serving precedence (candidatosOrdenados). It is the fix for "the winners' file is gone":
 // a stale row no longer turns the whole route into a 404 when the next layer has a healthy
-// copy (ADR-0055) — measured in production, 913 entities showed a broken cover while the
+// copy (ADR-0055) — measured in production, 749 entities showed a broken cover while the
 // downloaded image sat in the assets dir.
 //
 // The PATH-TRAVERSAL guard still speaks FIRST on the TOP candidate: a path outside the
@@ -553,10 +553,10 @@ func escolherAssetServido(assets []sqlcgen.Asset, kind string) (sqlcgen.Asset, b
 // filesystem path has to exist and to be a regular file.
 //
 // It is the READ side of ADR-0055 ("a file that is gone is not an asset"). Measured in
-// production on 5/dec/2026: of 1 485 entities with an origin='local' poster, 1 129
-// pointed at a folder that no longer existed, and 913 of those had a healthy
-// origin='external' copy sitting in the assets dir — the stale row WON the serving
-// precedence, so the screen showed a broken cover while the good image was on disk.
+// production on 5/dec/2026: of the 1 485 origin='local' posters, 776 pointed at a folder
+// that no longer existed, and 749 of those entities had a healthy origin='external' copy
+// sitting in the assets dir — the stale row WON the serving precedence, so the screen
+// showed a broken cover while the good image was on disk.
 func assetServivel(a sqlcgen.Asset) bool {
 	if a.PathOrUri == "" {
 		return false

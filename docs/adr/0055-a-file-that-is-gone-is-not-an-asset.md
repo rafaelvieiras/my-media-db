@@ -17,10 +17,13 @@ opened. A stale `local` row therefore beat a healthy `external` one, and the rou
 
 Measured in production on 5/dec/2026:
 
-- 1 485 entities had an `origin='local'` poster; **1 129** of them pointed at a path that
-  did not exist.
-- **913** of those 1 129 also had a live `origin='external'` poster (the image the app had
-  already downloaded). The screen was broken by precedence, not by absence.
+- The catalog holds 4 488 `poster` rows: 1 485 `origin='local'` and 3 003
+  `origin='external'`. Every `external` row is a readable file; of the `local` ones,
+  **776 point at a path that does not exist** — all of them under the legacy share
+  `/media/antigo`, which is not even mounted anymore (`/mnt/user/media/antigo` is gone).
+- **749** of those 776 entities still have a live `origin='external'` poster, i.e. the
+  screen was broken by PRECEDENCE while the good image sat in the assets dir. The other
+  **27** have no readable poster at all and need a new download.
 - The daily `midias_faltantes` job reported, every day, `0 artes materializadas, 22 NFOs
 gravados, 17 falhas (primeira: … poster: rename /media/antigo/…/poster.jpg
 /media/videos/…/poster.jpg: no such file or directory)`: it was trying to **rename** the
