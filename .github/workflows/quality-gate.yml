@@ -50,7 +50,7 @@ concurrency:
 
 env:
   # EXACT patches, bumped deliberately (see the comments in each job).
-  GO_VERSION: '1.26.11'
+  GO_VERSION: '1.26.12'
   NODE_VERSION: '24'
   GOLANGCI_LINT_VERSION: 'v2.12.2'
   GOVULNCHECK_VERSION: 'v1.6.0'
