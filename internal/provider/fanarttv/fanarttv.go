@@ -91,10 +91,34 @@ func (c Credencial) Configurada() bool { return c.APIKey != "" }
 
 // Client is the fanart.tv provider. httpClient and baseURL are injectable for
 // testing (point at an httptest.Server without the real network).
+//
+// fonte, when set, is consulted on EVERY request instead of the credential frozen at New:
+// it is how a key saved in the Integrations screen starts working without restarting the
+// container (ADR-0056). An empty credential at call time is a SILENT no-op for the caller
+// (no request leaves the process), never an error — the provider stays registered even
+// without a key so that turning it on later needs no restart either.
 type Client struct {
 	cred       Credencial
+	fonte      func() Credencial
 	httpClient *http.Client
 	baseURL    string
+}
+
+// ComFonteDeCredencial makes the client resolve its credential on every call (ADR-0056)
+// instead of using the one frozen at New. FILTER: nil is ignored.
+func (c *Client) ComFonteDeCredencial(f func() Credencial) *Client {
+	if f != nil {
+		c.fonte = f
+	}
+	return c
+}
+
+// credencialAtual returns the credential to use RIGHT NOW.
+func (c *Client) credencialAtual() Credencial {
+	if c.fonte != nil {
+		return c.fonte()
+	}
+	return c.cred
 }
 
 // New creates the client. A nil httpClient uses a default with timeout; an empty
@@ -141,6 +165,12 @@ func (c *Client) MapearDetalhe(json.RawMessage) (map[string]any, error) {
 // once); the lang of each art is preserved in the inventory.
 func (c *Client) BuscarArtes(ctx context.Context, ids provider.ExternalIDs, tipo string, langs []string) ([]provider.Arte, error) {
 	_ = langs
+	// No key RIGHT NOW means "no artwork", not an error: the provider stays registered
+	// even when the owner has not pasted a key yet, so turning it on later needs no
+	// restart (ADR-0056), and nothing leaves the process without a credential.
+	if c.credencialAtual().APIKey == "" {
+		return nil, nil
+	}
 	path, tabela, ok := c.rotaETabela(ids, tipo)
 	if !ok {
 		return nil, nil // no usable id for this source
@@ -193,7 +223,7 @@ func (c *Client) getArtes(ctx context.Context, path string) ([]byte, bool, error
 		return nil, false, err
 	}
 	q := u.Query()
-	q.Set("api_key", c.cred.APIKey)
+	q.Set("api_key", c.credencialAtual().APIKey)
 	u.RawQuery = q.Encode()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)

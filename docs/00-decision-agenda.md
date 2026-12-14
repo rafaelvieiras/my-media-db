@@ -187,8 +187,9 @@ documented in the organizer's own code). Full detail in
 
 <!-- As each item closes, move the decision summary here with a date. -->
 
-- **I1–I4 — Configurable integrations through the UI: database takes precedence over env**
-  (2026-08-10). Replaces the hardcoded credential (TMDB/TVDB/fanart.tv only as an
+- **I1–I4 — Configurable integrations through the UI** (2026-08-10; precedence INVERTED by
+  ADR-0056 on 13/dez/2026 — the environment wins, and the credential resolves on every
+  call instead of at boot). Replaces the hardcoded credential (TMDB/TVDB/fanart.tv only as an
   environment variable read at boot) with a `/dashboard/
   integrations` screen with a subpage per integration. Decision: **the database (through the UI) wins,
   the env var becomes bootstrap/fallback** — the same override-wins format as the

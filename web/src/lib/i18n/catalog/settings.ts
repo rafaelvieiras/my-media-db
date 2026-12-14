@@ -84,9 +84,14 @@ export const settings = defineDomain({
       loadFailed: 'Could not load the integration',
       setInPanel: 'Set in the panel.',
       setByEnv:
-        'Set by the {variable} environment variable — save here to override.',
+        'Set by the {variable} environment variable, which wins over this panel.',
       setByServerEnv:
-        'Set by a server environment variable — save here to override.',
+        'Set by a server environment variable, which wins over this panel.',
+      ignoredByEnv:
+        'What you save here is ignored: the {variable} environment variable defines this key.',
+      ignoredByServerEnv:
+        'What you save here is ignored: a server environment variable defines this key.',
+      savedLive: 'Saved. It applies on the next request, no restart needed.',
       selectPlaceholder: 'Select…',
       showField: 'Show {name}',
       hideField: 'Hide {name}',
@@ -249,9 +254,14 @@ export const settings = defineDomain({
       loadFailed: 'Não foi possível carregar a integração',
       setInPanel: 'Definido no painel.',
       setByEnv:
-        'Definido pela variável de ambiente {variable} — salve aqui para sobrepor.',
+        'Definido pela variável de ambiente {variable}, que vence este painel.',
       setByServerEnv:
-        'Definido por uma variável de ambiente do servidor — salve aqui para sobrepor.',
+        'Definido por uma variável de ambiente do servidor, que vence este painel.',
+      ignoredByEnv:
+        'O que você salvar aqui é ignorado: a variável de ambiente {variable} define esta chave.',
+      ignoredByServerEnv:
+        'O que você salvar aqui é ignorado: uma variável de ambiente do servidor define esta chave.',
+      savedLive: 'Salvo. Vale na próxima requisição, sem reiniciar.',
       selectPlaceholder: 'Selecione…',
       showField: 'Mostrar {name}',
       hideField: 'Ocultar {name}',
@@ -416,9 +426,14 @@ export const settings = defineDomain({
       loadFailed: 'No se pudo cargar la integración',
       setInPanel: 'Definido en el panel.',
       setByEnv:
-        'Definido por la variable de entorno {variable} — guarda aquí para reemplazar.',
+        'Definido por la variable de entorno {variable}, que gana sobre este panel.',
       setByServerEnv:
-        'Definido por una variable de entorno del servidor — guarda aquí para reemplazar.',
+        'Definido por una variable de entorno del servidor, que gana sobre este panel.',
+      ignoredByEnv:
+        'Lo que guardes aquí se ignora: la variable de entorno {variable} define esta clave.',
+      ignoredByServerEnv:
+        'Lo que guardes aquí se ignora: una variable de entorno del servidor define esta clave.',
+      savedLive: 'Guardado. Se aplica en la próxima petición, sin reiniciar.',
       selectPlaceholder: 'Selecciona…',
       showField: 'Mostrar {name}',
       hideField: 'Ocultar {name}',

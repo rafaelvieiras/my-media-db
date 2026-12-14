@@ -351,43 +351,50 @@ func opcoesBusca(database *db.DB) []server.Option {
 	return []server.Option{server.WithSearchProvider(provs...)}
 }
 
-// provedoresReais builds the real providers whose credentials are configured
-// (TMDB and/or TheTVDB), in the default priority order. Empty when none exists.
-// EVERY credential resolves through integration.Resolver (ADR-0023): the database
-// (integration_config) takes PRECEDENCE over the env var -- the same result as before
-// when the database is empty (it falls back to the env var), but through the layer the
-// Integrations screen writes to.
+// provedoresReais builds the real providers in the default priority order. EVERY
+// credential resolves through integration.Resolver on each call (ADR-0056): the
+// environment variable wins, the database (integration_config) is the fallback, and
+// nothing is frozen at boot -- a key saved in the Integrations screen applies without a
+// restart. The providers are ALWAYS registered; a missing credential makes them answer
+// "nothing" instead of turning them into an error.
 func provedoresReais(ctx context.Context, resolver *integration.Resolver) []provider.Provider {
 	var provs []provider.Provider
 
+	// EVERY provider is registered UNCONDITIONALLY, with a credential SOURCE resolved on
+	// each call (ADR-0056). Two consequences, both wanted:
+	//
+	//   (1) a key saved in the Integrations screen starts working on the NEXT request —
+	//       no restart — because nothing is frozen at boot any more;
+	//   (2) a provider that boots without a key still exists, and answers "nothing" until
+	//       the key appears, instead of being absent from the registry forever.
+	//
+	// The credential resolves ENVIRONMENT FIRST, database second: the deployment is the
+	// machine's truth, and the database is the convenience for a machine with no env.
 	descTmdb := tmdb.NovoDescriptorIntegracao()
-	efetivosTmdb := resolver.Valores(ctx, descTmdb.Slug(), descTmdb.Campos())
-	credTmdb := tmdb.Credencial{
-		Token:  efetivosTmdb["token"],
-		APIKey: efetivosTmdb["api_key"],
+	fonteTmdb := func() tmdb.Credencial {
+		ef := resolver.Valores(context.Background(), descTmdb.Slug(), descTmdb.Campos())
+		return tmdb.Credencial{Token: ef["token"], APIKey: ef["api_key"]}
 	}
-	if credTmdb.Configurada() {
-		log.Printf("mymediadb: busca externa TMDB habilitada")
-		provs = append(provs, tmdb.New(credTmdb, nil, ""))
-	}
+	log.Printf("mymediadb: provider TMDB registrado (credencial resolvida a cada chamada)")
+	provs = append(provs, tmdb.New(tmdb.Credencial{}, nil, "").ComFonteDeCredencial(fonteTmdb))
 
 	descTvdb := tvdb.NovoDescriptorIntegracao()
-	credTvdb := tvdb.Credencial{APIKey: resolver.Valores(ctx, descTvdb.Slug(), descTvdb.Campos())["api_key"]}
-	if credTvdb.Configurada() {
-		log.Printf("mymediadb: busca externa TheTVDB habilitada")
-		provs = append(provs, tvdb.New(credTvdb, nil, ""))
+	fonteTvdb := func() tvdb.Credencial {
+		return tvdb.Credencial{APIKey: resolver.Valores(context.Background(), descTvdb.Slug(), descTvdb.Campos())["api_key"]}
 	}
+	log.Printf("mymediadb: provider TheTVDB registrado (credencial resolvida a cada chamada)")
+	provs = append(provs, tvdb.New(tvdb.Credencial{}, nil, "").ComFonteDeCredencial(fonteTvdb))
 
-	// fanart.tv: provider DEDICATED TO ARTWORK (never a search source). It enters
-	// the registry by capability (ArteProvider) when the PERSONAL key is configured
-	// (database over env, ADR-0023); without it, it is silently omitted (zero
-	// regression). The key is never hardcoded.
+	// fanart.tv: provider DEDICATED TO ARTWORK (never a search source). The PERSONAL key
+	// resolves on each call; without a key it answers "no artwork" and nothing leaves the
+	// process. It is the ONLY source of the extra kinds (logo, clearart, disc, banner,
+	// thumb), so it must not depend on a restart to start working.
 	descFanart := fanarttv.NovoDescriptorIntegracao()
-	credFanart := fanarttv.Credencial{APIKey: resolver.Valores(ctx, descFanart.Slug(), descFanart.Campos())["api_key"]}
-	if credFanart.Configurada() {
-		log.Printf("mymediadb: enriquecimento de arte fanart.tv habilitado")
-		provs = append(provs, fanarttv.New(credFanart, nil, ""))
+	fonteFanart := func() fanarttv.Credencial {
+		return fanarttv.Credencial{APIKey: resolver.Valores(context.Background(), descFanart.Slug(), descFanart.Campos())["api_key"]}
 	}
+	log.Printf("mymediadb: provider fanart.tv registrado (credencial resolvida a cada chamada)")
+	provs = append(provs, fanarttv.New(fanarttv.Credencial{}, nil, "").ComFonteDeCredencial(fonteFanart))
 
 	// MusicBrainz + Cover Art Archive (ADR-0027 item 6): BASE provider of the
 	// music vertical (search/import of artist->album->track + album cover), with NO

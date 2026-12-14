@@ -9,8 +9,9 @@ import (
 	"github.com/rafaelvieiras/my-media-db/internal/db/sqlcgen"
 )
 
-// Resolver computes the EFFECTIVE value of a Campo (ADR-0023): database (table
-// integration_config) → the Campo's bootstrap/fallback env var → absent. It
+// Resolver computes the EFFECTIVE value of a Campo (ADR-0023, precedence inverted by
+// ADR-0056): the Campo's environment variable → database (table integration_config) →
+// absent. It
 // follows the SAME pattern as internal/curation.Servico: it holds the *db.DB and
 // uses the READ pool (ADR-0010) — the Resolver never writes; the HTTP PUT writes
 // directly via sqlcgen (internal/server/integrations.go), the same pattern as
@@ -34,23 +35,64 @@ func NovoResolver(database *db.DB) *Resolver {
 
 func (r *Resolver) leitura() *sqlcgen.Queries { return sqlcgen.New(r.database.Read) }
 
-// Efetivo computes the effective value of ONE field of ONE integration: it reads
-// integration_config by slug and checks the campo.Nome key in values_json; if
-// absent (missing row, corrupted JSON or key not present), it falls back to
-// os.Getenv(campo.EnvVar) when EnvVar != ""; if neither has it, ok=false and
-// origem="nenhum".
-func (r *Resolver) Efetivo(ctx context.Context, slug string, campo Campo) (valor, origem string, ok bool) {
-	if r != nil && r.database != nil {
-		if v, achou := r.doBanco(ctx, slug, campo.Nome); achou {
-			return v, "banco", true
-		}
-	}
+// Situacao is the resolution of ONE field with BOTH sides reported: the effective
+// value and the raw state of each source (ADR-0056). The screen needs the two flags to
+// warn that the value saved in the database is being IGNORED because the deployment
+// defines the environment variable ("SobrescritoPeloAmbiente") — silence there is what
+// made an operator edit a key in the UI and never understand why nothing changed.
+type Situacao struct {
+	// Valor is the effective value ("" when nothing is defined).
+	Valor string
+	// Origem is where Valor came from: "env", "banco" or "nenhum".
+	Origem string
+	// BancoDefinido tells whether integration_config holds a non-empty value.
+	BancoDefinido bool
+	// EnvDefinido tells whether the field's environment variable is set.
+	EnvDefinido bool
+}
+
+// Definido reports whether the field has an effective value from any source.
+func (s Situacao) Definido() bool { return s.Origem != "nenhum" }
+
+// SobrescritoPeloAmbiente reports that BOTH sources define the field and the
+// environment wins — the value saved in the database is dead weight.
+func (s Situacao) SobrescritoPeloAmbiente() bool { return s.EnvDefinido && s.BancoDefinido }
+
+// Situacao resolves ONE field of ONE integration reporting both sides. Precedence is
+// ENVIRONMENT FIRST, database second (ADR-0056, superseding ADR-0023 on this point):
+// the deployment is the machine's truth, and the database value is the convenience for
+// whoever does not want to touch the container (or has no environment at all, e.g. a
+// local run). A real read failure in the database degrades silently (never blocks the
+// integration because of an optional read, AGENTS.md §6); the zero-value
+// (*Resolver)(nil) is safe and resolves straight to the environment.
+func (r *Resolver) Situacao(ctx context.Context, slug string, campo Campo) Situacao {
+	s := Situacao{Origem: "nenhum"}
 	if campo.EnvVar != "" {
-		if v := os.Getenv(campo.EnvVar); v != "" {
-			return v, "env", true
+		s.Valor = os.Getenv(campo.EnvVar)
+		s.EnvDefinido = s.Valor != ""
+	}
+	if r != nil && r.database != nil {
+		if v, achou := r.doBanco(ctx, slug, campo.Nome); achou && v != "" {
+			s.BancoDefinido = true
+			if !s.EnvDefinido {
+				s.Valor = v
+			}
 		}
 	}
-	return "", "nenhum", false
+	switch {
+	case s.EnvDefinido:
+		s.Origem = "env"
+	case s.BancoDefinido:
+		s.Origem = "banco"
+	}
+	return s
+}
+
+// Efetivo computes the effective value of ONE field of ONE integration through
+// Situacao (environment first, database second). ok=false when neither source has it.
+func (r *Resolver) Efetivo(ctx context.Context, slug string, campo Campo) (valor, origem string, ok bool) {
+	s := r.Situacao(ctx, slug, campo)
+	return s.Valor, s.Origem, s.Definido()
 }
 
 // doBanco reads integration_config and returns the stored value of the `nome`

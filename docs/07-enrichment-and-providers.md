@@ -160,17 +160,18 @@ series whose extra files are legitimate specials — 430 matched episodes and 29
 [11](11-open-decisions.md); the IMVDB incident in the old repo). Since
 [ADR-0023](adr/0023-integration-config-through-the-ui-wins-over-env.md), each
 provider's credential is configurable through a dedicated UI
-(`/dashboard/integrations`): a value written to the database takes precedence over
-the bootstrap environment variable, through the new `internal/integration` package
-(`Descriptor`+`Registry`, capability-optional, the same mold as
-`provider.Registry`).
+(`/dashboard/integrations`): the value written to the database is used when the
+environment variable is empty, through the `internal/integration` package
+(`Descriptor`+`Registry`, capability-optional, the same mold as `provider.Registry`).
+The ENVIRONMENT WINS over the screen (ADR-0056, which inverted ADR-0023 on this point),
+and the screen warns when a value saved there is being ignored.
 
 Every provider that takes a credential is registered there — TMDB, TheTVDB,
 fanart.tv and AcoustID — so none of them needs the container environment to be
-edited. The providers are built at **boot**: a credential saved in the screen
-applies on the next start of the container (the form says so after saving), and an
-empty field falls back to the environment variable, which is what a fresh
-deployment has.
+edited. The credential is **live** (ADR-0056): every provider is registered
+unconditionally and resolves its key on each call, so a value saved in the screen
+applies on the next request without a restart, and a provider without a key answers
+"nothing" instead of disappearing from the registry.
 
 ## Open decisions (see [11](11-open-decisions.md))
 
