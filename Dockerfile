@@ -43,7 +43,7 @@ RUN npm run build
 # platform of the stage. Go version pinned to 1.26.6 (exact patch, the same
 # version fixed in CI because of stdlib vulns/build determinism).
 # ---------------------------------------------------------------------------
-FROM --platform=$BUILDPLATFORM golang:1.26.11-alpine AS builder-go
+FROM --platform=$BUILDPLATFORM golang:1.26.12-alpine AS builder-go
 WORKDIR /app
 
 # Go dependency layer.
