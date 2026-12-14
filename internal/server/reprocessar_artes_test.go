@@ -187,3 +187,35 @@ func TestReprocessarArtesSemTetoDe15(t *testing.T) {
 		t.Fatalf("processados = %d, quero %d (o teto de 15 saiu, ADR-0057)", processados, total)
 	}
 }
+
+// TestReprocessarArtesPulaSemCredencial is the ADR-0056/0057 interaction that costs real
+// time if missed: the provider is ALWAYS registered now, so "it is in the registry" no
+// longer means "it can answer". Without a credential the sweep must NOT walk the library —
+// every item it visits gets last_external_match_attempt_at stamped, and stamping 1 663
+// items with no key burns the retry window for all of them.
+func TestReprocessarArtesPulaSemCredencial(t *testing.T) {
+	arte := &fakeArteProviderServer{indisponivel: true}
+	s, d := setupReprocessarArtesServer(t, arte)
+
+	semearEntityComMbid(t, d, "art1", "artista", "a-ha", "mbid-1")
+	semearEntity(t, d, "alb1", "album", "Hunting High and Low")
+	semearEntity(t, d, "fx1", "faixa", "Take On Me")
+	ligarFilhoOrdenado(t, d, "r1", "art1", "alb1", "music_artista_principal", 0)
+	ligarFilhoOrdenado(t, d, "r2", "alb1", "fx1", "music_album", 1)
+	semearFile(t, d, "f1", "fx1", "/lib/musica/aha/01.flac", "present", 1, "")
+
+	processados, err := s.ReprocessarArtesFaltantes(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("ReprocessarArtesFaltantes: %v", err)
+	}
+	if processados != 0 {
+		t.Fatalf("processados = %d, quero 0 (sem credencial não se varre nada)", processados)
+	}
+	ent, err := escrita(t, d).ObterEntity(context.Background(), "art1")
+	if err != nil {
+		t.Fatalf("ObterEntity: %v", err)
+	}
+	if ent.LastExternalMatchAttemptAt.Valid {
+		t.Error("last_external_match_attempt_at NÃO pode ser carimbado sem credencial")
+	}
+}

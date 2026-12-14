@@ -87,6 +87,27 @@ func New(database *db.DB, provs provider.Registry, assetsDir string) *Servico {
 // provFonte returns the provider for source `source` from the registry. Missing => (nil,false):
 // the caller degrades (the normal flow already guarantees the provider, since PayloadFresco
 // fails earlier when the source does not exist).
+// TemArteProviderAtivo reports whether at least one registered ArteProvider can answer
+// RIGHT NOW (provider.ArteProviderAtivo, see the comment there). The artwork sweep asks
+// this before walking the library: with no key it must not stamp 1 663 items as verified.
+// A provider without the optional capability counts as active (the caller degrades on its
+// own).
+func (s *Servico) TemArteProviderAtivo() bool {
+	if s == nil {
+		return false
+	}
+	for _, prov := range s.providers.All() {
+		if _, ok := prov.(provider.ArteProvider); !ok {
+			continue
+		}
+		if ativo, ok := prov.(provider.ArteProviderAtivo); ok && !ativo.ArtesDisponiveis() {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
 func (s *Servico) provFonte(source string) (provider.Provider, bool) {
 	return s.providers.Get(source)
 }

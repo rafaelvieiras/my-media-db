@@ -28,7 +28,14 @@ import (
 type fakeArteProviderServer struct {
 	artes    []provider.Arte
 	chamadas int
+	// indisponivel makes ArtesDisponiveis() false — the "provider registered, no
+	// credential" state of ADR-0056.
+	indisponivel bool
 }
+
+// ArtesDisponiveis implements provider.ArteProviderAtivo: the sweep asks this before
+// walking the library (it must not stamp items it cannot verify).
+func (f *fakeArteProviderServer) ArtesDisponiveis() bool { return !f.indisponivel }
 
 func (f *fakeArteProviderServer) Nome() string { return "fanarttv" }
 

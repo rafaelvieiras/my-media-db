@@ -162,6 +162,12 @@ func New(cred Credencial, httpClient *http.Client, baseURL string) *Client {
 // Nome identifies the source.
 func (c *Client) Nome() string { return nomeFonte }
 
+// ArtesDisponiveis reports whether the provider can be asked anything RIGHT NOW
+// (provider.ArteProviderAtivo): without the personal key there is nothing to ask, and a
+// caller that would PAY for the question — the artwork sweep, which stamps every item it
+// visits — must skip instead of marking the whole library as "verified" with no key.
+func (c *Client) ArtesDisponiveis() bool { return c.credencialAtual().APIKey != "" }
+
 // Buscar is NO-OP: fanart.tv is not a search source (it never pollutes the
 // results). Returns empty to satisfy the core provider.Provider.
 func (c *Client) Buscar(context.Context, string, string, string) ([]provider.ResultadoExterno, error) {
