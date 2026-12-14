@@ -213,6 +213,19 @@ type SimilarProvider interface {
 // absent (without the configured key, zero regression). The result is an INVENTORY (list
 // of URLs + metadata), NEVER downloaded binaries -- the real download is lazy (only the
 // selected art, via cachearArte).
+// ArteProviderAtivo is an OPTIONAL second capability of an ArteProvider: it answers whether
+// the provider can actually QUERY anything RIGHT NOW (a credential configured, a source
+// reachable). It exists because the credential is resolved per call (ADR-0056): the
+// provider is always registered, so "is it in the registry?" stopped meaning "can it
+// answer?". Callers that would PAY for the question use this before asking — the artwork
+// sweep is the case: it must not stamp "this item was verified" for 1 663 items when there
+// is no key to verify them with (that would burn the retry window for every one of them).
+// A provider that does not implement it is treated as ENABLED (the conservative default:
+// the caller asks and degrades on its own).
+type ArteProviderAtivo interface {
+	ArtesDisponiveis() bool
+}
+
 type ArteProvider interface {
 	// BuscarArtes lists the arts of the item by the external ids it has (`ids`), filtering
 	// by `tipo` ("movie"|"tv"; since the music vertical, also "album" for the cover through

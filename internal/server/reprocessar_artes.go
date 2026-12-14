@@ -43,6 +43,15 @@ func (s *Server) ReprocessarArtesFaltantes(ctx context.Context, registro execque
 	if s.enrich == nil {
 		return 0, nil
 	}
+	// The provider EXISTS in the registry but has no credential right now (the key is
+	// resolved per call, ADR-0056): asking 1 663 items would answer nothing and still STAMP
+	// every one of them as "verified", burning the retry window for the whole library — so
+	// when the key finally arrives, nothing is eligible until the window passes again.
+	// Skipping is the honest answer: no key, nothing verified.
+	if !s.enrich.TemArteProviderAtivo() {
+		log.Printf("saude_biblioteca: reprocessamento de artes pulado (nenhum provedor de arte com credencial configurada)")
+		return 0, nil
+	}
 
 	cfgRetry, err := s.obterRetroactiveEnrichmentSettings(ctx)
 	if err != nil {
