@@ -173,6 +173,20 @@ unconditionally and resolves its key on each call, so a value saved in the scree
 applies on the next request without a restart, and a provider without a key answers
 "nothing" instead of disappearing from the registry.
 
+### Which types an artwork provider is asked about
+
+fanart.tv serves **movies** (`/movies/{imdb|tmdb}`), **series** (`/tv/{tvdb}`) and **music
+artists** (`/music/{musicbrainz}`). It has no episode and no track resource, and the season
+and album artwork arrives INSIDE the series/artist answer. So the Integrations field `tipos`
+offers exactly those three, and the season/album art is routed to the child entities by the
+existing import — no extra request ([ADR-0057](adr/0057-ask-the-provider-only-about-the-types-it-serves.md)).
+The gate is checked by the client (`Credencial.Habilita`) before any request leaves the
+process, so the sweep, the retroactive step and a manual download obey the same rule.
+
+The sweep itself has no cap: it walks the whole eligible universe (1 663 items on the
+production library) with a 300 ms pause between items, which is the politeness fanart.tv
+asks for instead of a published quota.
+
 ## Open decisions (see [11](11-open-decisions.md))
 
 - Rate-limit/cache strategy per provider.

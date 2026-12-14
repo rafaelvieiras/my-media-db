@@ -45,6 +45,49 @@ func (q *Queries) AtualizarTentativaMatchExterno(ctx context.Context, id string)
 	return err
 }
 
+const contarElegiveisReprocessamentoArtes = `-- name: ContarElegiveisReprocessamentoArtes :one
+WITH RECURSIVE arvore(ancestor_id, descendant_id) AS (
+    SELECT parent_id, child_id FROM entity_relation
+    UNION
+    SELECT a.ancestor_id, er.child_id FROM arvore a JOIN entity_relation er ON er.parent_id = a.descendant_id
+)
+SELECT count(*) AS total
+FROM entity e
+WHERE e.external_ids_json IS NOT NULL
+  AND e.type NOT IN ('season', 'episode', 'album', 'faixa')
+  AND e.status != 'draft'
+  AND EXISTS (
+        SELECT 1 FROM media_file m
+        WHERE m.entity_id = e.id AND m.state = 'present'
+        UNION
+        SELECT 1 FROM arvore t
+        JOIN media_file m ON m.entity_id = t.descendant_id AND m.state = 'present'
+        WHERE t.ancestor_id = e.id
+      )
+  AND (
+        e.last_external_match_attempt_at IS NULL
+        OR e.last_external_match_attempt_at < COALESCE(
+            (SELECT datetime('now', '-' || MIN(COALESCE(ls.retroactive_enrichment_days, CAST(?1 AS INTEGER))) || ' days')
+             FROM media_file mf
+             JOIN library_source ls ON ls.id = mf.library_source_id
+             WHERE mf.entity_id = e.id AND mf.state = 'present'),
+            datetime('now', '-' || CAST(?1 AS INTEGER) || ' days')
+        )
+      )
+`
+
+// Count of the universe of ListarElegiveisReprocessamentoArtes (same WHERE, no paging).
+// ADR-0057 removed the fixed ceiling of the artwork sweep: the caller asks HOW MANY are
+// eligible and walks all of them with a pause between items, instead of taking a slice of
+// 15 and pretending the rest does not exist. Read-only and pure SQL: the two queries must
+// stay in sync (the filtering lives in both, and a test asserts they agree).
+func (q *Queries) ContarElegiveisReprocessamentoArtes(ctx context.Context, diasGlobal int64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, contarElegiveisReprocessamentoArtes, diasGlobal)
+	var total int64
+	err := row.Scan(&total)
+	return total, err
+}
+
 const listarElegiveisEnriquecimentoRetroativo = `-- name: ListarElegiveisEnriquecimentoRetroativo :many
 WITH RECURSIVE arvore(ancestor_id, descendant_id) AS (
     SELECT parent_id, child_id FROM entity_relation

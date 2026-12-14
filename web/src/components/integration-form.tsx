@@ -316,6 +316,49 @@ function CampoControle({
     )
   }
 
+  // multiselect: one checkbox per option, joined by a comma in the order the server
+  // declared them (an empty selection is the empty string, which makes the field fall back
+  // to the documented default instead of "nothing enabled").
+  if (campo.tipo === 'multi') {
+    const marcados = new Set(
+      (estado.valor ?? '')
+        .split(',')
+        .map((v) => v.trim())
+        .filter(Boolean),
+    )
+    const alternar = (valor: string, ligado: boolean) => {
+      if (ligado) marcados.add(valor)
+      else marcados.delete(valor)
+      const ordem = (campo.opcoes ?? []).map((o) => o.valor)
+      onChange(
+        ordem
+          .filter((v) => marcados.has(v))
+          .concat([...marcados].filter((v) => !ordem.includes(v)))
+          .join(','),
+      )
+    }
+    return (
+      <div
+        className="flex flex-col gap-1.5"
+        role="group"
+        aria-label={campo.label}
+      >
+        {(campo.opcoes ?? []).map((op) => (
+          <label key={op.valor} className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              className="size-4 accent-foreground"
+              checked={marcados.has(op.valor)}
+              onChange={(e) => alternar(op.valor, e.target.checked)}
+              disabled={disabled}
+            />
+            {op.label}
+          </label>
+        ))}
+      </div>
+    )
+  }
+
   if (campo.tipo === 'select') {
     return (
       <Select

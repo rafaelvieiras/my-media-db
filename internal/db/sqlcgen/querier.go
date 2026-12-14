@@ -214,6 +214,12 @@ type Querier interface {
 	// and a recursive CTE inside a counting SELECT keeps the sqlc parser unhappy for no gain.
 	ContarArquivosDaSerie(ctx context.Context, id string) (int64, error)
 	ContarAttachFindings(ctx context.Context) (int64, error)
+	// Count of the universe of ListarElegiveisReprocessamentoArtes (same WHERE, no paging).
+	// ADR-0057 removed the fixed ceiling of the artwork sweep: the caller asks HOW MANY are
+	// eligible and walks all of them with a pause between items, instead of taking a slice of
+	// 15 and pretending the rest does not exist. Read-only and pure SQL: the two queries must
+	// stay in sync (the filtering lives in both, and a test asserts they agree).
+	ContarElegiveisReprocessamentoArtes(ctx context.Context, diasGlobal int64) (int64, error)
 	// BASIC aggregate ownership: how many DIRECT CHILDREN of parent_id (via
 	// entity_relation) have, in the given kind, at least one 'present' file linked.
 	// Serves the SEASON directly (whose direct children are episodes: "owns 12 of 13").

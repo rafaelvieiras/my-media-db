@@ -222,6 +222,35 @@ describe('IntegrationForm', () => {
     expect(await screen.findByText('campo desconhecido')).toBeInTheDocument()
   })
 
+  it('widget "multi": marcar e desmarcar monta a lista separada por vírgula', async () => {
+    const { user, fetchMock } = montarFormulario({
+      slug: 'fanarttv',
+      campo: {
+        nome: 'tipos',
+        label: 'Tipos de item consultados',
+        tipo: 'multi',
+        obrigatorio: false,
+        definido: true,
+        origem: 'banco',
+        sobrescrito_pelo_ambiente: false,
+        valor: 'movie,tv',
+        opcoes: [
+          { valor: 'movie', label: 'Filme' },
+          { valor: 'tv', label: 'Série (traz temporada)' },
+          { valor: 'artista', label: 'Artista (traz álbum)' },
+        ],
+      },
+    })
+
+    expect(screen.getByLabelText('Filme')).toBeChecked()
+    expect(screen.getByLabelText('Artista (traz álbum)')).not.toBeChecked()
+
+    await user.click(screen.getByLabelText('Artista (traz álbum)'))
+    await user.click(screen.getByLabelText('Filme'))
+    const corpo = await salvar(user, fetchMock, 'fanarttv')
+    expect(corpo.valores).toEqual({ tipos: 'tv,artista' })
+  })
+
   it('warns that the environment wins and the saved value is ignored', () => {
     montarFormulario({
       campo: campoSegredo({

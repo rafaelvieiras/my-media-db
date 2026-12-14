@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"path/filepath"
+	"strconv"
 	"testing"
 
 	"github.com/rafaelvieiras/my-media-db/internal/db"
@@ -150,5 +151,39 @@ func TestReprocessarArtesFaltantesSemEnrichDegradaSemErro(t *testing.T) {
 	}
 	if processados != 0 {
 		t.Errorf("processados = %d, quero 0", processados)
+	}
+}
+
+// TestReprocessarArtesSemTetoDe15 is the ADR-0057 regression test: the sweep used to stop at
+// 15 items per run, which turned a 1 663-item backlog into a three-month wait. It now walks
+// the WHOLE eligible set (the pause between items is the politeness, not a cap), so 18
+// eligible artists must come back as 18 processed — not 15.
+func TestReprocessarArtesSemTetoDe15(t *testing.T) {
+	antiga := pausaEntreArtesPorExecucao
+	pausaEntreArtesPorExecucao = 0
+	t.Cleanup(func() { pausaEntreArtesPorExecucao = antiga })
+
+	arte := &fakeArteProviderServer{}
+	s, d := setupReprocessarArtesServer(t, arte)
+
+	const total = 18
+	for i := 0; i < total; i++ {
+		id := "art" + strconv.Itoa(i)
+		alb := "alb" + strconv.Itoa(i)
+		fx := "fx" + strconv.Itoa(i)
+		semearEntityComMbid(t, d, id, "artista", "Artista "+strconv.Itoa(i), "mbid-"+strconv.Itoa(i))
+		semearEntity(t, d, alb, "album", "Album "+strconv.Itoa(i))
+		semearEntity(t, d, fx, "faixa", "Faixa "+strconv.Itoa(i))
+		ligarFilhoOrdenado(t, d, "r-"+id, id, alb, "music_artista_principal", 0)
+		ligarFilhoOrdenado(t, d, "r-"+alb, alb, fx, "music_album", 1)
+		semearFile(t, d, "f-"+fx, fx, "/lib/musica/"+id+"/01.flac", "present", 1, "")
+	}
+
+	processados, err := s.ReprocessarArtesFaltantes(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("ReprocessarArtesFaltantes: %v", err)
+	}
+	if processados != total {
+		t.Fatalf("processados = %d, quero %d (o teto de 15 saiu, ADR-0057)", processados, total)
 	}
 }

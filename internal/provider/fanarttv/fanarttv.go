@@ -83,6 +83,32 @@ var kindsArtista = map[string]string{
 type Credencial struct {
 	// APIKey is the personal key (api_key query).
 	APIKey string
+	// Tipos is the set of ENTITY TYPES this provider may be asked about (ADR-0057):
+	// "movie", "tv" and/or "artista". Empty means every type the client supports — the
+	// safe default for a caller that configures nothing. Episodes and tracks do not
+	// exist in the fanart.tv API, and seasons/albums arrive INSIDE the "tv"/"artista"
+	// answers, so they are not choices here: asking separately would only cost a request
+	// to fetch what the parent answer already carries.
+	Tipos []string
+}
+
+// Habilita reports whether this credential may be used for `tipo` (ADR-0057). An empty
+// Tipos allows every supported type (movie/tv/artista), which keeps the behavior of a
+// fresh install that never opened the Integrations screen.
+func (c Credencial) Habilita(tipo string) bool {
+	if len(c.Tipos) == 0 {
+		switch tipo {
+		case "movie", "tv", "artista":
+			return true
+		}
+		return false
+	}
+	for _, t := range c.Tipos {
+		if t == tipo {
+			return true
+		}
+	}
+	return false
 }
 
 // Configurada reports whether a key is filled in. Without it, main does not even
@@ -168,7 +194,8 @@ func (c *Client) BuscarArtes(ctx context.Context, ids provider.ExternalIDs, tipo
 	// No key RIGHT NOW means "no artwork", not an error: the provider stays registered
 	// even when the owner has not pasted a key yet, so turning it on later needs no
 	// restart (ADR-0056), and nothing leaves the process without a credential.
-	if c.credencialAtual().APIKey == "" {
+	cred := c.credencialAtual()
+	if cred.APIKey == "" || !cred.Habilita(tipo) {
 		return nil, nil
 	}
 	path, tabela, ok := c.rotaETabela(ids, tipo)

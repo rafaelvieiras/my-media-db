@@ -2497,17 +2497,17 @@ export interface components {
       /** @description Friendly label for the UI. */
       label: string
       /**
-       * @description Presentation hint for the UI; it does not affect value resolution.
+       * @description Presentation hint for the UI; it does not affect value resolution. `multi` is a SET of `opcoes`, stored as the chosen values joined by a comma (ADR-0057) — the same plain string as every other field.
        * @enum {string}
        */
-      tipo: 'text' | 'secret' | 'bool' | 'number' | 'select'
+      tipo: 'text' | 'secret' | 'bool' | 'number' | 'select' | 'multi'
       /** @description UI hint (asterisk); it does NOT decide `configurada` — each integration has its own rule (see IntegrationSummary). */
       obrigatorio: boolean
       /** @description Optional supporting text (e.g. where to get the key). */
       ajuda?: string
       /** @description Optional example text. */
       placeholder?: string
-      /** @description Present only when `tipo` is `"select"`. */
+      /** @description Present when `tipo` is `"select"` or `"multi"`. */
       opcoes?: components['schemas']['IntegrationFieldOption'][]
       /** @description Whether there is an effective value (database OR env var) for this field. */
       definido: boolean

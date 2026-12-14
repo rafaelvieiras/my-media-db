@@ -30,6 +30,11 @@ const (
 	TipoNumero TipoCampo = "number"
 	// TipoSelect is a choice among fixed Opcoes.
 	TipoSelect TipoCampo = "select"
+	// TipoMulti is a SET of choices among fixed Opcoes (checkbox group). The stored value
+	// is the chosen options joined by a comma, in the order of Opcoes — a plain string, so
+	// it travels through values_json and the PUT exactly like every other field (no JSON
+	// inside JSON).
+	TipoMulti TipoCampo = "multi"
 )
 
 // Opcao is one alternative of a TipoSelect Campo.
