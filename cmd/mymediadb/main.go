@@ -391,7 +391,8 @@ func provedoresReais(ctx context.Context, resolver *integration.Resolver) []prov
 	// thumb), so it must not depend on a restart to start working.
 	descFanart := fanarttv.NovoDescriptorIntegracao()
 	fonteFanart := func() fanarttv.Credencial {
-		return fanarttv.Credencial{APIKey: resolver.Valores(context.Background(), descFanart.Slug(), descFanart.Campos())["api_key"]}
+		ef := resolver.Valores(context.Background(), descFanart.Slug(), descFanart.Campos())
+		return fanarttv.Credencial{APIKey: ef["api_key"], Tipos: fanarttv.TiposHabilitados(ef)}
 	}
 	log.Printf("mymediadb: provider fanart.tv registrado (credencial resolvida a cada chamada)")
 	provs = append(provs, fanarttv.New(fanarttv.Credencial{}, nil, "").ComFonteDeCredencial(fonteFanart))

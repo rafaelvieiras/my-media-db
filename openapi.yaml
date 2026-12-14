@@ -4636,8 +4636,11 @@ components:
           description: Friendly label for the UI.
         tipo:
           type: string
-          enum: [text, secret, bool, number, select]
-          description: Presentation hint for the UI; it does not affect value resolution.
+          enum: [text, secret, bool, number, select, multi]
+          description: >
+            Presentation hint for the UI; it does not affect value resolution.
+            `multi` is a SET of `opcoes`, stored as the chosen values joined by a comma
+            (ADR-0057) — the same plain string as every other field.
         obrigatorio:
           type: boolean
           description: >
@@ -4651,7 +4654,7 @@ components:
           description: Optional example text.
         opcoes:
           type: array
-          description: Present only when `tipo` is `"select"`.
+          description: Present when `tipo` is `"select"` or `"multi"`.
           items: { $ref: "#/components/schemas/IntegrationFieldOption" }
         definido:
           type: boolean

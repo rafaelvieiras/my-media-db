@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"log"
+	"time"
 
 	"github.com/rafaelvieiras/my-media-db/internal/db/sqlcgen"
 	"github.com/rafaelvieiras/my-media-db/internal/execqueue"
@@ -17,12 +18,14 @@ import (
 // (only the manual "Download Missing Artwork" button per item). This step closes that
 // gap in batch, with the SAME throttle/days of the retroactive enrichment.
 
-// limiteReprocessamentoArtesPorExecucao is the ceiling of items checked per
-// job run -- same reasoning/value as
-// limiteEnriquecimentoRetroativoPorExecucao (retroativo.go): throttling of
-// cost/rate-limit of the ArteProvider(s) in a library with a large backlog on
-// the first time this runs.
-const limiteReprocessamentoArtesPorExecucao = 15
+// pausaEntreArtesPorExecucao is the pause between two items of the artwork sweep.
+//
+// ADR-0057 removed the old ceiling of 15 items per run (it turned a 1 663-item backlog
+// into a 3-month wait) and replaced the throttle with POLITENESS: fanart.tv publishes no
+// hard limit and answers 429 with Retry-After when pushed, so the sweep walks the whole
+// eligible set, one item at a time, at 300 ms — about three requests per second, the pace
+// the community clients use. A var (not a const) so the tests can set it to zero.
+var pausaEntreArtesPorExecucao = 300 * time.Millisecond
 
 // ReprocessarArtesFaltantes sweeps the batch of ALREADY IDENTIFIED entities (top
 // types, with ownership, respecting the per-item throttle) whose artwork inventory
@@ -49,15 +52,28 @@ func (s *Server) ReprocessarArtesFaltantes(ctx context.Context, registro execque
 	if err != nil {
 		return 0, err
 	}
+	// The LIMIT is the count of every eligible row: the sweep runs to the end and the
+	// politeness lives in the pause between items, not in a cap that hides the backlog.
+	total, err := s.leitura().ContarElegiveisReprocessamentoArtes(ctx, int64(cfgRetry.RetryDays))
+	if err != nil {
+		return 0, err
+	}
 	rows, err := s.leitura().ListarElegiveisReprocessamentoArtes(ctx, sqlcgen.ListarElegiveisReprocessamentoArtesParams{
 		DiasGlobal: int64(cfgRetry.RetryDays),
-		Limite:     limiteReprocessamentoArtesPorExecucao,
+		Limite:     total,
 	})
 	if err != nil {
 		return 0, err
 	}
 
 	for i, row := range rows {
+		if i > 0 && pausaEntreArtesPorExecucao > 0 {
+			select {
+			case <-ctx.Done():
+				return processados, ctx.Err()
+			case <-time.After(pausaEntreArtesPorExecucao):
+			}
+		}
 		// The owner watches ONE bar: "which item of this step" (ADR-0040). Without these
 		// two lines the step had no counters at all, so the queue screen showed no bar and
 		// kept the item of the previous step.
