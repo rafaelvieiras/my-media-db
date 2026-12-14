@@ -52,6 +52,7 @@ func (c Credencial) Configurada() bool {
 // (point at an httptest.Server without the real network).
 type Client struct {
 	cred       Credencial
+	fonte      func() Credencial
 	httpClient *http.Client
 	baseURL    string
 
@@ -77,6 +78,24 @@ func New(cred Credencial, httpClient *http.Client, baseURL string) *Client {
 		baseURL:    baseURL,
 		genreCache: map[string]map[int64]string{},
 	}
+}
+
+// ComFonteDeCredencial makes the client resolve its credential on every request instead
+// of the one frozen at New (ADR-0056), so a key saved in the Integrations screen works
+// without restarting the container. FILTER: nil is ignored.
+func (c *Client) ComFonteDeCredencial(f func() Credencial) *Client {
+	if f != nil {
+		c.fonte = f
+	}
+	return c
+}
+
+// credencialAtual returns the credential to use RIGHT NOW.
+func (c *Client) credencialAtual() Credencial {
+	if c.fonte != nil {
+		return c.fonte()
+	}
+	return c.cred
 }
 
 // Nome identifies the source.
@@ -107,6 +126,12 @@ type itemMulti struct {
 // Error/timeout is propagated (the handler degrades).
 func (c *Client) Buscar(ctx context.Context, query, tipo, lang string) ([]provider.ResultadoExterno, error) {
 	if query == "" {
+		return nil, nil
+	}
+	// No credential RIGHT NOW means "no candidates" (ADR-0056): the client is registered
+	// unconditionally so a key saved in the Integrations screen applies without a restart,
+	// and a missing key never turns a search into a 5xx.
+	if cred := c.credencialAtual(); cred.Token == "" && cred.APIKey == "" {
 		return nil, nil
 	}
 
@@ -171,8 +196,9 @@ func (c *Client) novoGet(ctx context.Context, path string, params url.Values) (*
 			q.Set(k, v)
 		}
 	}
-	if c.cred.Token == "" && c.cred.APIKey != "" {
-		q.Set("api_key", c.cred.APIKey)
+	cred := c.credencialAtual()
+	if cred.Token == "" && cred.APIKey != "" {
+		q.Set("api_key", cred.APIKey)
 	}
 	u.RawQuery = q.Encode()
 
@@ -181,8 +207,8 @@ func (c *Client) novoGet(ctx context.Context, path string, params url.Values) (*
 		return nil, err
 	}
 	req.Header.Set("Accept", "application/json")
-	if c.cred.Token != "" {
-		req.Header.Set("Authorization", "Bearer "+c.cred.Token)
+	if cred.Token != "" {
+		req.Header.Set("Authorization", "Bearer "+cred.Token)
 	}
 	return req, nil
 }

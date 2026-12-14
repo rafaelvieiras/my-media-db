@@ -24,6 +24,7 @@ function campoSegredo(over: Partial<IntegrationField> = {}): IntegrationField {
     obrigatorio: false,
     definido: false,
     origem: 'nenhum',
+    sobrescrito_pelo_ambiente: false,
     ...over,
   }
 }
@@ -119,7 +120,7 @@ describe('IntegrationForm', () => {
     montarFormulario({ campo: campoSegredo({ definido: true, origem: 'env' }) })
     expect(
       screen.getByText(
-        'Set by the MYMEDIADB_TMDB_TOKEN environment variable — save here to override.',
+        'Set by the MYMEDIADB_TMDB_TOKEN environment variable, which wins over this panel.',
       ),
     ).toBeInTheDocument()
     // origem "env" does not show the Limpar button (there is no override in the database to remove).
@@ -136,11 +137,12 @@ describe('IntegrationForm', () => {
         label: 'Chave',
         definido: true,
         origem: 'env',
+        sobrescrito_pelo_ambiente: false,
       }),
     })
     expect(
       screen.getByText(
-        'Set by a server environment variable — save here to override.',
+        'Set by a server environment variable, which wins over this panel.',
       ),
     ).toBeInTheDocument()
   })
@@ -220,7 +222,31 @@ describe('IntegrationForm', () => {
     expect(await screen.findByText('campo desconhecido')).toBeInTheDocument()
   })
 
-  it('shows the success message with the restart-the-server warning', async () => {
+  it('warns that the environment wins and the saved value is ignored', () => {
+    montarFormulario({
+      campo: campoSegredo({
+        definido: true,
+        origem: 'env',
+        sobrescrito_pelo_ambiente: true,
+      }),
+    })
+    expect(
+      screen.getByTestId('integration-overridden-token'),
+    ).toHaveTextContent(
+      'What you save here is ignored: the MYMEDIADB_TMDB_TOKEN environment variable defines this key.',
+    )
+  })
+
+  it('does not warn when only the panel defines the value', () => {
+    montarFormulario({
+      campo: campoSegredo({ definido: true, origem: 'banco' }),
+    })
+    expect(
+      screen.queryByTestId('integration-overridden-token'),
+    ).not.toBeInTheDocument()
+  })
+
+  it('shows the success message saying the value applies on the next request', async () => {
     const { user } = montarFormulario()
 
     await user.type(screen.getByLabelText('Read Access Token (v4)'), 'x')
@@ -228,7 +254,7 @@ describe('IntegrationForm', () => {
 
     expect(
       await screen.findByText(
-        'Saved. Restart the server (docker restart) to apply.',
+        'Saved. It applies on the next request, no restart needed.',
       ),
     ).toBeInTheDocument()
   })
@@ -252,6 +278,7 @@ describe('IntegrationForm', () => {
         obrigatorio: false,
         definido: true,
         origem: 'banco',
+        sobrescrito_pelo_ambiente: false,
         valor: 'atual.example.com',
       },
     })
@@ -272,6 +299,7 @@ describe('IntegrationForm', () => {
         obrigatorio: false,
         definido: true,
         origem: 'banco',
+        sobrescrito_pelo_ambiente: false,
         valor: '443',
       },
     })
@@ -290,6 +318,7 @@ describe('IntegrationForm', () => {
         obrigatorio: false,
         definido: false,
         origem: 'nenhum',
+        sobrescrito_pelo_ambiente: false,
       },
     })
     const switchEl = screen.getByRole('switch', { name: 'Ativo' })
@@ -312,6 +341,7 @@ describe('IntegrationForm', () => {
         obrigatorio: false,
         definido: true,
         origem: 'banco',
+        sobrescrito_pelo_ambiente: false,
         valor: 'us',
         opcoes: [
           { valor: 'us', label: 'EUA' },

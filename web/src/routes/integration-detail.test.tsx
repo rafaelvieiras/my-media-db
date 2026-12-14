@@ -39,6 +39,7 @@ function detalhe(over: Partial<IntegrationDetail> = {}): IntegrationDetail {
         obrigatorio: false,
         definido: false,
         origem: 'nenhum',
+        sobrescrito_pelo_ambiente: false,
       },
       {
         nome: 'api_key',
@@ -47,6 +48,7 @@ function detalhe(over: Partial<IntegrationDetail> = {}): IntegrationDetail {
         obrigatorio: false,
         definido: false,
         origem: 'nenhum',
+        sobrescrito_pelo_ambiente: false,
       },
     ],
     ...over,

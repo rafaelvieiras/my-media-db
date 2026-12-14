@@ -360,11 +360,11 @@ integration_config (slug PK, values_json, updated_at)
                    -- One row per slug ("tmdb", "tvdb", ...);
                    -- values_json is a SPARSE blob (R4/R6): only the fields the
                    -- owner set through the UI. Effective value of a field = the
-                   -- database IF PRESENT, otherwise the environment variable
-                   -- registered for the field (integration.Campo.EnvVar),
-                   -- otherwise "not set". The database takes precedence (the same
-                   -- override-wins of the resolver); no hot-reload in the MVP
-                   -- (a restart applies it).
+                   -- environment variable registered for the field
+                   -- (integration.Campo.EnvVar) IF PRESENT, otherwise the
+                   -- database, otherwise "not set" (ADR-0056: the environment
+                   -- wins). Resolved on EVERY call, not at boot, so the screen
+                   -- applies without a restart.
 -- later phase: user, token, permission, plugin_registry
 ```
 

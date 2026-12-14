@@ -141,9 +141,10 @@ func TestGetIntegrationEnvVarOrigemEnv(t *testing.T) {
 	}
 }
 
-// TestPutIntegrationGravaNoBancoComPrecedencia covers: PUT writes to the database;
-// the following GET returns origem:"banco" (the env var is still set, but it is no
-// longer the effective source).
+// TestPutIntegrationGravaNoBancoComPrecedencia covers: PUT writes to the database, and
+// the following GET reports origem:"env" (the environment still wins, ADR-0056) plus
+// `sobrescrito_pelo_ambiente:true` — the warning the screen renders so the owner knows the
+// value he just saved is being ignored.
 func TestPutIntegrationGravaNoBancoComPrecedencia(t *testing.T) {
 	t.Setenv("MYMEDIADB_TESTE_FAKE_TOKEN", "do-ambiente")
 	h, _ := setupIntegrationsServer(t)
@@ -155,14 +156,36 @@ func TestPutIntegrationGravaNoBancoComPrecedencia(t *testing.T) {
 		t.Fatalf("PUT status = %d, quero 200 (corpo=%s)", rec.Code, rec.Body.String())
 	}
 	corpoPut := decodeMap(t, rec.Body)
-	if campoPorNome(t, corpoPut, "token")["origem"] != "banco" {
-		t.Errorf("origem no eco do PUT = %v, quero banco", campoPorNome(t, corpoPut, "token")["origem"])
+	if got := campoPorNome(t, corpoPut, "token")["origem"]; got != "env" {
+		t.Errorf("origem no eco do PUT = %v, quero env (o ambiente vence)", got)
+	}
+	if campoPorNome(t, corpoPut, "token")["sobrescrito_pelo_ambiente"] != true {
+		t.Errorf("sobrescrito_pelo_ambiente = %v, quero true (o banco TEM valor e perde)",
+			campoPorNome(t, corpoPut, "token")["sobrescrito_pelo_ambiente"])
 	}
 
 	recGet := do(t, h, http.MethodGet, "/api/v1/integrations/fake", nil)
 	corpoGet := decodeMap(t, recGet.Body)
-	if got := campoPorNome(t, corpoGet, "token")["origem"]; got != "banco" {
-		t.Errorf("GET após PUT: origem = %v, quero banco", got)
+	if got := campoPorNome(t, corpoGet, "token")["origem"]; got != "env" {
+		t.Errorf("GET após PUT: origem = %v, quero env", got)
+	}
+}
+
+// TestIntegrationBancoVenceSemEnv: with no environment variable the database value is the
+// effective source and there is NO warning (nothing is being ignored).
+func TestIntegrationBancoVenceSemEnv(t *testing.T) {
+	h, _ := setupIntegrationsServer(t)
+	valor := "abc"
+	do(t, h, http.MethodPut, "/api/v1/integrations/fake",
+		map[string]any{"valores": map[string]*string{"token": &valor}})
+
+	corpo := decodeMap(t, do(t, h, http.MethodGet, "/api/v1/integrations/fake", nil).Body)
+	campo := campoPorNome(t, corpo, "token")
+	if campo["origem"] != "banco" {
+		t.Errorf("origem = %v, quero banco", campo["origem"])
+	}
+	if campo["sobrescrito_pelo_ambiente"] != false {
+		t.Errorf("sobrescrito_pelo_ambiente = %v, quero false", campo["sobrescrito_pelo_ambiente"])
 	}
 }
 

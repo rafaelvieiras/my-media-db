@@ -2490,7 +2490,7 @@ export interface components {
       valor: string
       label: string
     }
-    /** @description ONE field of an integration schema, with the EFFECTIVE value already resolved (database → env var → absent). `valor` only appears when `tipo` is NOT `"secret"` AND there is an effective value — a secret field NEVER returns the raw value, in no response (GET nor PUT echo). */
+    /** @description ONE field of an integration schema, with the EFFECTIVE value already resolved (env var → database → absent, ADR-0056). `valor` only appears when `tipo` is NOT `"secret"` AND there is an effective value — a secret field NEVER returns the raw value, in no response (GET nor PUT echo). */
     IntegrationField: {
       /** @description Stable field key (key in `values_json` and in the PUT). */
       nome: string
@@ -2512,10 +2512,12 @@ export interface components {
       /** @description Whether there is an effective value (database OR env var) for this field. */
       definido: boolean
       /**
-       * @description `banco` = value stored in `integration_config` (precedence over the env var, ADR-0023); `env` = inherited from the bootstrap/fallback env var of this field; `nenhum` = neither of the two.
+       * @description `env` = the field's environment variable (precedence OVER the database, ADR-0056); `banco` = value stored in `integration_config`, used when the environment is empty; `nenhum` = neither of the two.
        * @enum {string}
        */
-      origem: 'banco' | 'env' | 'nenhum'
+      origem: 'env' | 'banco' | 'nenhum'
+      /** @description Both sources define the field and the environment wins, so the value stored in the database is IGNORED. The UI turns it into a warning instead of letting an operator save a key that never takes effect (ADR-0056). */
+      sobrescrito_pelo_ambiente: boolean
       /** @description Raw effective value — present only when `tipo != "secret"` AND `definido:true`. Absent (never `null`) in the other cases. */
       valor?: string
     }

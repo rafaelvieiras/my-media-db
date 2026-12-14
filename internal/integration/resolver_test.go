@@ -67,10 +67,11 @@ func TestEfetivoCaiParaEnvVar(t *testing.T) {
 	}
 }
 
-// TestEfetivoBancoTemPrecedenciaSobreEnv covers the central acceptance criterion
-// of ADR-0023: a value stored in the database wins over the env var, even with
-// it set.
-func TestEfetivoBancoTemPrecedenciaSobreEnv(t *testing.T) {
+// TestEfetivoEnvTemPrecedenciaSobreBanco covers the central criterion of ADR-0056
+// (which inverted ADR-0023 on this point): the ENVIRONMENT wins over a value stored in the
+// database, and the resolution reports both sides so the screen can warn that the saved
+// value is being ignored.
+func TestEfetivoEnvTemPrecedenciaSobreBanco(t *testing.T) {
 	d := setupBanco(t)
 	t.Setenv("MYMEDIADB_TESTE_TOKEN", "do-ambiente")
 	gravarValores(t, d, "tmdb", `{"token":"do-banco"}`)
@@ -78,8 +79,26 @@ func TestEfetivoBancoTemPrecedenciaSobreEnv(t *testing.T) {
 	campo := Campo{Nome: "token", EnvVar: "MYMEDIADB_TESTE_TOKEN"}
 
 	valor, origem, ok := r.Efetivo(context.Background(), "tmdb", campo)
-	if !ok || valor != "do-banco" || origem != "banco" {
-		t.Errorf("Efetivo = (%q,%q,%v), quero (do-banco,banco,true)", valor, origem, ok)
+	if !ok || valor != "do-ambiente" || origem != "env" {
+		t.Errorf("Efetivo = (%q,%q,%v), quero (do-ambiente,env,true)", valor, origem, ok)
+	}
+	s := r.Situacao(context.Background(), "tmdb", campo)
+	if !s.BancoDefinido || !s.EnvDefinido || !s.SobrescritoPeloAmbiente() {
+		t.Errorf("Situacao = %+v, quero banco+env definidos e sobrescrito_pelo_ambiente=true", s)
+	}
+}
+
+// TestSituacaoBancoSemEnv: with no environment variable the database value is the
+// effective one (the convenience path for whoever does not touch the container).
+func TestSituacaoBancoSemEnv(t *testing.T) {
+	d := setupBanco(t)
+	gravarValores(t, d, "tmdb", `{"token":"do-banco"}`)
+	r := NovoResolver(d)
+	campo := Campo{Nome: "token", EnvVar: "MYMEDIADB_TESTE_TOKEN_QUE_NAO_EXISTE"}
+
+	s := r.Situacao(context.Background(), "tmdb", campo)
+	if s.Valor != "do-banco" || s.Origem != "banco" || s.SobrescritoPeloAmbiente() {
+		t.Errorf("Situacao = %+v, quero (do-banco, banco, sem alerta)", s)
 	}
 }
 
@@ -93,9 +112,9 @@ func TestEfetivoRemoverChaveVoltaParaEnv(t *testing.T) {
 	r := NovoResolver(d)
 	campo := Campo{Nome: "token", EnvVar: "MYMEDIADB_TESTE_TOKEN"}
 
-	// 1st read: the database wins.
-	if _, origem, _ := r.Efetivo(context.Background(), "tmdb", campo); origem != "banco" {
-		t.Fatalf("pré-condição: origem = %q, quero banco", origem)
+	// 1st read: the environment wins (ADR-0056), and the database value is dead weight.
+	if s := r.Situacao(context.Background(), "tmdb", campo); !s.SobrescritoPeloAmbiente() {
+		t.Fatalf("pré-condição: Situacao = %+v, quero os dois lados definidos", s)
 	}
 
 	// Removes the "token" key from values_json (empty object) -- equivalent to

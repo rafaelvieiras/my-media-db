@@ -110,9 +110,11 @@ docker pull ghcr.io/rafaelvieiras/my-media-db:latest
 
 ## Configuration
 
-Every key is optional. Without keys the app starts and the external providers stay
-off. You can also set each provider from the UI, and the UI value wins over the
-environment.
+Every key is optional. Without keys the app starts and each external provider simply
+answers nothing. Every provider is also configurable from the UI
+(`/dashboard/integrations`) and takes effect on the next request — no restart. The
+environment wins over the UI when both define the same key, and the screen warns when
+the value saved there is being ignored.
 
 | Variable                        | Default                               | Meaning                             |
 | ------------------------------- | ------------------------------------- | ----------------------------------- |

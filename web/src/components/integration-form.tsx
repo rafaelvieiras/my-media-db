@@ -52,6 +52,24 @@ function estadoInicial(campo: IntegrationField): EstadoCampo {
 // made here (not in the spec/backend) because it is purely presentational.
 const ENV_VAR_HINTS: Record<string, Record<string, string>> = {
   tmdb: { token: 'MYMEDIADB_TMDB_TOKEN', api_key: 'MYMEDIADB_TMDB_API_KEY' },
+  tvdb: { api_key: 'MYMEDIADB_TTDB_API_KEY' },
+  fanarttv: { api_key: 'MYMEDIADB_FANARTTV_API_KEY' },
+  acoustid: { client_key: 'MYMEDIADB_ACOUSTID_CLIENT_KEY' },
+}
+
+// textoIgnorado is the warning shown when BOTH sources define the field and the
+// environment wins (ADR-0056): the value the owner saves in the panel never takes effect,
+// and silence here is what makes him doubt the whole screen. Same best-effort name map as
+// the caption below.
+function textoIgnorado(
+  slug: string,
+  campo: IntegrationField,
+  t: Translate,
+): string {
+  const envVar = ENV_VAR_HINTS[slug]?.[campo.nome]
+  return envVar
+    ? t('settings.integration.ignoredByEnv', { variable: envVar })
+    : t('settings.integration.ignoredByServerEnv')
 }
 
 function legendaOrigem(
@@ -179,7 +197,7 @@ export function IntegrationForm({
       <FormSaveFooter
         erro={mensagemErro}
         sucesso={mutation.isSuccess}
-        mensagemSucesso={t('settings.integration.savedRestart')}
+        mensagemSucesso={t('settings.integration.savedLive')}
         salvando={mutation.isPending}
         desabilitado={!sujo}
       />
@@ -229,6 +247,15 @@ function CampoIntegracao({
 
       {campo.ajuda ? (
         <span className="text-xs text-muted-foreground">{campo.ajuda}</span>
+      ) : null}
+
+      {campo.sobrescrito_pelo_ambiente ? (
+        <span
+          data-testid={`integration-overridden-${campo.nome}`}
+          className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-xs text-amber-700 dark:text-amber-400"
+        >
+          {textoIgnorado(slug, campo, t)}
+        </span>
       ) : null}
 
       {legenda ? (

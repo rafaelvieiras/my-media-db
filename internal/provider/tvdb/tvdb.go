@@ -42,8 +42,15 @@ func (c Credencial) Configurada() bool { return c.APIKey != "" }
 
 // Client is the TheTVDB provider. httpClient and baseURL are injectable for testing (point
 // at an httptest.Server without the real network). The JWT token is cached under tokenMu.
+//
+// fonte, when set, is consulted on EVERY request instead of the credential frozen at New
+// (ADR-0056): a key saved in the Integrations screen starts working without a restart. The
+// token cache is keyed by the credential it was obtained with, so changing the key
+// invalidates the token instead of authenticating with the previous one.
 type Client struct {
 	cred       Credencial
+	fonte      func() Credencial
+	tokenChave string
 	httpClient *http.Client
 	baseURL    string
 
@@ -74,10 +81,11 @@ func (c *Client) Nome() string { return "tvdb" }
 func (c *Client) obterToken(ctx context.Context) (string, error) {
 	c.tokenMu.Lock()
 	defer c.tokenMu.Unlock()
-	if c.token != "" {
+	chave := c.credencialAtual().APIKey
+	if c.token != "" && c.tokenChave == chave {
 		return c.token, nil
 	}
-	if c.cred.APIKey == "" {
+	if chave == "" {
 		return "", fmt.Errorf("tvdb: credencial ausente")
 	}
 	tok, err := c.login(ctx)
@@ -85,12 +93,30 @@ func (c *Client) obterToken(ctx context.Context) (string, error) {
 		return "", err
 	}
 	c.token = tok
+	c.tokenChave = chave
 	return tok, nil
+}
+
+// ComFonteDeCredencial makes the client resolve its credential on every call (ADR-0056)
+// instead of the one frozen at New. FILTER: nil is ignored.
+func (c *Client) ComFonteDeCredencial(f func() Credencial) *Client {
+	if f != nil {
+		c.fonte = f
+	}
+	return c
+}
+
+// credencialAtual returns the credential to use RIGHT NOW.
+func (c *Client) credencialAtual() Credencial {
+	if c.fonte != nil {
+		return c.fonte()
+	}
+	return c.cred
 }
 
 // login performs POST /login and returns the token; it never echoes the apikey/token.
 func (c *Client) login(ctx context.Context) (string, error) {
-	corpo, err := json.Marshal(map[string]string{"apikey": c.cred.APIKey})
+	corpo, err := json.Marshal(map[string]string{"apikey": c.credencialAtual().APIKey})
 	if err != nil {
 		return "", err
 	}
@@ -185,6 +211,7 @@ func (c *Client) tentarGet(ctx context.Context, path string, params url.Values) 
 func (c *Client) limparToken() {
 	c.tokenMu.Lock()
 	c.token = ""
+	c.tokenChave = ""
 	c.tokenMu.Unlock()
 }
 
@@ -215,6 +242,12 @@ func (c *Client) Buscar(ctx context.Context, query, tipo, lang string) ([]provid
 	}
 	if tipo == "movie" {
 		return nil, nil // TheTVDB is a series source in the MVP
+	}
+	// No key RIGHT NOW means "no candidates" (ADR-0056): the client is registered
+	// unconditionally so a key saved in the Integrations screen works without a restart,
+	// and a missing credential never turns a search into a 5xx.
+	if c.credencialAtual().APIKey == "" {
+		return nil, nil
 	}
 	params := url.Values{"query": {query}, "type": {"series"}}
 	body, err := c.getBytes(ctx, "/search", params)

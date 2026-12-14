@@ -22,9 +22,9 @@ import (
 //	PUT /api/v1/integrations/{slug}   — PARTIAL write (null removes the key)
 //
 // Foundation for the /dashboard/integrations screen; this delivery has no UI of its own.
-// The effective value of each field is always database → env var →
-// absent (s.integrationsResolver, internal/integration); a `tipo:"secret"` field NEVER
-// returns a raw `valor`, only `definido`/`origem`.
+// The effective value of each field is always env var → database → absent
+// (s.integrationsResolver, internal/integration, ADR-0056); a `tipo:"secret"` field NEVER
+// returns a raw `valor`, only `definido`/`origem`/`sobrescrito_pelo_ambiente`.
 
 // integrationSummaryDTO is ONE item of the GET /integrations listing.
 type integrationSummaryDTO struct {
@@ -59,6 +59,11 @@ type integrationCampoDTO struct {
 	Definido    bool                  `json:"definido"`
 	Origem      string                `json:"origem"`
 	Valor       *string               `json:"valor,omitempty"`
+	// SobrescritoPeloAmbiente says the environment variable defines this field AND a
+	// value is also stored in the database: the database value is IGNORED (ADR-0056).
+	// The screen turns it into the warning the owner asked for — without it an operator
+	// saves a key in the UI and never understands why nothing changed.
+	SobrescritoPeloAmbiente bool `json:"sobrescrito_pelo_ambiente"`
 }
 
 // integrationDetailDTO is the body of GET/PUT /integrations/{slug}.
@@ -121,16 +126,18 @@ func (s *Server) montarIntegrationDetail(ctx context.Context, d integration.Desc
 	campos := d.Campos()
 	out := make([]integrationCampoDTO, 0, len(campos))
 	for _, c := range campos {
-		valor, origem, ok := s.integrationsResolver.Efetivo(ctx, d.Slug(), c)
+		situacao := s.integrationsResolver.Situacao(ctx, d.Slug(), c)
+		valor, origem, ok := situacao.Valor, situacao.Origem, situacao.Definido()
 		dto := integrationCampoDTO{
-			Nome:        c.Nome,
-			Label:       c.Label,
-			Tipo:        string(c.Tipo),
-			Obrigatorio: c.Obrigatorio,
-			Ajuda:       c.Ajuda,
-			Placeholder: c.Placeholder,
-			Definido:    ok,
-			Origem:      origem,
+			Nome:                    c.Nome,
+			Label:                   c.Label,
+			Tipo:                    string(c.Tipo),
+			Obrigatorio:             c.Obrigatorio,
+			Ajuda:                   c.Ajuda,
+			Placeholder:             c.Placeholder,
+			Definido:                ok,
+			Origem:                  origem,
+			SobrescritoPeloAmbiente: situacao.SobrescritoPeloAmbiente(),
 		}
 		for _, o := range c.Opcoes {
 			dto.Opcoes = append(dto.Opcoes, integrationOpcaoDTO{Valor: o.Valor, Label: o.Label})

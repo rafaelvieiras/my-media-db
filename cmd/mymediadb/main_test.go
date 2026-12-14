@@ -26,11 +26,11 @@ func setupBancoTeste(t *testing.T) *db.DB {
 	return database
 }
 
-// TestProvedoresReaisSemCredencialNenhumTmdb covers the base case: with no populated
-// database and no env var, provedoresReais does not include TMDB (the other
-// unconditional providers, such as musicbrainz, are still present -- that is not
-// the target of this delivery).
-func TestProvedoresReaisSemCredencialNenhumTmdb(t *testing.T) {
+// TestProvedoresReaisSempreRegistrados covers the rule of ADR-0056: the providers are
+// registered UNCONDITIONALLY, even with no credential anywhere, because the credential is
+// resolved per call — a provider that disappears from the registry when the key is missing
+// could never come back without a restart. Without a key it answers "nothing" instead.
+func TestProvedoresReaisSempreRegistrados(t *testing.T) {
 	database := setupBancoTeste(t)
 	resolver := integration.NovoResolver(database)
 
@@ -39,8 +39,10 @@ func TestProvedoresReaisSemCredencialNenhumTmdb(t *testing.T) {
 	for _, p := range provs {
 		nomes[p.Nome()] = true
 	}
-	if nomes["tmdb"] {
-		t.Error("tmdb não deveria estar habilitado sem credencial (nem banco, nem env var)")
+	for _, quer := range []string{"tmdb", "tvdb", "fanarttv"} {
+		if !nomes[quer] {
+			t.Errorf("%q precisa estar registrado mesmo sem credencial (ADR-0056)", quer)
+		}
 	}
 }
 
