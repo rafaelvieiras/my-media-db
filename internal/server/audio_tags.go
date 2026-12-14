@@ -339,7 +339,7 @@ func (s *Server) capaDoAlbum(ctx context.Context, albumID string) string {
 	if err != nil {
 		return ""
 	}
-	asset, ok := escolherAssetServido(assets, kindPoster)
+	asset, ok := escolherAssetServivel(assets, kindPoster)
 	if !ok {
 		return ""
 	}

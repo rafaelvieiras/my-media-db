@@ -191,11 +191,11 @@ func stillPath(id string) string {
 // nil when there is none. Single source so the resolver knows the entity has
 // local artwork to serve.
 func artesLocais(assets []sqlcgen.Asset, id string) (poster, backdrop *string) {
-	if _, ok := escolherAssetServido(assets, kindPoster); ok {
+	if _, ok := escolherAssetServivel(assets, kindPoster); ok {
 		u := posterPath(id)
 		poster = &u
 	}
-	if _, ok := escolherAssetServido(assets, kindFanart); ok {
+	if _, ok := escolherAssetServivel(assets, kindFanart); ok {
 		u := fanartPath(id)
 		backdrop = &u
 	}
@@ -967,7 +967,7 @@ func (s *Server) herdarFanartTemporada(ctx context.Context, e *resolver.Entidade
 	if ent.Type != tipoEntTemporada {
 		return
 	}
-	if _, ok := escolherAssetServido(assets, kindFanart); ok {
+	if _, ok := escolherAssetServivel(assets, kindFanart); ok {
 		return // it has fanart of its own: nothing to inherit
 	}
 	if serieID, ok := s.fanartDaSeriePai(ctx, ent.ID); ok {
@@ -991,7 +991,7 @@ func (s *Server) fanartDaSeriePai(ctx context.Context, seasonID string) (string,
 	if err != nil {
 		return "", false
 	}
-	if _, ok := escolherAssetServido(assets, kindFanart); !ok {
+	if _, ok := escolherAssetServivel(assets, kindFanart); !ok {
 		return "", false
 	}
 	return serieID, true
@@ -1016,7 +1016,7 @@ func stillDaEntity(assets []sqlcgen.Asset, ent sqlcgen.Entity) *string {
 // the detail (stillDaEntity) and by the card (anotarNumbering) — the same
 // custom→provider rule on both sides.
 func stillDoEpisodio(assets []sqlcgen.Asset, id string, ns map[string]any) *string {
-	if _, ok := escolherAssetServido(assets, kindStill); ok {
+	if _, ok := escolherAssetServivel(assets, kindStill); ok {
 		u := stillPath(id)
 		return &u
 	}
@@ -1424,12 +1424,7 @@ func (s *Server) getEntityPoster(w http.ResponseWriter, r *http.Request) {
 		respondErroInterno(w)
 		return
 	}
-	asset, ok := escolherAssetServido(assets, kindPoster)
-	if !ok {
-		writeError(w, http.StatusNotFound, "not_found", "pôster não encontrado")
-		return
-	}
-	s.servirBinarioAsset(w, r, ctx, asset)
+	s.servirCandidatos(w, r, ctx, candidatosOrdenados(assets, kindPoster), "pôster não encontrado")
 }
 
 // getEntityFanart handles GET /api/v1/entities/{id}/assets/fanart: it serves
@@ -1449,12 +1444,7 @@ func (s *Server) getEntityFanart(w http.ResponseWriter, r *http.Request) {
 		respondErroInterno(w)
 		return
 	}
-	asset, ok := escolherAssetServido(assets, kindFanart)
-	if !ok {
-		writeError(w, http.StatusNotFound, "not_found", "fundo não encontrado")
-		return
-	}
-	s.servirBinarioAsset(w, r, ctx, asset)
+	s.servirCandidatos(w, r, ctx, candidatosOrdenados(assets, kindFanart), "fundo não encontrado")
 }
 
 // getEntityStill handles GET /api/v1/entities/{id}/assets/still: it serves the
@@ -1475,12 +1465,7 @@ func (s *Server) getEntityStill(w http.ResponseWriter, r *http.Request) {
 		respondErroInterno(w)
 		return
 	}
-	asset, ok := escolherAssetServido(assets, kindStill)
-	if !ok {
-		writeError(w, http.StatusNotFound, "not_found", "still não encontrado")
-		return
-	}
-	s.servirBinarioAsset(w, r, ctx, asset)
+	s.servirCandidatos(w, r, ctx, candidatosOrdenados(assets, kindStill), "still não encontrado")
 }
 
 // raizesConfiaveis is the list of directories under which a poster MAY be

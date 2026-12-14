@@ -148,7 +148,7 @@ func TestDownloadMissingArtworkItemCompletoNaoTocaNada(t *testing.T) {
 	h, d := setupDownloadMissingServer(t, hostDe(t, srv.URL))
 	configurarCompletudeArtwork(t, h, kindPoster)
 	semearEntity(t, d, "e1", "movie", "Ja Completo")
-	semearAsset(t, d, "a1", "e1", kindPoster, "/x/poster.jpg")
+	semearAssetVivo(t, d, "a1", "e1", kindPoster, "poster.png")
 	// The inventory exists (a candidate is available), but it should not be touched --
 	// the item is already complete before reaching the download loop.
 	semearInventarioFanart(t, d, "e1", map[string][]provider.ArteInventario{

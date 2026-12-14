@@ -177,7 +177,7 @@ func artesPresentesDeAssets(assets []sqlcgen.Asset) map[string]bool {
 		if presentes[a.Kind] {
 			continue
 		}
-		if _, ok := escolherAssetServido(assets, a.Kind); ok {
+		if _, ok := escolherAssetServivel(assets, a.Kind); ok {
 			presentes[a.Kind] = true
 		}
 	}

@@ -458,33 +458,58 @@ func (s *Server) obterAssetDaEntity(w http.ResponseWriter, ctx context.Context, 
 	return asset, true
 }
 
-// servirBinarioAsset serves the binary of an asset (poster or gallery) with the
-// PATH-TRAVERSAL guard (caminhoSobRaizes/raizesConfiaveis) and the correct content-type.
-// 403 when the path escaped the trusted roots; 404 when the binary is gone from disk.
-// Single path shared by getEntityPoster and getAssetFile.
+// servirBinarioAsset serves the binary of ONE asset (the gallery file route) with the
+// PATH-TRAVERSAL guard and the correct content-type. Thin wrapper of servirCandidatos
+// over a single-element list.
 func (s *Server) servirBinarioAsset(w http.ResponseWriter, r *http.Request, ctx context.Context, asset sqlcgen.Asset) {
+	s.servirCandidatos(w, r, ctx, []sqlcgen.Asset{asset}, "arquivo do asset indisponivel")
+}
+
+// servirCandidatos serves the FIRST candidate whose binary can be opened, walking the
+// serving precedence (candidatosOrdenados). It is the fix for "the winners' file is gone":
+// a stale row no longer turns the whole route into a 404 when the next layer has a healthy
+// copy (ADR-0055) — measured in production, 913 entities showed a broken cover while the
+// downloaded image sat in the assets dir.
+//
+// The PATH-TRAVERSAL guard still speaks FIRST on the TOP candidate: a path outside the
+// trusted roots is a 403, never a silent 404 that would hide a poisoned row. On the
+// deeper candidates a forbidden path is simply skipped (they are fallbacks, not the
+// answer the precedence chose). 404 when no candidate can be served.
+func (s *Server) servirCandidatos(w http.ResponseWriter, r *http.Request, ctx context.Context, candidatos []sqlcgen.Asset, naoEncontrado string) {
 	raizes, err := s.raizesConfiaveis(ctx)
 	if err != nil {
 		respondErroInterno(w)
 		return
 	}
-	if !caminhoSobRaizes(asset.PathOrUri, raizes) {
-		writeError(w, http.StatusForbidden, "forbidden",
-			"o caminho do asset esta fora dos datasources conhecidos")
-		return
+	for i, asset := range candidatos {
+		if !caminhoSobRaizes(asset.PathOrUri, raizes) {
+			if i == 0 {
+				writeError(w, http.StatusForbidden, "forbidden",
+					"o caminho do asset esta fora dos datasources conhecidos")
+				return
+			}
+			continue
+		}
+		if s.servirSeAbrir(w, r, asset) {
+			return
+		}
 	}
+	writeError(w, http.StatusNotFound, "not_found", naoEncontrado)
+}
+
+// servirSeAbrir opens the binary of `asset` and serves it; false when the file cannot be
+// opened or is not a regular file (a stale row: the caller tries the next candidate).
+func (s *Server) servirSeAbrir(w http.ResponseWriter, r *http.Request, asset sqlcgen.Asset) bool {
 	limpo := filepath.Clean(asset.PathOrUri)
-	f, err := os.Open(limpo) //nolint:gosec // path validated by caminhoSobRaizes above
+	f, err := os.Open(limpo) //nolint:gosec // path validated by caminhoSobRaizes by the caller
 	if err != nil {
-		writeError(w, http.StatusNotFound, "not_found", "arquivo do asset indisponivel")
-		return
+		return false
 	}
 	defer func() { _ = f.Close() }()
 
 	info, err := f.Stat()
 	if err != nil || info.IsDir() {
-		writeError(w, http.StatusNotFound, "not_found", "arquivo do asset indisponivel")
-		return
+		return false
 	}
 	w.Header().Set("Content-Type", contentTypeImagem(limpo, f))
 	// no-cache is "revalidate before using", not "do not store": ServeContent already answers
@@ -494,6 +519,7 @@ func (s *Server) servirBinarioAsset(w http.ResponseWriter, r *http.Request, ctx 
 	// previous show's cover for days (measured, 23/nov/2026).
 	w.Header().Set("Cache-Control", "no-cache")
 	http.ServeContent(w, r, filepath.Base(limpo), info.ModTime(), f)
+	return true
 }
 
 // escolherAssetServido applies the SERVING PRECEDENCE over the assets of one kind:
@@ -520,6 +546,71 @@ func escolherAssetServido(assets []sqlcgen.Asset, kind string) (sqlcgen.Asset, b
 	default:
 		return sqlcgen.Asset{}, false
 	}
+}
+
+// assetServivel says whether the binary of an asset can be READ right now. A remote
+// origin URL (http/https) is always servable — the image proxy resolves it — while a
+// filesystem path has to exist and to be a regular file.
+//
+// It is the READ side of ADR-0055 ("a file that is gone is not an asset"). Measured in
+// production on 5/dec/2026: of 1 485 entities with an origin='local' poster, 1 129
+// pointed at a folder that no longer existed, and 913 of those had a healthy
+// origin='external' copy sitting in the assets dir — the stale row WON the serving
+// precedence, so the screen showed a broken cover while the good image was on disk.
+func assetServivel(a sqlcgen.Asset) bool {
+	if a.PathOrUri == "" {
+		return false
+	}
+	if strings.HasPrefix(a.PathOrUri, "http://") || strings.HasPrefix(a.PathOrUri, "https://") {
+		return true
+	}
+	info, err := os.Stat(a.PathOrUri)
+	return err == nil && !info.IsDir()
+}
+
+// assetsServiveis drops the assets whose binary is gone (ADR-0055). Order is preserved,
+// so the precedence layers keep their meaning.
+func assetsServiveis(assets []sqlcgen.Asset) []sqlcgen.Asset {
+	out := make([]sqlcgen.Asset, 0, len(assets))
+	for _, a := range assets {
+		if assetServivel(a) {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// escolherAssetServivel is escolherAssetServido applied over the assets that still have
+// a binary. It is what every caller that DECIDES what the screen shows (poster_url,
+// backdrop_url, still, has_poster) or what the materialization writes uses;
+// escolherAssetServido stays pure and keeps its own unit tests.
+func escolherAssetServivel(assets []sqlcgen.Asset, kind string) (sqlcgen.Asset, bool) {
+	return escolherAssetServido(assetsServiveis(assets), kind)
+}
+
+// candidatosOrdenados returns the assets of `kind` in the ORDER the serving precedence
+// defines (preferred -> user -> local -> external -> base), at most one per layer — the
+// same selection escolherAssetServido makes, exposed as a LIST so the binary serving can
+// fall through a stale layer to the next one (ADR-0055). PURE.
+func candidatosOrdenados(assets []sqlcgen.Asset, kind string) []sqlcgen.Asset {
+	c := coletarCandidatos(assets, kind)
+	out := make([]sqlcgen.Asset, 0, 5)
+	vistos := map[string]bool{}
+	// `base` is a COPY of one of the layers above (the first asset of any origin, the last
+	// defence before the 404), so the list is deduplicated by id.
+	for _, par := range []struct {
+		tem bool
+		a   sqlcgen.Asset
+	}{
+		{c.temP, c.preferida}, {c.temU, c.user}, {c.temL, c.local}, {c.temE, c.external}, {c.temBase, c.base},
+	} {
+		if !par.tem || vistos[par.a.ID] {
+			continue
+		}
+		vistos[par.a.ID] = true
+		out = append(out, par.a)
+	}
+	return out
 }
 
 // candidatosAsset keeps the candidates per precedence layer while the slice is swept
