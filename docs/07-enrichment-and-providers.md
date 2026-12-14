@@ -165,6 +165,13 @@ the bootstrap environment variable, through the new `internal/integration` packa
 (`Descriptor`+`Registry`, capability-optional, the same mold as
 `provider.Registry`).
 
+Every provider that takes a credential is registered there — TMDB, TheTVDB,
+fanart.tv and AcoustID — so none of them needs the container environment to be
+edited. The providers are built at **boot**: a credential saved in the screen
+applies on the next start of the container (the form says so after saving), and an
+empty field falls back to the environment variable, which is what a fresh
+deployment has.
+
 ## Open decisions (see [11](11-open-decisions.md))
 
 - Rate-limit/cache strategy per provider.
