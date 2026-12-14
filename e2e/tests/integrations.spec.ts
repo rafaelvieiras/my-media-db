@@ -85,14 +85,12 @@ test("full journey: list, configure, clear and the badge reflects each step", as
   // not the reading of the listing).
   await page.getByRole("link", { name: "Back to integrations" }).click();
   await expect(page).toHaveURL(/\/dashboard\/integrations$/);
-  await expect(
-    page.getByRole("link", { name: /TMDB/ }).getByText("Configured"),
-  ).toBeVisible();
+  await expect(cardTmdb.getByText("Configured")).toBeVisible();
 
   // Back to the detail and click Clear: it sends null, the field goes back to
   // origem:"nenhum" (no env var set in the e2e process) -- the caption and the
   // Clear button disappear, and the badge in the list goes back to "Not configured".
-  await page.getByRole("link", { name: /TMDB/ }).click();
+  await cardTmdb.click();
   await expect(page).toHaveURL(/\/dashboard\/integrations\/tmdb$/);
   await page.getByRole("button", { name: "Clear" }).click();
   await page.getByRole("button", { name: "Save" }).click();
@@ -103,9 +101,7 @@ test("full journey: list, configure, clear and the badge reflects each step", as
   await expect(page.getByRole("button", { name: "Clear" })).toHaveCount(0);
 
   await page.getByRole("link", { name: "Back to integrations" }).click();
-  await expect(
-    page.getByRole("link", { name: /TMDB/ }).getByText("Not configured"),
-  ).toBeVisible();
+  await expect(cardTmdb.getByText("Not configured")).toBeVisible();
 });
 
 test("unknown slug shows the error state", async ({ page }) => {
