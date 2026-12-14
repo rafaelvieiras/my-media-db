@@ -240,13 +240,20 @@ func opcoesServer(database *db.DB) ([]server.Option, error) {
 	opts := opcoesBusca(database)
 
 	// Foundation of integrations configurable through the UI/database
-	// (ADR-0023): registers the TMDB field schema in the Registry consumed by
-	// GET/PUT /api/v1/integrations. Only TMDB in this delivery -- TVDB/
-	// fanart.tv keep going through the env var directly (out of scope, see the
-	// ADR). AcoustID: registers its field schema (client key) in the same
-	// Registry -- the Integrations UI inherits the entry "for free" through the
-	// generic dynamic form, with no dedicated screen code.
-	opts = append(opts, server.WithIntegrations(tmdb.NovoDescriptorIntegracao(), acoustid.NovoDescriptorIntegracao()))
+	// (ADR-0023): registers the field schema of every provider that takes a
+	// credential in the Registry consumed by GET/PUT /api/v1/integrations --
+	// TMDB, TheTVDB, fanart.tv and AcoustID. Before this, TVDB and fanart.tv
+	// read os.Getenv directly at boot, so the Integrations screen could not see
+	// them nor override them: the owner had to edit the container environment to
+	// change a key the UI already documents for TMDB. The Integrations UI
+	// inherits each entry "for free" through the generic dynamic form, with no
+	// dedicated screen code.
+	opts = append(opts, server.WithIntegrations(
+		tmdb.NovoDescriptorIntegracao(),
+		tvdb.NovoDescriptorIntegracao(),
+		fanarttv.NovoDescriptorIntegracao(),
+		acoustid.NovoDescriptorIntegracao(),
+	))
 
 	// CODEC registry (ADR-0024): always populated, regardless of credential, it
 	// only enables the capability of INTERPRETING an already cached payload
@@ -346,11 +353,10 @@ func opcoesBusca(database *db.DB) []server.Option {
 
 // provedoresReais builds the real providers whose credentials are configured
 // (TMDB and/or TheTVDB), in the default priority order. Empty when none exists.
-// TMDB resolves the credential through integration.Resolver (ADR-0023): the
-// database (integration_config) takes PRECEDENCE over the env var -- the same
-// result as before when the database is empty (it falls back to the env var),
-// but already reading through the new layer. TVDB/fanart.tv did NOT migrate in
-// this delivery (out of scope) -- they keep going through os.Getenv directly.
+// EVERY credential resolves through integration.Resolver (ADR-0023): the database
+// (integration_config) takes PRECEDENCE over the env var -- the same result as before
+// when the database is empty (it falls back to the env var), but through the layer the
+// Integrations screen writes to.
 func provedoresReais(ctx context.Context, resolver *integration.Resolver) []provider.Provider {
 	var provs []provider.Provider
 
@@ -365,17 +371,19 @@ func provedoresReais(ctx context.Context, resolver *integration.Resolver) []prov
 		provs = append(provs, tmdb.New(credTmdb, nil, ""))
 	}
 
-	credTvdb := tvdb.Credencial{APIKey: os.Getenv("MYMEDIADB_TTDB_API_KEY")}
+	descTvdb := tvdb.NovoDescriptorIntegracao()
+	credTvdb := tvdb.Credencial{APIKey: resolver.Valores(ctx, descTvdb.Slug(), descTvdb.Campos())["api_key"]}
 	if credTvdb.Configurada() {
 		log.Printf("mymediadb: busca externa TheTVDB habilitada")
 		provs = append(provs, tvdb.New(credTvdb, nil, ""))
 	}
 
 	// fanart.tv: provider DEDICATED TO ARTWORK (never a search source). It enters
-	// the registry by capability (ArteProvider) when the PERSONAL key is in the
-	// environment; without it, it is silently omitted (zero regression). The key only
-	// comes from the env, never hardcoded.
-	credFanart := fanarttv.Credencial{APIKey: os.Getenv("MYMEDIADB_FANARTTV_API_KEY")}
+	// the registry by capability (ArteProvider) when the PERSONAL key is configured
+	// (database over env, ADR-0023); without it, it is silently omitted (zero
+	// regression). The key is never hardcoded.
+	descFanart := fanarttv.NovoDescriptorIntegracao()
+	credFanart := fanarttv.Credencial{APIKey: resolver.Valores(ctx, descFanart.Slug(), descFanart.Campos())["api_key"]}
 	if credFanart.Configurada() {
 		log.Printf("mymediadb: enriquecimento de arte fanart.tv habilitado")
 		provs = append(provs, fanarttv.New(credFanart, nil, ""))
