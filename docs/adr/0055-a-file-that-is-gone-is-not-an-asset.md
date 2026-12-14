@@ -15,15 +15,26 @@ base`, and it was a pure decision over the rows: it never asked whether the file
 opened. A stale `local` row therefore beat a healthy `external` one, and the route answered
 `404` while the good image sat in the assets dir.
 
-Measured in production on 5/dec/2026:
+Measured in production on 13/dec/2026, on the database BACKUP taken right before the
+first run of the corrected sweep:
 
 - The catalog holds 4 488 `poster` rows: 1 485 `origin='local'` and 3 003
-  `origin='external'`. Every `external` row is a readable file; of the `local` ones,
-  **776 point at a path that does not exist** — all of them under the legacy share
-  `/media/antigo`, which is not even mounted anymore (`/mnt/user/media/antigo` is gone).
-- **749** of those 776 entities still have a live `origin='external'` poster, i.e. the
-  screen was broken by PRECEDENCE while the good image sat in the assets dir. The other
-  **27** have no readable poster at all and need a new download.
+  `origin='external'`. Every `external` row is a readable file, and **1 483 of the 1 485
+  `local` rows are readable too** — only **2** pointed at a file that no longer existed
+  (`007 Contra GoldenEye` and `Resident Evil 3 - A Extinção`, both from the legacy tree).
+- Both of those 2 still had a live `origin='external'` poster, so the screen was broken by
+  PRECEDENCE while the good image sat in the assets dir — that is the defect this ADR
+  fixes, and the reason the fallback is worth having.
+- The daily job's `17 falhas` were NOT 17 dead posters: the first one was the ghost
+  rename (this ADR), the rest were the destination findings of ADR-0049/#168 (a folder
+  that is a library root, or a work split across sibling folders).
+
+A correction worth recording: the first measurement of this ADR claimed 776 dead rows and
+913 affected screens. It was wrong — the check mapped `/media/antigo/…` to
+`/mnt/user/media/antigo/…` on the host, while the container mounts `/media/antigo` FROM
+`/mnt/user/media`. Every legacy path therefore looked missing. **Map the container path to
+the host path the container actually uses before counting**, and prefer counting on a
+backup when the answer justifies a change.
 - The daily `midias_faltantes` job reported, every day, `0 artes materializadas, 22 NFOs
 gravados, 17 falhas (primeira: … poster: rename /media/antigo/…/poster.jpg
 /media/videos/…/poster.jpg: no such file or directory)`: it was trying to **rename** the
