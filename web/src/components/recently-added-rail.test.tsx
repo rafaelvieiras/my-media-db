@@ -40,7 +40,7 @@ afterEach(() => {
 })
 
 describe('RecentlyAddedRail', () => {
-  it('fetches with sort=-created_at/owned=true/limit=10 and renders the real items', async () => {
+  it('fetches with sort=-added_at/owned=true/limit=10 and renders the real items', async () => {
     const items = [
       card({ id: 'a', title: 'Matrix', type: 'movie' }),
       card({ id: 'b', title: 'Duna', type: 'movie' }),
@@ -57,7 +57,7 @@ describe('RecentlyAddedRail', () => {
     const url = new URL(fetchMock.mock.calls[0][0] as string, 'http://x')
     expect(url.pathname).toBe('/api/v1/entities')
     expect(url.searchParams.get('type')).toBe('movie')
-    expect(url.searchParams.get('sort')).toBe('-created_at')
+    expect(url.searchParams.get('sort')).toBe('-added_at')
     expect(url.searchParams.get('owned')).toBe('true')
     expect(url.searchParams.get('limit')).toBe('10')
   })

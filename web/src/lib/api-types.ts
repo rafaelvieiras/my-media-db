@@ -3220,8 +3220,8 @@ export interface operations {
         limit?: number
         /** @description Page offset (default 0). */
         offset?: number
-        /** @description Sorting — by title `title` (asc, default) or `-title` (desc), or by creation date `-created_at` (most recent first, briefing 0109 — feeds the "recently added" carousels on the home page). */
-        sort?: 'title' | '-title' | '-created_at'
+        /** @description Sorting — by title `title` (asc, default) or `-title` (desc), by entity creation date `-created_at` (most recent first, briefing 0109), or by file ARRIVAL `-added_at` (newest present file of the item first — what the "recently added" carousels of the home page mean, ADR-0058: an entity created weeks ago whose file landed yesterday leads the rail). */
+        sort?: 'title' | '-title' | '-created_at' | '-added_at'
         /** @description Requested language (BCP-47/TMDB code, e.g. `pt-BR`). Absent = primary language from settings. Outside the allowed set → 400. In the list, it validates the contract; the cards serve the neutral title (per-language resolution belongs to the detail page). */
         lang?: components['parameters']['LangQuery']
       }

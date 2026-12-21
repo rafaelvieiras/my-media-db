@@ -347,10 +347,11 @@ export interface EntityListParams {
   owned?: boolean
   limit?: number
   offset?: number
-  // '-created_at': most recent first — it feeds the
-  // "adicionados recentemente" carousels of the home. Absent/'title' keeps the default
-  // (ordering by title).
-  sort?: 'title' | '-title' | '-created_at'
+  // '-added_at': newest present FILE first — it feeds the "adicionados recentemente"
+  // carousels of the home (ADR-0058). '-created_at' orders by when the ENTITY was
+  // created (a different thing: an old work whose file landed yesterday is 'added').
+  // Absent/'title' keeps the default (ordering by title).
+  sort?: 'title' | '-title' | '-created_at' | '-added_at'
 }
 
 export async function listEntities(

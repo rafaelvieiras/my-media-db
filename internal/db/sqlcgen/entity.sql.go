@@ -1255,6 +1255,137 @@ func (q *Queries) ListarEntityCards(ctx context.Context, arg ListarEntityCardsPa
 	return items, nil
 }
 
+const listarEntityCardsAdicionados = `-- name: ListarEntityCardsAdicionados :many
+WITH RECURSIVE arvore(ancestor_id, descendant_id) AS (
+    SELECT parent_id, child_id FROM entity_relation
+    UNION
+    SELECT a.ancestor_id, er.child_id FROM arvore a JOIN entity_relation er ON er.parent_id = a.descendant_id
+)
+SELECT
+    cards.id, cards.type, cards.title, cards.status, cards.owned, cards.file_count,
+    cards.match_confidence, cards.has_poster, cards.completeness_complete, cards.completeness_missing_json
+FROM (
+    SELECT
+        e.id, e.type, e.title, e.status,
+        EXISTS (
+            SELECT 1 FROM media_file m WHERE m.entity_id = e.id AND m.state = 'present'
+            UNION ALL
+            SELECT 1 FROM media_file_entity mfe JOIN media_file mf ON mf.id = mfe.media_file_id
+                WHERE mfe.entity_id = e.id AND mf.state = 'present'
+            UNION ALL
+            SELECT 1 FROM arvore t JOIN media_file m ON m.entity_id = t.descendant_id AND m.state = 'present'
+                WHERE t.ancestor_id = e.id
+        ) AS owned,
+        (SELECT COUNT(*) FROM (
+            SELECT m.id FROM media_file m WHERE m.entity_id = e.id
+            UNION ALL
+            SELECT DISTINCT mfe.media_file_id FROM media_file_entity mfe WHERE mfe.entity_id = e.id
+        )) AS file_count,
+        (SELECT MAX(m.match_confidence) FROM media_file m WHERE m.entity_id = e.id) AS match_confidence,
+        EXISTS (SELECT 1 FROM asset a WHERE a.entity_id = e.id AND a.kind = 'poster') AS has_poster,
+        ecc.complete AS completeness_complete,
+        ecc.missing_json AS completeness_missing_json,
+        (SELECT MAX(m.created_at) FROM (
+            SELECT mf.created_at FROM media_file mf WHERE mf.entity_id = e.id AND mf.state = 'present'
+            UNION ALL
+            SELECT mf.created_at FROM media_file_entity mfe JOIN media_file mf ON mf.id = mfe.media_file_id
+                WHERE mfe.entity_id = e.id AND mf.state = 'present'
+            UNION ALL
+            SELECT mf.created_at FROM arvore t JOIN media_file mf ON mf.entity_id = t.descendant_id
+                WHERE t.ancestor_id = e.id AND mf.state = 'present'
+        ) m) AS added_at,
+        e.created_at AS entidade_criada_em
+    FROM entity e
+    LEFT JOIN entity_catalog_completeness ecc ON ecc.entity_id = e.id
+    WHERE e.type NOT IN ('season', 'episode')
+      AND (?1 IS NULL OR e.type = ?1)
+      AND (?2 IS NULL
+           OR (
+                EXISTS (SELECT 1 FROM media_file m WHERE m.entity_id = e.id AND m.state = 'present')
+                OR EXISTS (SELECT 1 FROM arvore t JOIN media_file m ON m.entity_id = t.descendant_id AND m.state = 'present'
+                    WHERE t.ancestor_id = e.id)
+              ) = ?2)
+) cards
+ORDER BY cards.added_at IS NULL, cards.added_at DESC, cards.entidade_criada_em DESC, cards.id
+LIMIT ?4 OFFSET ?3
+`
+
+type ListarEntityCardsAdicionadosParams struct {
+	Type   interface{}
+	Owned  interface{}
+	Offset int64
+	Limit  int64
+}
+
+type ListarEntityCardsAdicionadosRow struct {
+	ID                      string
+	Type                    string
+	Title                   string
+	Status                  string
+	Owned                   bool
+	FileCount               int64
+	MatchConfidence         interface{}
+	HasPoster               bool
+	CompletenessComplete    sql.NullInt64
+	CompletenessMissingJson sql.NullString
+}
+
+// Same columns and filters as ListarEntityCardsRecentes, but the order key is the
+// ARRIVAL of the newest present FILE of the item (ADR-0058), not the creation of the
+// entity row. "Adicionados recentemente" answers "what landed in the library lately".
+// The two diverge all the time. Measured in production on 21/dez/2026:
+//
+//	007 Contra GoldenEye: entity created 17/nov 14:03, file first seen 10/dez 04:05;
+//	Resident Evil 3: entity 17/nov 14:20, file 25/nov 04:05;
+//	Mortal Kombat (1995): entity 06/dez 14:56 -- it led the rail even though its file
+//	was NOT the newest one in the library.
+//
+// The arrival is MAX(media_file.created_at) over every present file that belongs to the
+// item: attached directly (media_file.entity_id), through the junction
+// (media_file_entity), or to a DESCENDANT of the item's tree (arvore) -- the same three
+// paths the owned column already unions, so a series counts its episodes and an artist
+// counts its tracks.
+// Ties (a whole scan batch lands in the same minute) fall back to the entity creation and
+// then to the id, so the page is stable -- never to insertion order.
+func (q *Queries) ListarEntityCardsAdicionados(ctx context.Context, arg ListarEntityCardsAdicionadosParams) ([]ListarEntityCardsAdicionadosRow, error) {
+	rows, err := q.db.QueryContext(ctx, listarEntityCardsAdicionados,
+		arg.Type,
+		arg.Owned,
+		arg.Offset,
+		arg.Limit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListarEntityCardsAdicionadosRow{}
+	for rows.Next() {
+		var i ListarEntityCardsAdicionadosRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Type,
+			&i.Title,
+			&i.Status,
+			&i.Owned,
+			&i.FileCount,
+			&i.MatchConfidence,
+			&i.HasPoster,
+			&i.CompletenessComplete,
+			&i.CompletenessMissingJson,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listarEntityCardsDesc = `-- name: ListarEntityCardsDesc :many
 WITH RECURSIVE arvore(ancestor_id, descendant_id) AS (
     SELECT parent_id, child_id FROM entity_relation

@@ -912,3 +912,97 @@ func bytesEqual(a, b []byte) bool {
 	}
 	return true
 }
+
+// definirCreatedAtMediaFile forces the arrival timestamp of ONE media_file row: it is
+// the column the "-added_at" order reads (ADR-0058).
+func definirCreatedAtMediaFile(t *testing.T, d *db.DB, id, createdAt string) {
+	t.Helper()
+	if _, err := d.Write.ExecContext(context.Background(),
+		"UPDATE media_file SET created_at = ? WHERE id = ?", createdAt, id); err != nil {
+		t.Fatalf("definirCreatedAtMediaFile(%s=%s): %v", id, createdAt, err)
+	}
+}
+
+// TestListEntitiesSortAddedAtDesc covers sort=-added_at (ADR-0058): the home "recently
+// added" carousel orders by when a FILE of the item ARRIVED in the library, not by when
+// the entity row was created. In production those diverge all the time — `007 Contra
+// GoldenEye` had its entity created 17/nov and the file arrived 10/dez, so it never
+// appeared in the rail, while an entity created later but with an older file led it.
+//
+// The seeding inverts the two orders on purpose: entity creation = A < B < C, file
+// arrival = B < C < A. By arrival the rail is A, C, B; by creation it is C, B, A.
+func TestListEntitiesSortAddedAtDesc(t *testing.T) {
+	h, d := setupEntitiesServer(t)
+	semearEntity(t, d, "id-a", "movie", "Alfa")
+	definirCreatedAt(t, d, "id-a", "2026-01-01T00:00:00.000Z")
+	semearFile(t, d, "fa", "id-a", "/lib/alfa.mkv", "present", 1, "")
+	definirCreatedAtMediaFile(t, d, "fa", "2026-06-01T00:00:00.000Z")
+
+	semearEntity(t, d, "id-b", "movie", "Beta")
+	definirCreatedAt(t, d, "id-b", "2026-03-01T00:00:00.000Z")
+	semearFile(t, d, "fb", "id-b", "/lib/beta.mkv", "present", 1, "")
+	definirCreatedAtMediaFile(t, d, "fb", "2026-02-01T00:00:00.000Z")
+
+	semearEntity(t, d, "id-c", "movie", "Gama")
+	definirCreatedAt(t, d, "id-c", "2026-05-01T00:00:00.000Z")
+	semearFile(t, d, "fc", "id-c", "/lib/gama.mkv", "present", 1, "")
+	definirCreatedAtMediaFile(t, d, "fc", "2026-04-01T00:00:00.000Z")
+
+	rec := do(t, h, http.MethodGet, "/api/v1/entities?sort=-added_at", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, quero 200 (corpo=%s)", rec.Code, rec.Body.String())
+	}
+	out := decodeList(t, rec.Body.Bytes())
+	gotIDs := []string{out.Items[0].ID, out.Items[1].ID, out.Items[2].ID}
+	wantIDs := []string{"id-a", "id-c", "id-b"} // jun > abr > fev (chegada do arquivo)
+	for i := range wantIDs {
+		if gotIDs[i] != wantIDs[i] {
+			t.Fatalf("sort=-added_at = %v, quero %v", gotIDs, wantIDs)
+		}
+	}
+
+	// The rail's real query: type + owned + limit 2 -> the two newest ARRIVALS.
+	recRail := do(t, h, http.MethodGet, "/api/v1/entities?type=movie&owned=true&sort=-added_at&limit=2", nil)
+	outRail := decodeList(t, recRail.Body.Bytes())
+	if len(outRail.Items) != 2 || outRail.Items[0].ID != "id-a" || outRail.Items[1].ID != "id-c" {
+		t.Fatalf("limit=2 = %+v, quero [id-a,id-c]", outRail.Items)
+	}
+
+	// -created_at keeps meaning ENTITY creation: C > B > A.
+	recCri := do(t, h, http.MethodGet, "/api/v1/entities?sort=-created_at", nil)
+	outCri := decodeList(t, recCri.Body.Bytes())
+	gotCri := []string{outCri.Items[0].ID, outCri.Items[1].ID, outCri.Items[2].ID}
+	wantCri := []string{"id-c", "id-b", "id-a"}
+	for i := range wantCri {
+		if gotCri[i] != wantCri[i] {
+			t.Fatalf("sort=-created_at = %v, quero %v (criação da entity segue sendo isso)", gotCri, wantCri)
+		}
+	}
+}
+
+// TestListEntitiesSortAddedAtViaArvore: the arrival of a DESCENDANT'S file counts for
+// the ancestor — the same rollout the `owned` column already does (ADR-0058). A series
+// whose episode file arrived last leads the `-added_at` rail even though its entity row
+// is the oldest, and the artist whose track arrived even later leads over both.
+func TestListEntitiesSortAddedAtViaArvore(t *testing.T) {
+	h, d := setupEntitiesServer(t)
+	semearEntity(t, d, "id-s", "tv", "Serie Velha")
+	definirCreatedAt(t, d, "id-s", "2026-01-01T00:00:00.000Z")
+	semearEntity(t, d, "id-s1", "season", "Temporada 1")
+	semearEntity(t, d, "id-e1", "episode", "Ep 1")
+	ligarFilhoOrdenado(t, d, "r1", "id-s", "id-s1", "tv_season", 1)
+	ligarFilhoOrdenado(t, d, "r2", "id-s1", "id-e1", "tv_episode", 1)
+	semearFile(t, d, "fs", "id-e1", "/lib/serie/e1.mkv", "present", 1, "")
+	definirCreatedAtMediaFile(t, d, "fs", "2026-07-01T00:00:00.000Z")
+
+	semearEntity(t, d, "id-x", "tv", "Serie Nova")
+	definirCreatedAt(t, d, "id-x", "2026-06-01T00:00:00.000Z")
+	semearFile(t, d, "fx", "id-x", "/lib/nova/e1.mkv", "present", 1, "")
+	definirCreatedAtMediaFile(t, d, "fx", "2026-02-01T00:00:00.000Z")
+
+	rec := do(t, h, http.MethodGet, "/api/v1/entities?type=tv&owned=true&sort=-added_at", nil)
+	out := decodeList(t, rec.Body.Bytes())
+	if len(out.Items) != 2 || out.Items[0].ID != "id-s" || out.Items[1].ID != "id-x" {
+		t.Fatalf("type=tv&owned=true&sort=-added_at = %+v, quero [id-s,id-x] (arquivo do episódio conta para a série)", out.Items)
+	}
+}

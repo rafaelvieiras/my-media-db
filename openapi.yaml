@@ -81,13 +81,16 @@ paths:
         - name: sort
           in: query
           description: >
-            Sorting — by title `title` (asc, default) or `-title` (desc), or
-            by creation date `-created_at` (most recent first, briefing
-            0109 — feeds the "recently added" carousels on the home page).
+            Sorting — by title `title` (asc, default) or `-title` (desc), by
+            entity creation date `-created_at` (most recent first, briefing
+            0109), or by file ARRIVAL `-added_at` (newest present file of the
+            item first — what the "recently added" carousels of the home page
+            mean, ADR-0058: an entity created weeks ago whose file landed
+            yesterday leads the rail).
           required: false
           schema:
             type: string
-            enum: [title, -title, -created_at]
+            enum: [title, -title, -created_at, -added_at]
             default: title
         - $ref: "#/components/parameters/LangQuery"
       responses:
