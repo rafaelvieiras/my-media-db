@@ -20,7 +20,9 @@ const ITENS_POR_CARROSSEL = 10
 // it fires ITS OWN useQuery, independent of any
 // other instance — an explicit requirement of the owner ("each slide should fetch
 // separately"), not a parent that fetches everything at once and distributes. It sorts
-// by created_at desc (`sort: '-created_at'`), up to 10 items, only what is IN THE
+// by the ARRIVAL of the newest file (`sort: '-added_at'`, ADR-0058) — not by the
+// entity's created_at: an old work whose file landed yesterday belongs at the front of
+// "recently added" and was missing from it. Up to 10 items, only what is IN THE
 // library (`owned: true`). It reuses the PosterCard already used by the grid
 // (same EntityCard, same ownership/review badges) and the shadcn Carousel
 // (embla) — without new cards nor a carousel written from scratch.
@@ -42,7 +44,7 @@ export function RecentlyAddedRail({
   const t = useT()
   const { data, isPending, isError, isSuccess, error } = useQuery(
     entitiesQueryOptions(
-      { type, sort: '-created_at', limit: ITENS_POR_CARROSSEL, owned: true },
+      { type, sort: '-added_at', limit: ITENS_POR_CARROSSEL, owned: true },
       lang,
     ),
   )

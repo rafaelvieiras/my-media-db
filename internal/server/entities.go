@@ -296,6 +296,18 @@ func (s *Server) listarCards(ctx context.Context, tipo, owned any, limit, offset
 			out[i] = sqlcgen.ListarEntityCardsRow(r)
 		}
 		return out, nil
+	case sortAdicionadoDesc:
+		rows, err := s.leitura().ListarEntityCardsAdicionados(ctx, sqlcgen.ListarEntityCardsAdicionadosParams{
+			Type: tipo, Owned: owned, Limit: limit, Offset: offset,
+		})
+		if err != nil {
+			return nil, err
+		}
+		out := make([]sqlcgen.ListarEntityCardsRow, len(rows))
+		for i, r := range rows {
+			out[i] = sqlcgen.ListarEntityCardsRow(r)
+		}
+		return out, nil
 	default:
 		return s.leitura().ListarEntityCards(ctx, sqlcgen.ListarEntityCardsParams{
 			Type: tipo, Owned: owned, Limit: limit, Offset: offset,
@@ -1588,21 +1600,25 @@ func parseOwnedFiltro(w http.ResponseWriter, q url.Values) (any, bool) {
 }
 
 // sortModo enumerates the accepted values of ?sort= in GET /api/v1/entities:
-// the two historical orderings by title plus the `-created_at` ("recently
-// added"). Each mode maps to ONE sqlc query in listarCards (sqlc cannot bind a
-// parameter inside ORDER BY).
+// the two historical orderings by title, `-created_at` (when the ENTITY entered
+// the catalog) and `-added_at` (when a FILE of it arrived in the library — what
+// the "Adicionados recentemente" carousel of the home means, ADR-0058). Each
+// mode maps to ONE sqlc query in listarCards (sqlc cannot bind a parameter
+// inside ORDER BY).
 type sortModo int
 
 const (
-	sortTituloAsc   sortModo = iota // default: sort absent, "title" or "title_asc"
-	sortTituloDesc                  // "-title" or "title_desc"
-	sortCriacaoDesc                 // "-created_at": only the DESC direction is requested
+	sortTituloAsc      sortModo = iota // default: sort absent, "title" or "title_asc"
+	sortTituloDesc                     // "-title" or "title_desc"
+	sortCriacaoDesc                    // "-created_at": only the DESC direction is requested
+	sortAdicionadoDesc                 // "-added_at": newest present file first (ADR-0058)
 )
 
-// parseSort reads sort=title|-title|-created_at. The default (absent/"title")
-// is title ascending; "-title"/"title_desc" is title descending; "-created_at"
-// is creation descending — there is no ascending variant ("oldest first" was not
-// requested). Any other value => 400.
+// parseSort reads sort=title|-title|-created_at|-added_at. The default
+// (absent/"title") is title ascending; "-title"/"title_desc" is title
+// descending; "-created_at" is when the entity row was created; "-added_at" is
+// when the newest present file of the item arrived (ADR-0058) — neither has an
+// ascending variant ("oldest first" was not requested). Any other value => 400.
 func parseSort(w http.ResponseWriter, q url.Values) (sortModo, bool) {
 	switch q.Get("sort") {
 	case "", "title", "title_asc":
@@ -1611,8 +1627,10 @@ func parseSort(w http.ResponseWriter, q url.Values) (sortModo, bool) {
 		return sortTituloDesc, true
 	case "-created_at":
 		return sortCriacaoDesc, true
+	case "-added_at":
+		return sortAdicionadoDesc, true
 	default:
-		writeError(w, http.StatusBadRequest, "invalid_query", "sort inválido (use title, -title ou -created_at)")
+		writeError(w, http.StatusBadRequest, "invalid_query", "sort inválido (use title, -title, -created_at ou -added_at)")
 		return sortTituloAsc, false
 	}
 }
