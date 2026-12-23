@@ -298,7 +298,12 @@ func (s *Servico) mesclarTvdbCruzado(ctx context.Context, entityID, source strin
 // re-import that follows calls recasarArquivosPendentes, which re-links them by number
 // against the new tree.
 func (s *Servico) DescartarArvoreSerie(ctx context.Context, serieID string) error {
-	q := s.escrita()
+	return descartarArvoreSerie(ctx, s.escrita(), serieID)
+}
+
+// descartarArvoreSerie is the body of DescartarArvoreSerie over a Queries bound to an
+// arbitrary DBTX (the pool or an open transaction — see TrocarIdentidade).
+func descartarArvoreSerie(ctx context.Context, q *sqlcgen.Queries, serieID string) error {
 	temporadas, err := q.ListarRelacoesFilhas(ctx, serieID)
 	if err != nil {
 		return err

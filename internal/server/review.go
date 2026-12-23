@@ -199,39 +199,36 @@ func (s *Server) aplicarIdentidadeExterna(w http.ResponseWriter, ctx context.Con
 
 	langs, err := s.idiomasPermitidos(ctx, w)
 	if err != nil {
+		log.Printf("review: corrigir %s: idiomas permitidos: %v", id, err)
 		return false
 	}
-	// The new identity WINS: the ids of the OTHER sources belonged to the previous
-	// (wrong) identity and must not survive a correction -- see the comment of
-	// AplicarIdentidadeExclusiva. The enrichment right below writes back whatever
-	// cross-id it can resolve.
-	if err := s.enrich.AplicarIdentidadeExclusiva(ctx, id, source, sourceID); err != nil {
+	// PREFLIGHT: the source must deliver the detail of the NEW identity before ANYTHING is
+	// destroyed. A failure here (source down, id that does not exist) answers 502 and the
+	// entity stays exactly as it was — previously the destructive steps ran first, so a
+	// failing provider left the item without identity-derived data.
+	if err := s.enrich.ValidarIdentidade(ctx, source, sourceID, tipo, langs); err != nil {
+		log.Printf("review: corrigir %s: validar %s/%s: %v", id, source, sourceID, err)
+		respondFonteIndisponivel(w)
+		return false
+	}
+	// A manual identity change is a RESET of what was derived from the previous one: the new
+	// identity (the ids of the OTHER sources belonged to the previous, wrong identity), the
+	// downloaded artwork and cached payloads (enrich.InvalidarDerivados), the exported-NFO
+	// memory and — for a series — the old season/episode tree (enrich.DescartarArvoreSerie).
+	// All THREE go in ONE transaction (enrich.TrocarIdentidade): a failure in the middle used
+	// to leave a body with no owner — new identity, artwork and cache gone, old release_date
+	// and a half-deleted tree (measured in production, 23/dez/2026).
+	// The files stay: they hang on the series, and the re-import re-links them by number.
+	if err := s.enrich.TrocarIdentidade(ctx, id, source, sourceID, tipo == "tv"); err != nil {
+		log.Printf("review: corrigir %s: trocar identidade: %v", id, err)
 		respondErroInterno(w)
 		return false
 	}
-	// A manual identity change is a RESET of what was derived from the previous one. FIRST the
-	// data that would pass for the new identity: the downloaded artwork, the cached external
-	// payloads and the exported-NFO memory (see enrich.InvalidarDerivados) -- measured in
-	// production: without this the folder kept the previous show's poster.jpg/fanart.jpg and
-	// the NFOs kept naming its episodes, while the completeness said "complete" and no job
-	// ever rewrote them.
-	if err := s.enrich.InvalidarDerivados(ctx, id); err != nil {
-		respondErroInterno(w)
-		return false
-	}
-	// Then the season/episode tree: it described the other show, so it goes away before the
-	// new tree is imported (otherwise both sets live inside the same seasons -- see
-	// enrich.DescartarArvoreSerie). The files stay: they hang on the series, and the
-	// re-import re-links them by number.
-	if tipo == "tv" {
-		if err := s.enrich.DescartarArvoreSerie(ctx, id); err != nil {
-			respondErroInterno(w)
-			return false
-		}
-	}
-	// force=true: the owner asked for this identity, so nothing from the previous one is
-	// reused -- metadata, artwork and mediainfo are fetched again (same for a movie).
-	if err := s.enrich.Enriquecer(ctx, id, source, sourceID, tipo, langs, true); err != nil {
+	// The preflight just cached the new detail (external_detail, which the reset above does
+	// not touch), so force=false reuses it: nothing from the previous identity is reused and
+	// the source is not asked the same thing twice.
+	if err := s.enrich.Enriquecer(ctx, id, source, sourceID, tipo, langs, false); err != nil {
+		log.Printf("review: corrigir %s: enriquecer: %v", id, err)
 		respondFonteIndisponivel(w)
 		return false
 	}
@@ -245,6 +242,7 @@ func (s *Server) aplicarIdentidadeExterna(w http.ResponseWriter, ctx context.Con
 	// The item now has a REAL identity: the hint about the old (unresolved) state is over.
 	s.esquecerSugestao(ctx, id)
 	if err := s.finalizarRevisao(ctx, id); err != nil {
+		log.Printf("review: corrigir %s: finalizar revisao: %v", id, err)
 		respondErroInterno(w)
 		return false
 	}

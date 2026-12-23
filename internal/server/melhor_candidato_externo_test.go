@@ -223,3 +223,32 @@ func TestAutoMatchLocalNuncaDisparaBuscaDeTitulosAlternativos(t *testing.T) {
 		}
 	}
 }
+
+// TestMelhorCandidatoExterno_IdentidadeAtualNaoEmpataConsigoMesma: repeating the match on an
+// entity that ALREADY points at the winner is a re-affirmation, not a question — even when
+// another candidate of the same search also clears the threshold (same title in two
+// different years, a folder without the year). Without this, "Baixar informações faltando"
+// on an identified item (same title in two years) accused a tie, dropped the confidence to 69
+// and put it back in the review queue. A tie between the winner and ANOTHER identity stays
+// a tie.
+func TestMelhorCandidatoExterno_IdentidadeAtualNaoEmpataConsigoMesma(t *testing.T) {
+	candidatos := []provider.ResultadoExterno{
+		{Source: "tmdb", SourceID: "1001", Type: "tv", Title: "Northwind", Year: ptr("1985")},
+		{Source: "tmdb", SourceID: "1002", Type: "tv", Title: "Northwind", Year: ptr("2016")},
+	}
+	s := New("v-teste", nil, WithSearchProvider(&fakeAltProvider{nome: "tmdb", chamadas: map[string]int{}}))
+	ctx := context.Background()
+
+	cand, _, _, achou, empate := s.melhorCandidatoExternoSabendo(ctx, candidatos, "Northwind", 0, map[string]string{})
+	if !achou || cand.SourceID != "1001" || !empate {
+		t.Fatalf("sem identidade: achou=%v id=%s empate=%v, quero achou, 2875, empate=true", achou, cand.SourceID, empate)
+	}
+	cand, _, _, achou, empate = s.melhorCandidatoExternoSabendo(ctx, candidatos, "Northwind", 0, map[string]string{"tmdb": "1001"})
+	if !achou || cand.SourceID != "1001" || empate {
+		t.Errorf("identidade atual = vencedor: achou=%v id=%s empate=%v, quero achou, 2875, empate=false", achou, cand.SourceID, empate)
+	}
+	_, _, _, _, empate = s.melhorCandidatoExternoSabendo(ctx, candidatos, "Northwind", 0, map[string]string{"tmdb": "1002"})
+	if !empate {
+		t.Error("identidade atual = o OUTRO candidato: o empate tem de continuar (é outra obra)")
+	}
+}
