@@ -823,3 +823,105 @@ func TestRevisaoTrazFindingDeAttach(t *testing.T) {
 		t.Fatalf("a fila de revisão não trouxe o item com finding de attach: %v", idsDe(cards))
 	}
 }
+
+// TestCorrigirIdInexistente502NaoDestroi covers the PREFLIGHT of the manual correction: the
+// source must deliver the detail of the NEW identity before ANYTHING is destroyed. With an
+// id the source does not know the endpoint answers 502 and the entity keeps its identity,
+// its external artwork row and its cached payload. Before the preflight the identity was
+// written and the derived rows were wiped BEFORE asking the source — a failing provider
+// left the item without any of the data derived from the identity it already had.
+func TestCorrigirIdInexistente502NaoDestroi(t *testing.T) {
+	h, d := setupSearchServer(t, WithSearchProvider(fake.New("")), WithAssetsDir(t.TempDir()))
+	ctx := context.Background()
+	semearEntity(t, d, "e1", "movie", "Palpite Errado")
+	q := escrita(t, d)
+	if err := q.AtualizarExternalIds(ctx, sqlcgen.AtualizarExternalIdsParams{
+		ExternalIdsJson: nsOf(`{"tmdb":"111"}`), ID: "e1",
+	}); err != nil {
+		t.Fatalf("AtualizarExternalIds: %v", err)
+	}
+	semearAssetOrigin(t, d, "a1", "e1", kindPoster, "external", "/tmp/poster.jpg", "")
+	if _, err := q.UpsertMediaExternal(ctx, sqlcgen.UpsertMediaExternalParams{
+		ID: "me1", EntityID: "e1", Source: "tmdb", SourceID: nsOf("111"), PayloadJson: nsOf(`{"x":1}`),
+	}); err != nil {
+		t.Fatalf("UpsertMediaExternal: %v", err)
+	}
+
+	rec := do(t, h, http.MethodPost, "/api/v1/entities/e1/correct", map[string]string{"source_id": "999999"})
+	if rec.Code != http.StatusBadGateway {
+		t.Fatalf("correct status = %d, quero 502 (corpo=%s)", rec.Code, rec.Body.String())
+	}
+	ent, err := q.ObterEntity(ctx, "e1")
+	if err != nil {
+		t.Fatalf("ObterEntity: %v", err)
+	}
+	if ent.ExternalIdsJson.String != `{"tmdb":"111"}` {
+		t.Errorf("external_ids = %q, quero a identidade ANTIGA (o provedor falhou)", ent.ExternalIdsJson.String)
+	}
+	if !temAsset(artesDaEntity(t, d, "e1", kindPoster), "a1") {
+		t.Error("a arte externa foi apagada mesmo com o provedor falhando no preflight")
+	}
+	if me, err := q.ListarMediaExternalPorEntity(ctx, "e1"); err != nil || len(me) != 1 {
+		t.Errorf("payloads em cache = %d (err=%v), quero 1 (não mexe antes de validar)", len(me), err)
+	}
+}
+
+// TestCorrigirFalhaNaTrocaDeIdentidadeFazRollback covers the atomicity of the destructive
+// half (enrich.TrocarIdentidade): identity write, invalidation of the derived rows and the
+// deletion of the old season tree are ONE transaction. A trigger aborts the deletion of one
+// season — the endpoint answers 500 and NOTHING changed: the old identity, the external
+// artwork row, the cached payload AND the episodes deleted before the abort (rolled back).
+// Measured in production (23/dez/2026): without the transaction a 500 in the middle of that
+// deletion switched the identity, wiped art/cache and left the old tree half deleted.
+func TestCorrigirFalhaNaTrocaDeIdentidadeFazRollback(t *testing.T) {
+	h, d := setupSearchServer(t, WithSearchProvider(fake.New("")), WithAssetsDir(t.TempDir()))
+	ctx := context.Background()
+	semearEntity(t, d, "s1", "tv", "Serie")
+	q := escrita(t, d)
+	if err := q.AtualizarExternalIds(ctx, sqlcgen.AtualizarExternalIdsParams{
+		ExternalIdsJson: nsOf(`{"tmdb":"111"}`), ID: "s1",
+	}); err != nil {
+		t.Fatalf("AtualizarExternalIds: %v", err)
+	}
+	semearAssetOrigin(t, d, "a1", "s1", kindPoster, "external", "/tmp/poster.jpg", "")
+	if _, err := q.UpsertMediaExternal(ctx, sqlcgen.UpsertMediaExternalParams{
+		ID: "me1", EntityID: "s1", Source: "tmdb", SourceID: nsOf("111"), PayloadJson: nsOf(`{"x":1}`),
+	}); err != nil {
+		t.Fatalf("UpsertMediaExternal: %v", err)
+	}
+	semearEntity(t, d, "temp1", "season", "Temporada 1")
+	semearEntity(t, d, "ep1", "episode", "Episódio 1")
+	ligarFilhoOrdenado(t, d, "rel-st", "s1", "temp1", "tv_season", 1)
+	ligarFilhoOrdenado(t, d, "rel-te", "temp1", "ep1", "tv_episode", 1)
+	if _, err := d.Write.ExecContext(ctx,
+		`CREATE TRIGGER bloqueia_apagar_temporada BEFORE DELETE ON entity
+		 WHEN old.id = 'temp1' BEGIN SELECT RAISE(ABORT, 'bloqueado'); END;`); err != nil {
+		t.Fatalf("criar trigger: %v", err)
+	}
+
+	rec := do(t, h, http.MethodPost, "/api/v1/entities/s1/correct",
+		map[string]string{"source_id": fake.SerieFixtureID})
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("correct status = %d, quero 500 (corpo=%s)", rec.Code, rec.Body.String())
+	}
+	ent, err := q.ObterEntity(ctx, "s1")
+	if err != nil {
+		t.Fatalf("ObterEntity: %v", err)
+	}
+	if ent.ExternalIdsJson.String != `{"tmdb":"111"}` {
+		t.Errorf("external_ids = %q, quero a identidade ANTIGA (rollback)", ent.ExternalIdsJson.String)
+	}
+	if !temAsset(artesDaEntity(t, d, "s1", kindPoster), "a1") {
+		t.Error("a arte externa foi apagada mesmo com a transação abortada (rollback)")
+	}
+	if me, err := q.ListarMediaExternalPorEntity(ctx, "s1"); err != nil || len(me) != 1 {
+		t.Errorf("payloads em cache = %d (err=%v), quero 1 (rollback)", len(me), err)
+	}
+	// O episódio, que a exclusão da árvore apaga ANTES da temporada, voltou com o rollback.
+	if _, err := q.ObterEntity(ctx, "ep1"); err != nil {
+		t.Errorf("ep1 sumiu depois do rollback: %v", err)
+	}
+	if rels, err := q.ListarRelacoesFilhas(ctx, "s1"); err != nil || len(rels) != 1 {
+		t.Errorf("relacoes da serie = %d (err=%v), quero 1 (arvore intacta)", len(rels), err)
+	}
+}

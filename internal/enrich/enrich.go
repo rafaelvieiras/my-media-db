@@ -608,12 +608,18 @@ func chaveExternalID(source string) string {
 // point Jellyfin at a different series. Any cross-id the enrichment can resolve
 // authoritatively is written back right after this call (mesclarExternalIdSeAusente).
 func (s *Servico) AplicarIdentidadeExclusiva(ctx context.Context, entityID, source, sourceID string) error {
+	return aplicarIdentidadeExclusiva(ctx, s.escrita(), entityID, source, sourceID)
+}
+
+// aplicarIdentidadeExclusiva is the body of AplicarIdentidadeExclusiva over a Queries
+// bound to an arbitrary DBTX (the pool or an open transaction — see TrocarIdentidade).
+func aplicarIdentidadeExclusiva(ctx context.Context, q *sqlcgen.Queries, entityID, source, sourceID string) error {
 	ids := map[string]string{chaveExternalID(source): sourceID}
 	b, err := json.Marshal(ids)
 	if err != nil {
 		return err
 	}
-	return s.escrita().AtualizarExternalIds(ctx, sqlcgen.AtualizarExternalIdsParams{
+	return q.AtualizarExternalIds(ctx, sqlcgen.AtualizarExternalIdsParams{
 		ExternalIdsJson: nsValid(string(b)),
 		ID:              entityID,
 	})
@@ -898,7 +904,12 @@ func isNoRows(err error) bool { return errors.Is(err, sql.ErrNoRows) }
 // It never touches media_file / media_file_entity: the files ARE the collection, and the
 // re-import re-links them.
 func (s *Servico) InvalidarDerivados(ctx context.Context, entityID string) error {
-	q := s.escrita()
+	return invalidarDerivados(ctx, s.escrita(), entityID)
+}
+
+// invalidarDerivados is the body of InvalidarDerivados over a Queries bound to an
+// arbitrary DBTX (the pool or an open transaction — see TrocarIdentidade).
+func invalidarDerivados(ctx context.Context, q *sqlcgen.Queries, entityID string) error {
 	if _, err := q.ApagarAssetsExternosDaEntity(ctx, entityID); err != nil {
 		return fmt.Errorf("enrich: invalidar artes de %s: %w", entityID, err)
 	}
@@ -907,6 +918,58 @@ func (s *Servico) InvalidarDerivados(ctx context.Context, entityID string) error
 	}
 	if err := q.LimparNfoDaEntity(ctx, entityID); err != nil {
 		return fmt.Errorf("enrich: invalidar nfo de %s: %w", entityID, err)
+	}
+	return nil
+}
+
+// TrocarIdentidade is the DESTRUCTIVE half of a manual identity correction, in ONE
+// transaction: it writes the new identity (AplicarIdentidadeExclusiva), drops everything
+// derived from the OLD one (InvalidarDerivados) and — for a series — discards the old
+// season/episode tree (DescartarArvoreSerie). On any failure the transaction rolls back
+// and the entity stays EXACTLY as it was: old identity, artwork, caches and tree.
+//
+// It exists because those three steps used to be three independent writes. Measured in
+// production (23/dez/2026): the POST /correct of a series returned 500 in the middle of
+// the tree deletion and left a body with no owner — identity already switched to the new
+// show, artwork and cached payloads gone, release_date still from the old show and the
+// old tree half deleted (seasons 1 and 2 gone, 18 of season 3's 22 episodes gone). The
+// owner saw the page lose its metadata with no way back except redoing the correction.
+//
+// It does NOT fetch anything from the provider: the caller validates the new identity
+// first (ValidarIdentidade) so a source failure never reaches this point.
+func (s *Servico) TrocarIdentidade(ctx context.Context, entityID, source, sourceID string, descartarArvore bool) error {
+	tx, err := s.database.Write.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("enrich: iniciar troca de identidade de %s: %w", entityID, err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	q := sqlcgen.New(tx)
+	if err := aplicarIdentidadeExclusiva(ctx, q, entityID, source, sourceID); err != nil {
+		return fmt.Errorf("enrich: gravar identidade de %s: %w", entityID, err)
+	}
+	if err := invalidarDerivados(ctx, q, entityID); err != nil {
+		return err
+	}
+	if descartarArvore {
+		if err := descartarArvoreSerie(ctx, q, entityID); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("enrich: concluir troca de identidade de %s: %w", entityID, err)
+	}
+	return nil
+}
+
+// ValidarIdentidade confirms, BEFORE any destructive write, that the source delivers the
+// detail of the NEW identity: it forces the live lookup (force=true), which refreshes the
+// external_detail cache (a GLOBAL table, not wiped by InvalidarDerivados), and the
+// Enriquecer that follows reads the fresh payload from there with no second network trip.
+// The returned error is the source's (ErrNaoEncontrado, network failure) so the caller
+// answers 502 with the entity untouched.
+func (s *Servico) ValidarIdentidade(ctx context.Context, source, sourceID, tipo string, langs []string) error {
+	if _, err := s.detalhe.PayloadFresco(ctx, source, sourceID, tipo, langs, true); err != nil {
+		return fmt.Errorf("enrich: validar identidade %s/%s: %w", source, sourceID, err)
 	}
 	return nil
 }

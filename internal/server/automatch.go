@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"log"
 	"net/http"
 	"path/filepath"
@@ -17,6 +18,7 @@ import (
 	"github.com/rafaelvieiras/my-media-db/internal/db/sqlcgen"
 	"github.com/rafaelvieiras/my-media-db/internal/execqueue"
 	"github.com/rafaelvieiras/my-media-db/internal/matching"
+	"github.com/rafaelvieiras/my-media-db/internal/musicext"
 	"github.com/rafaelvieiras/my-media-db/internal/naming"
 	"github.com/rafaelvieiras/my-media-db/internal/provider"
 )
@@ -637,6 +639,13 @@ func titulosDoCandidato(c provider.ResultadoExterno) []string {
 // main title; "" when the winner did not go through the rescoring (outside the top-3)
 // or when the main title was already the best.
 func (s *Server) melhorCandidatoExterno(ctx context.Context, candidatos []provider.ResultadoExterno, titulo string, ano int) (provider.ResultadoExterno, float64, string, bool, bool) {
+	return s.melhorCandidatoExternoSabendo(ctx, candidatos, titulo, ano, nil)
+}
+
+// melhorCandidatoExternoSabendo is melhorCandidatoExterno with the entity's CURRENT
+// external identity at hand (source -> id; nil when the entity has none). The current
+// identity never ties with itself: see the tie rule at the end.
+func (s *Server) melhorCandidatoExternoSabendo(ctx context.Context, candidatos []provider.ResultadoExterno, titulo string, ano int, atuais map[string]string) (provider.ResultadoExterno, float64, string, bool, bool) {
 	// The year slack comes from the TYPE of the candidates: a series folder states a year more
 	// loosely than a movie folder does (a folder marked 1990 was measured against the 1992 show),
 	// so a 1-year
@@ -695,7 +704,15 @@ func (s *Server) melhorCandidatoExterno(ctx context.Context, candidatos []provid
 			tituloVencedor = ""
 		}
 	}
-	return melhor.cand, melhor.score, tituloVencedor, true, melhor.score >= LimiarAutoMatch && acimaDoCorte > 1
+	empate := melhor.score >= LimiarAutoMatch && acimaDoCorte > 1
+	// A identidade ATUAL da entity não empata consigo mesma (ADR-0053): rodar o match de
+	// novo num item que JÁ aponta para o vencedor é reafirmar, não decidir. Sem isto,
+	// repetir a busca numa entity identificada (mesmo título em dois anos diferentes, pasta
+	// sem ano) acusava empate, rebaixava a confiança e devolvia o item à revisão.
+	if empate && candidatoIgualIdAtual(atuais, melhor.cand) {
+		empate = false
+	}
+	return melhor.cand, melhor.score, tituloVencedor, true, empate
 }
 
 // contarAcimaDoCorte answers how many scored candidates the auto-match would accept on its own.
@@ -708,6 +725,37 @@ func contarAcimaDoCorte(pontuados []candidatoExternoPontuado) int {
 		}
 	}
 	return n
+}
+
+// identidadesAtuaisDe reads the entity's current external identity (source -> id) from
+// external_ids_json. Empty when the entity has none or the JSON is unreadable.
+func identidadesAtuaisDe(ent sqlcgen.Entity) map[string]string {
+	atuais := map[string]string{}
+	if !ent.ExternalIdsJson.Valid || ent.ExternalIdsJson.String == "" {
+		return atuais
+	}
+	bruto := map[string]any{}
+	if json.Unmarshal([]byte(ent.ExternalIdsJson.String), &bruto) != nil {
+		return atuais
+	}
+	for k, v := range bruto {
+		if s, ok := v.(string); ok && s != "" {
+			atuais[k] = s
+		}
+	}
+	return atuais
+}
+
+// candidatoIgualIdAtual says whether the candidate IS the entity's current identity.
+func candidatoIgualIdAtual(atuais map[string]string, cand provider.ResultadoExterno) bool {
+	if len(atuais) == 0 || cand.SourceID == "" {
+		return false
+	}
+	chave := cand.Source
+	if chave == musicext.FonteMusicBrainz {
+		chave = musicext.ChaveExternalIDMbid
+	}
+	return atuais[chave] == cand.SourceID
 }
 
 // melhorCandidatoLocalEntre walks the search variants IN ORDER and STOPS at the first one
@@ -766,7 +814,7 @@ func (s *Server) melhorCandidatoExternoEntre(ctx context.Context, ent sqlcgen.En
 			continue
 		}
 		melhor.Disponivel = true
-		cand, score, tituloVencedor, achou, empate := s.melhorCandidatoExterno(ctx, externos, v.Titulo, v.Ano)
+		cand, score, tituloVencedor, achou, empate := s.melhorCandidatoExternoSabendo(ctx, externos, v.Titulo, v.Ano, identidadesAtuaisDe(ent))
 		if !achou {
 			continue
 		}
