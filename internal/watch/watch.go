@@ -171,12 +171,12 @@ func registrarSubdiretorios(fsw adder, root string) {
 
 // escutar is the event loop of ONE source: it runs until fsw.Events/Errors
 // close (fecharFonte -> fsw.Close()). New folders (directory Create) get a
-// dynamic Add() (it covers folders created after boot/registration); ANY event
-// (Create/Write/Remove/Rename) restarts the debounce timer of the source. Errors
-// from the Errors channel are logged -- the watch NEVER stops the server nor
-// tries to recover itself in a loop; the source simply keeps receiving events
-// from the watches still valid (or starts relying only on periodic polling, if
-// the watcher died for good).
+// dynamic Add() (it covers folders created after boot/registration); a MEDIA event
+// (a new/removed/renamed main-content file, or a new folder) restarts the debounce
+// timer of the source. Errors from the Errors channel are logged -- the watch NEVER
+// stops the server nor tries to recover itself in a loop; the source simply keeps
+// receiving events from the watches still valid (or starts relying only on periodic
+// polling, if the watcher died for good).
 func (w *Watcher) escutar(source library.Source, fa *fonteAtiva) {
 	for {
 		select {
@@ -184,12 +184,17 @@ func (w *Watcher) escutar(source library.Source, fa *fonteAtiva) {
 			if !ok {
 				return
 			}
+			pastaNova := false
 			if event.Op&fsnotify.Create == fsnotify.Create {
 				if info, err := os.Stat(event.Name); err == nil && info.IsDir() {
+					pastaNova = true
 					if aerr := fa.fsw.Add(event.Name); aerr != nil {
 						log.Printf("watch: falha ao adicionar %q dinamicamente (best-effort, ignorado): %v", event.Name, aerr)
 					}
 				}
+			}
+			if !pastaNova && !eventoPedeScan(source, event) {
+				continue
 			}
 			w.agendarScan(source, fa)
 		case err, ok := <-fa.fsw.Errors:
@@ -199,6 +204,16 @@ func (w *Watcher) escutar(source library.Source, fa *fonteAtiva) {
 			log.Printf("watch: erro do fsnotify na fonte %q (%s): %v -- fonte segue dependendo do polling periodico", source.ID, source.Path, err)
 		}
 	}
+}
+
+// eventoPedeScan diz se o evento pode mudar a MÍDIA da fonte: um arquivo cuja
+// extensão é conteúdo principal dela (vídeo; áudio em biblioteca de música). O
+// catálogo escreve artefatos PRÓPRIOS dentro da pasta — NFO, pôster, fanart, tema —
+// e reagir a eles fazia um scan disparar o seguinte: medido na produção, 101 scans
+// de uma fonte de 4 581 arquivos em rajadas ao longo de dois dias, cada um gravando
+// um arquivo que acordava o próprio watcher de novo.
+func eventoPedeScan(source library.Source, event fsnotify.Event) bool {
+	return scanner.EhExtensaoDeMidia(filepath.Ext(event.Name), source.ContentType)
 }
 
 // agendarScan restarts the debounce timer of the source (coalescing bursts of

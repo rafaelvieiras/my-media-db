@@ -32,6 +32,18 @@ var extensoesAudio = map[string]bool{
 	".ogg": true, ".opus": true, ".wav": true,
 }
 
+// EhExtensaoDeMidia diz se `ext` (com ponto) é uma extensão de CONTEÚDO PRINCIPAL de uma
+// biblioteca de `contentType`: áudio quando "music", vídeo nos demais casos. É a MESMA
+// lista que o scan usa (extensoesPrincipais) — o watch consulta para não disparar scan
+// por eventos de arquivo que o próprio catálogo escreve (NFO, pôster, fanart, tema).
+func EhExtensaoDeMidia(ext, contentType string) bool {
+	l := strings.ToLower(ext)
+	if contentType == contentTypeMusic {
+		return extensoesAudio[l]
+	}
+	return extensoesVideo[l]
+}
+
 // nomesPoster are the folder-level local artwork names (Kodi/Jellyfin).
 var nomesPoster = []string{"poster.jpg", "poster.png", "folder.jpg", "folder.png"}
 
