@@ -236,3 +236,62 @@ func TestCloseFechaTodasAsFontes(t *testing.T) {
 		t.Errorf("fontes registradas apos Close = %d, quero 0", n)
 	}
 }
+
+// TestEventoDeArtefatoDoCatalogoNaoDisparaScan: the catalog writes its OWN artefacts
+// inside the library (NFO, poster, fanart, theme, subtitle). Those writes must not
+// trigger a scan — otherwise the scan that wrote them wakes the watcher and the next
+// scan writes again (measured in production: 101 scans of one 4,581-file source in
+// bursts over two days). A media file still triggers.
+func TestEventoDeArtefatoDoCatalogoNaoDisparaScan(t *testing.T) {
+	root := t.TempDir()
+	fake := &fakeScanner{}
+	w := New(fake, 40*time.Millisecond)
+	t.Cleanup(w.Close)
+
+	src := library.Source{ID: "fonte-artefatos", Path: root, ContentType: "series"}
+	if err := w.RegistrarFonte(src); err != nil {
+		t.Fatalf("RegistrarFonte: %v", err)
+	}
+
+	for _, nome := range []string{"tvshow.nfo", "poster.jpg", "fanart.jpg", "theme.mp3", "filme.srt"} {
+		if err := os.WriteFile(filepath.Join(root, nome), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	time.Sleep(200 * time.Millisecond)
+	if n := fake.contagem(); n != 0 {
+		t.Errorf("scans disparados por artefatos do catalogo = %d, quero 0", n)
+	}
+
+	if err := os.WriteFile(filepath.Join(root, "novo-episodio.mkv"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	esperarContagem(t, fake, 1, 2*time.Second)
+}
+
+// TestEventoDeMidiaEmBibliotecaDeMusica: a music library treats AUDIO as main content;
+// a cover image the catalog writes (folder.jpg) does not trigger, a new track does.
+func TestEventoDeMidiaEmBibliotecaDeMusica(t *testing.T) {
+	root := t.TempDir()
+	fake := &fakeScanner{}
+	w := New(fake, 40*time.Millisecond)
+	t.Cleanup(w.Close)
+
+	src := library.Source{ID: "fonte-musica", Path: root, ContentType: "music"}
+	if err := w.RegistrarFonte(src); err != nil {
+		t.Fatalf("RegistrarFonte: %v", err)
+	}
+
+	if err := os.WriteFile(filepath.Join(root, "folder.jpg"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(200 * time.Millisecond)
+	if n := fake.contagem(); n != 0 {
+		t.Errorf("scans disparados por capa = %d, quero 0", n)
+	}
+
+	if err := os.WriteFile(filepath.Join(root, "faixa.mp3"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	esperarContagem(t, fake, 1, 2*time.Second)
+}
