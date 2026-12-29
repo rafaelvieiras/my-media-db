@@ -23,6 +23,14 @@ const (
 	maxRestartBackoff     = 30 * time.Second
 	maxStderrTail         = 4096
 	shutdownGrace         = 2 * time.Second
+	// maxWriteQueueOps and maxWriteQueueBytes bound the pending stdin write
+	// queue so a child that stops reading cannot grow host memory without
+	// limit. Overflow fails the session instead of blocking a caller.
+	maxWriteQueueOps   = 256
+	maxWriteQueueBytes = 64 << 20
+	// maxStderrLineBytes bounds how much of a single stderr line is kept in
+	// memory while it is being read and forwarded.
+	maxStderrLineBytes = 8 << 10
 )
 
 // CallFunc sends one request on the session that just finished initialize.
@@ -196,6 +204,10 @@ func (c *Client) EnsureStarted(ctx context.Context) error {
 	return c.startLocked(ctx)
 }
 
+// ErrNoSession is returned by CallCurrent when no live plugin process is
+// running (for example while a Restart replaces it).
+var ErrNoSession = errors.New("plugin: no running session")
+
 // Call sends one JSON-RPC request and decodes its result into result when it
 // is non-nil. A crash or broken pipe returns *Error with CodeTransport; an
 // ended context returns the context error promptly and sends cancel to the
@@ -204,29 +216,63 @@ func (c *Client) Call(ctx context.Context, method string, params, result any) er
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := c.EnsureStarted(ctx); err != nil {
+	for {
+		if err := c.EnsureStarted(ctx); err != nil {
+			return err
+		}
+		c.mu.Lock()
+		s := c.sess
+		closed := c.closed
+		c.mu.Unlock()
+		if s == nil {
+			// A concurrent Restart clears sess while holding startMu and
+			// before installing the fresh process; only report ErrClosed when
+			// the client really was closed.
+			if closed {
+				return ErrClosed
+			}
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			continue
+		}
+		err := s.call(ctx, method, params, result)
+		if err != nil {
+			var pe *Error
+			if errors.As(err, &pe) && pe.Code == CodeTransport && !s.isAlive() {
+				c.noteTransportFailure(s, pe.Message)
+			}
+			return err
+		}
+		c.mu.Lock()
+		if c.sess == s {
+			c.lastErr = ""
+		}
+		c.mu.Unlock()
+		return nil
+	}
+}
+
+// CallCurrent sends one request on the current live session without starting
+// or restarting the plugin. It returns ErrNoSession when the session is being
+// replaced or is not running, and ErrClosed after Close. Callers that manage
+// their own session lifecycle (such as the plugin host's configure push) use
+// it to avoid blocking on startMu while holding their own lock.
+func (c *Client) CallCurrent(ctx context.Context, method string, params, result any) error {
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 	c.mu.Lock()
 	s := c.sess
+	closed := c.closed
 	c.mu.Unlock()
-	if s == nil {
+	if closed {
 		return ErrClosed
 	}
-	err := s.call(ctx, method, params, result)
-	if err != nil {
-		var pe *Error
-		if errors.As(err, &pe) && pe.Code == CodeTransport {
-			c.noteTransportFailure(s, pe.Message)
-		}
-		return err
+	if s == nil || !s.isAlive() {
+		return ErrNoSession
 	}
-	c.mu.Lock()
-	if c.sess == s {
-		c.lastErr = ""
-	}
-	c.mu.Unlock()
-	return nil
+	return s.call(ctx, method, params, result)
 }
 
 // Restart stops the current child (if any) and starts and initializes a fresh
@@ -434,19 +480,19 @@ func (c *Client) spawn() (*session, error) {
 		return nil, err
 	}
 	s := &session{
-		cmd:     cmd,
-		stdin:   stdin,
-		nextID:  &c.nextID,
-		pending: make(map[int64]chan callResult),
-		alive:   true,
-		done:    make(chan struct{}),
-		reaped:  make(chan struct{}),
-		tail:    newTail(maxStderrTail),
+		cmd:         cmd,
+		stdin:       stdin,
+		nextID:      &c.nextID,
+		pending:     make(map[int64]chan callResult),
+		alive:       true,
+		done:        make(chan struct{}),
+		reaped:      make(chan struct{}),
+		writeSignal: make(chan struct{}, 1),
+		tail:        newTail(maxStderrTail),
 	}
 	s.onDeath = func(reason string) { c.noteCrash(s, reason) }
-	go s.readLoop(stdout, c.cfg.MaxMessageBytes)
-	go s.stderrLoop(stderr, c.cfg.Stderr, c.cfg.Path)
-	go s.waitLoop()
+	go s.writeLoop()
+	go s.waitLoop(stdout, stderr, c.cfg.MaxMessageBytes, c.cfg.Stderr, c.cfg.Path)
 	return s, nil
 }
 
@@ -461,7 +507,6 @@ type session struct {
 	nextID  *atomic.Int64
 	onDeath func(reason string)
 
-	writeMu sync.Mutex
 	mu      sync.Mutex
 	pending map[int64]chan callResult
 	alive   bool
@@ -470,6 +515,11 @@ type session struct {
 	reaped  chan struct{}
 	once    sync.Once
 	tail    *tailBuffer
+
+	writeMu     sync.Mutex
+	writeQueue  [][]byte
+	writeBytes  int
+	writeSignal chan struct{}
 }
 
 func (s *session) isAlive() bool {
@@ -484,7 +534,22 @@ func (s *session) deadError() error {
 	return s.deadErr
 }
 
-func (s *session) waitLoop() {
+// waitLoop drains stdout and stderr to EOF before calling cmd.Wait. Wait
+// closes the read ends of StdoutPipe and StderrPipe, so calling it while a
+// reader is still draining would discard already-buffered output (for example
+// a reply written right before the child exits).
+func (s *session) waitLoop(stdout, stderr io.Reader, max int, stderrDst io.Writer, path string) {
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		s.readLoop(stdout, max)
+	}()
+	go func() {
+		defer wg.Done()
+		s.stderrLoop(stderr, stderrDst, path)
+	}()
+	wg.Wait()
 	err := s.cmd.Wait()
 	close(s.reaped)
 	reason := "plugin process exited"
@@ -538,21 +603,56 @@ func (s *session) readLoop(r io.Reader, max int) {
 
 func (s *session) stderrLoop(r io.Reader, dst io.Writer, path string) {
 	name := filepath.Base(path)
-	br := bufio.NewReader(r)
-	for {
-		line, err := br.ReadString('\n')
-		if len(line) > 0 {
-			s.tail.Write([]byte(line))
-			if dst != nil {
-				trimmed := strings.TrimRight(line, "\r\n")
-				stderrWriteMu.Lock()
-				_, _ = fmt.Fprintf(dst, "plugin %s: %s\n", name, trimmed)
-				stderrWriteMu.Unlock()
-			}
-		}
-		if err != nil {
+	br := bufio.NewReaderSize(r, maxStderrLineBytes)
+	var (
+		line      []byte
+		truncated bool
+	)
+	flush := func() {
+		if len(line) == 0 && !truncated {
 			return
 		}
+		s.tail.Write(line)
+		if dst != nil {
+			text := string(line)
+			if truncated {
+				text = "..." + text
+			}
+			trimmed := strings.TrimRight(text, "\r\n")
+			stderrWriteMu.Lock()
+			_, _ = fmt.Fprintf(dst, "plugin %s: %s\n", name, trimmed)
+			stderrWriteMu.Unlock()
+		}
+		line = line[:0]
+		truncated = false
+	}
+	appendChunk := func(chunk []byte) {
+		if len(chunk) == 0 {
+			return
+		}
+		if len(line)+len(chunk) <= maxStderrLineBytes {
+			line = append(line, chunk...)
+			return
+		}
+		truncated = true
+		line = append(line, chunk...)
+		if len(line) > maxStderrLineBytes {
+			copy(line, line[len(line)-maxStderrLineBytes:])
+			line = line[:maxStderrLineBytes]
+		}
+	}
+	for {
+		chunk, err := br.ReadSlice('\n')
+		appendChunk(chunk)
+		if err == nil {
+			flush()
+			continue
+		}
+		if errors.Is(err, bufio.ErrBufferFull) {
+			continue
+		}
+		flush()
+		return
 	}
 }
 
@@ -572,17 +672,76 @@ func (s *session) fail(reason string) {
 		err := &Error{Code: CodeTransport, Message: msg}
 		s.deadErr = err
 		s.mu.Unlock()
-		close(s.done)
+		// Deliver pending failures before closing done so a waiting call that
+		// selects on done still finds its result in the buffered channel.
 		for _, ch := range pending {
 			select {
 			case ch <- callResult{err: err}:
 			default:
 			}
 		}
+		s.writeMu.Lock()
+		s.writeQueue = nil
+		s.writeBytes = 0
+		s.writeMu.Unlock()
+		close(s.done)
+		// Closing the pipe unblocks the writer goroutine if the child stopped
+		// reading stdin while a write was in progress.
+		_ = s.stdin.Close()
 		if s.onDeath != nil {
 			s.onDeath(reason)
 		}
 	})
+}
+
+// writeLoop is the only goroutine that writes to the child's stdin. Callers
+// enqueue lines and never block on the pipe itself, so a child that stops
+// reading stdin cannot freeze an in-flight call, a cancel notification or a
+// shutdown.
+func (s *session) writeLoop() {
+	for {
+		s.writeMu.Lock()
+		for len(s.writeQueue) == 0 {
+			s.writeMu.Unlock()
+			select {
+			case <-s.writeSignal:
+				s.writeMu.Lock()
+			case <-s.done:
+				return
+			}
+		}
+		raw := s.writeQueue[0]
+		s.writeQueue[0] = nil
+		s.writeQueue = s.writeQueue[1:]
+		s.writeBytes -= len(raw)
+		s.writeMu.Unlock()
+
+		select {
+		case <-s.done:
+			return
+		default:
+		}
+		if _, err := s.stdin.Write(raw); err != nil {
+			s.fail("writing to plugin: " + err.Error())
+			return
+		}
+	}
+}
+
+func (s *session) enqueueWrite(raw []byte) error {
+	s.writeMu.Lock()
+	if len(s.writeQueue) >= maxWriteQueueOps || s.writeBytes+len(raw) > maxWriteQueueBytes {
+		s.writeMu.Unlock()
+		return errors.New("plugin stdin write queue is full")
+	}
+	s.writeQueue = append(s.writeQueue, raw)
+	s.writeBytes += len(raw)
+	s.writeMu.Unlock()
+	select {
+	case s.writeSignal <- struct{}{}:
+	default:
+	}
+	return nil
 }
 
 func (s *session) call(ctx context.Context, method string, params, result any) error {
@@ -611,20 +770,26 @@ func (s *session) call(ctx context.Context, method string, params, result any) e
 	s.pending[id] = ch
 	s.mu.Unlock()
 
-	s.writeMu.Lock()
-	_, werr := s.stdin.Write(req)
-	s.writeMu.Unlock()
-	if werr != nil {
-		s.removePending(id)
+	if werr := s.enqueueWrite(req); werr != nil {
 		s.fail("writing to plugin: " + werr.Error())
+		select {
+		case res := <-ch:
+			return finishCall(res, result)
+		default:
+		}
 		if err := s.deadError(); err != nil {
 			return err
 		}
-		return &Error{Code: CodeTransport, Message: "writing to plugin: " + werr.Error()}
+		return &Error{Code: CodeTransport, Message: werr.Error()}
 	}
 
 	select {
 	case res := <-ch:
+		return finishCall(res, result)
+	case <-s.done:
+		// fail delivers an error to every pending channel before closing
+		// done, and readLoop may already have delivered a successful reply.
+		res := <-ch
 		return finishCall(res, result)
 	case <-ctx.Done():
 		select {
@@ -672,10 +837,7 @@ func (s *session) writeNotification(method string, params any) error {
 		return err
 	}
 	raw = append(raw, '\n')
-	s.writeMu.Lock()
-	defer s.writeMu.Unlock()
-	_, err = s.stdin.Write(raw)
-	return err
+	return s.enqueueWrite(raw)
 }
 
 func (s *session) kill() {

@@ -15,7 +15,10 @@ import (
 	"time"
 )
 
-var fixtureBin string
+var (
+	fixtureBin string
+	rawBin     string
+)
 
 func TestMain(m *testing.M) {
 	dir, err := os.MkdirTemp("", "plugin-fixture-*")
@@ -24,12 +27,18 @@ func TestMain(m *testing.M) {
 		os.Exit(1)
 	}
 	fixtureBin = filepath.Join(dir, "fixture")
-	cmd := exec.Command("go", "build", "-o", fixtureBin, "./testdata/fixture")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		fmt.Fprintf(os.Stderr, "building fixture: %v\n%s", err, out)
-		_ = os.RemoveAll(dir)
-		os.Exit(1)
+	rust := func(name, pkg string) {
+		bin := filepath.Join(dir, name)
+		cmd := exec.Command("go", "build", "-o", bin, pkg)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			fmt.Fprintf(os.Stderr, "building %s: %v\n%s", name, err, out)
+			_ = os.RemoveAll(dir)
+			os.Exit(1)
+		}
 	}
+	rust("fixture", "./testdata/fixture")
+	rust("raw", "./testdata/raw")
+	rawBin = filepath.Join(dir, "raw")
 	code := m.Run()
 	_ = os.RemoveAll(dir)
 	os.Exit(code)
@@ -427,6 +436,222 @@ func TestDecodeResultError(t *testing.T) {
 	var out map[string]any
 	if err := c.Call(context.Background(), "echo", map[string]any{"value": "ok"}, &out); err != nil {
 		t.Fatalf("client unusable after decode error: %v", err)
+	}
+}
+
+func TestDecodeErrorKeepsSessionAndBackoff(t *testing.T) {
+	t.Parallel()
+	c := newTestClient(t, ClientConfig{RestartBackoff: 40 * time.Millisecond})
+	ctx := context.Background()
+	var pid1 int
+	if err := c.Call(ctx, "pid", nil, &pid1); err != nil {
+		t.Fatalf("pid: %v", err)
+	}
+	var n int
+	err := c.Call(ctx, "echo", map[string]any{"value": "x"}, &n)
+	var pe *Error
+	if !errors.As(err, &pe) || pe.Code != CodeTransport || !strings.Contains(pe.Message, "decoding plugin result") {
+		t.Fatalf("decode err = %v", err)
+	}
+	st := c.Status()
+	if st.State != StateRunning || st.LastError != "" {
+		t.Errorf("status after decode error = %+v, want running with empty last error", st)
+	}
+	c.mu.Lock()
+	next, backoff := c.next, c.backoff
+	c.mu.Unlock()
+	if !next.IsZero() {
+		t.Errorf("decode error scheduled a restart at %v", next)
+	}
+	if backoff != c.baseBackoff {
+		t.Errorf("decode error changed backoff to %v, want %v", backoff, c.baseBackoff)
+	}
+	var pid2 int
+	if err := c.Call(ctx, "pid", nil, &pid2); err != nil {
+		t.Fatalf("pid after decode error: %v", err)
+	}
+	if pid2 != pid1 {
+		t.Errorf("session was replaced: pid %d -> %d", pid1, pid2)
+	}
+}
+
+func TestStalledChildDoesNotBlockCancelCloseOrRestart(t *testing.T) {
+	t.Parallel()
+	big := map[string]any{"value": strings.Repeat("x", 2<<20)}
+
+	t.Run("cancel and close", func(t *testing.T) {
+		t.Parallel()
+		c := newTestClient(t, ClientConfig{Path: rawBin})
+		if err := c.Call(context.Background(), "stallread", nil, nil); err != nil {
+			t.Fatalf("stallread: %v", err)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
+		defer cancel()
+		done := make(chan error, 1)
+		go func() { done <- c.Call(ctx, "echo", big, nil) }()
+		select {
+		case err := <-done:
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("stalled call err = %v, want DeadlineExceeded", err)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("Call blocked on stdin write while child stopped reading")
+		}
+		closed := make(chan struct{})
+		go func() {
+			_ = c.Close()
+			close(closed)
+		}()
+		select {
+		case <-closed:
+		case <-time.After(6 * time.Second):
+			t.Fatal("Close blocked after stdin write stalled")
+		}
+	})
+
+	t.Run("restart", func(t *testing.T) {
+		t.Parallel()
+		c := newTestClient(t, ClientConfig{Path: rawBin})
+		if err := c.Call(context.Background(), "stallread", nil, nil); err != nil {
+			t.Fatalf("stallread: %v", err)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
+		err := c.Call(ctx, "echo", big, nil)
+		cancel()
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("stalled call err = %v, want DeadlineExceeded", err)
+		}
+		restarted := make(chan error, 1)
+		go func() {
+			rctx, rcancel := context.WithTimeout(context.Background(), 6*time.Second)
+			defer rcancel()
+			restarted <- c.Restart(rctx)
+		}()
+		select {
+		case err := <-restarted:
+			if err != nil {
+				t.Fatalf("Restart: %v", err)
+			}
+		case <-time.After(8 * time.Second):
+			t.Fatal("Restart blocked after stdin write stalled")
+		}
+		if err := c.Call(context.Background(), "ping", nil, nil); err != nil {
+			t.Fatalf("Call after restart: %v", err)
+		}
+	})
+}
+
+func TestReplyThenExitIsNotLost(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	c := newTestClient(t, ClientConfig{Path: rawBin})
+	for i := 0; i < 20; i++ {
+		var out map[string]any
+		if err := c.Call(ctx, "replythenexit", nil, &out); err != nil {
+			t.Fatalf("iteration %d: reply lost when child exited: %v", i, err)
+		}
+		if out["value"] != "bye" {
+			t.Fatalf("iteration %d: unexpected result %v", i, out)
+		}
+		if err := c.Restart(ctx); err != nil {
+			t.Fatalf("iteration %d: Restart: %v", i, err)
+		}
+	}
+}
+
+func TestCallCurrentDuringRestartAndAfterClose(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	c := newTestClient(t, ClientConfig{Path: rawBin})
+	if err := c.Call(ctx, "stallread", nil, nil); err != nil {
+		t.Fatalf("stallread: %v", err)
+	}
+	restarted := make(chan error, 1)
+	go func() {
+		rctx, cancel := context.WithTimeout(ctx, 6*time.Second)
+		defer cancel()
+		restarted <- c.Restart(rctx)
+	}()
+	deadline := time.Now().Add(3 * time.Second)
+	for c.Status().State == StateRunning {
+		if time.Now().After(deadline) {
+			t.Fatal("Restart never cleared the old session")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if err := c.CallCurrent(ctx, "ping", nil, nil); !errors.Is(err, ErrNoSession) {
+		t.Fatalf("CallCurrent during Restart = %v, want ErrNoSession", err)
+	}
+	if err := <-restarted; err != nil {
+		t.Fatalf("Restart: %v", err)
+	}
+	if err := c.CallCurrent(ctx, "ping", nil, nil); err != nil {
+		t.Fatalf("CallCurrent after Restart: %v", err)
+	}
+	if err := c.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	if err := c.CallCurrent(ctx, "ping", nil, nil); !errors.Is(err, ErrClosed) {
+		t.Fatalf("CallCurrent after Close = %v, want ErrClosed", err)
+	}
+}
+
+func TestConcurrentRestartNeverReportsClosed(t *testing.T) {
+	t.Parallel()
+	c := newTestClient(t, ClientConfig{})
+	ctx := context.Background()
+	stop := make(chan struct{})
+	var wg sync.WaitGroup
+	errCh := make(chan error, 16)
+	for i := 0; i < 4; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				var out map[string]any
+				err := c.Call(ctx, "echo", map[string]any{"value": "v"}, &out)
+				if errors.Is(err, ErrClosed) {
+					errCh <- fmt.Errorf("spurious ErrClosed during Restart: %w", err)
+					return
+				}
+			}
+		}()
+	}
+	for i := 0; i < 8; i++ {
+		if err := c.Restart(ctx); err != nil {
+			t.Fatalf("Restart %d: %v", i, err)
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	close(stop)
+	wg.Wait()
+	select {
+	case err := <-errCh:
+		t.Fatal(err)
+	default:
+	}
+}
+
+func TestStderrLineIsBounded(t *testing.T) {
+	t.Parallel()
+	logs := &lockedBuffer{}
+	s := &session{tail: newTail(maxStderrTail)}
+	long := strings.Repeat("x", 1<<20) + "TAILMARK\n"
+	s.stderrLoop(strings.NewReader(long), logs, "/bin/fake")
+	out := logs.String()
+	if len(out) > 4*maxStderrLineBytes+128 {
+		t.Fatalf("forwarded stderr line is unbounded: %d bytes", len(out))
+	}
+	if !strings.Contains(out, "TAILMARK") {
+		t.Errorf("long stderr line lost its tail: %q", out[len(out)-32:])
+	}
+	if !strings.Contains(s.tail.String(), "TAILMARK") {
+		t.Errorf("stderr tail buffer lost the end of the line")
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -405,6 +406,169 @@ func TestServeEOFAndContextCancel(t *testing.T) {
 	cancel()
 	if err := h2.waitDone(); !errors.Is(err, context.Canceled) {
 		t.Errorf("context cancel returned %v, want context.Canceled", err)
+	}
+}
+
+func TestServeSlowConfigureCanBeCanceled(t *testing.T) {
+	t.Parallel()
+	started := make(chan struct{})
+	canceled := make(chan struct{})
+	h := startServe(t, context.Background(), ServeConfig{
+		Name: "svc",
+		OnConfigure: func(ctx context.Context, raw json.RawMessage) error {
+			if strings.Contains(string(raw), `"slow":true`) {
+				close(started)
+				<-ctx.Done()
+				close(canceled)
+				return ctx.Err()
+			}
+			return nil
+		},
+		Handler: echoHandler{},
+	})
+	h.send(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocol":1}}`)
+	h.next()
+	h.send(`{"jsonrpc":"2.0","id":2,"method":"configure","params":{"config":{"slow":true}}}`)
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("OnConfigure did not start")
+	}
+	h.send(`{"jsonrpc":"2.0","method":"cancel","params":{"id":2}}`)
+	select {
+	case <-canceled:
+	case <-time.After(2 * time.Second):
+		t.Fatal("cancel notification was not processed while OnConfigure was running")
+	}
+	m := h.next()
+	if idOf(m) != float64(2) {
+		t.Fatalf("canceled configure response id = %v, want 2", idOf(m))
+	}
+	if code, msg := errorCode(m); code != CodeConfigError || !strings.Contains(msg, "context canceled") {
+		t.Errorf("canceled configure response = %d %q", code, msg)
+	}
+
+	// The server keeps serving: a valid configure and a request still work.
+	h.send(`{"jsonrpc":"2.0","id":3,"method":"configure","params":{"config":{"fast":true}}}`)
+	if m := h.next(); idOf(m) != float64(3) {
+		t.Fatalf("configure response = %v", m)
+	}
+	h.send(`{"jsonrpc":"2.0","id":4,"method":"echo","params":{"value":"ok"}}`)
+	if res, _ := h.next()["result"].(map[string]any); res["value"] != "ok" {
+		t.Errorf("echo after canceled configure = %v", res)
+	}
+	h.send(`{"jsonrpc":"2.0","id":5,"method":"shutdown"}`)
+	h.next()
+	if err := h.waitDone(); err != nil {
+		t.Errorf("Serve returned %v", err)
+	}
+}
+
+func TestServeSlowConfigureOrdersLaterRequests(t *testing.T) {
+	t.Parallel()
+	var (
+		mu         sync.Mutex
+		configured bool
+	)
+	h := startServe(t, context.Background(), ServeConfig{
+		Name: "svc",
+		OnConfigure: func(_ context.Context, raw json.RawMessage) error {
+			if strings.Contains(string(raw), `"slow":true`) {
+				time.Sleep(150 * time.Millisecond)
+			}
+			mu.Lock()
+			configured = true
+			mu.Unlock()
+			return nil
+		},
+		Handler: HandlerFunc(func(_ context.Context, method string, _ json.RawMessage) (any, error) {
+			if method != "configured" {
+				return nil, &Error{Code: CodeMethodNotFound, Message: method}
+			}
+			mu.Lock()
+			v := configured
+			mu.Unlock()
+			return v, nil
+		}),
+	})
+	h.send(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocol":1}}`)
+	h.next()
+	h.send(`{"jsonrpc":"2.0","method":"configure","params":{"config":{"slow":true}}}`)
+	h.send(`{"jsonrpc":"2.0","id":2,"method":"configured"}`)
+	m := h.next()
+	if result, _ := m["result"].(bool); !result {
+		t.Fatalf("request dispatched before pending configure completed: %v", m)
+	}
+	h.send(`{"jsonrpc":"2.0","id":3,"method":"shutdown"}`)
+	h.next()
+	if err := h.waitDone(); err != nil {
+		t.Errorf("Serve returned %v", err)
+	}
+}
+
+type blockingReadCloser struct {
+	started  chan struct{}
+	closed   chan struct{}
+	readDone chan struct{}
+	once     sync.Once
+	closeOne sync.Once
+	doneOnce sync.Once
+}
+
+func newBlockingReadCloser() *blockingReadCloser {
+	return &blockingReadCloser{
+		started:  make(chan struct{}),
+		closed:   make(chan struct{}),
+		readDone: make(chan struct{}),
+	}
+}
+
+func (r *blockingReadCloser) Read(p []byte) (int, error) {
+	r.once.Do(func() { close(r.started) })
+	<-r.closed
+	r.doneOnce.Do(func() { close(r.readDone) })
+	return 0, io.ErrClosedPipe
+}
+
+func (r *blockingReadCloser) Close() error {
+	r.closeOne.Do(func() { close(r.closed) })
+	return nil
+}
+
+func TestServeStopsReaderOnCancel(t *testing.T) {
+	t.Parallel()
+	r := newBlockingReadCloser()
+	outR, outW := io.Pipe()
+	defer outR.Close()
+	defer outW.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- Serve(ctx, ServeConfig{Name: "svc", Handler: echoHandler{}, Stdin: r, Stdout: outW})
+	}()
+	select {
+	case <-r.started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("reader did not start")
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("Serve returned %v, want context.Canceled", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Serve did not return after context cancellation")
+	}
+	select {
+	case <-r.closed:
+	default:
+		t.Error("Serve did not close Stdin to unblock its reader")
+	}
+	select {
+	case <-r.readDone:
+	default:
+		t.Error("reader goroutine was still blocked after Serve returned")
 	}
 }
 

@@ -62,6 +62,13 @@ type readEvent struct {
 // Serve runs the plugin protocol on stdin/stdout until context cancellation,
 // stdin EOF or a shutdown request. It returns nil on a clean stop; a handler
 // error is answered as a JSON-RPC error and does not stop Serve.
+//
+// Configure callbacks run off the Serve loop so cancel notifications and
+// shutdown stay responsive; requests received after a configure wait for it to
+// complete before reaching Handler. When cfg.Stdin implements io.Closer
+// (os.Stdin and pipe readers do), Serve closes it on return and waits for its
+// reader goroutine so no reader outlives Serve; a non-closeable reader that is
+// blocked in Read can only be abandoned until Read returns.
 func Serve(ctx context.Context, cfg ServeConfig) error {
 	if cfg.Handler == nil {
 		return errors.New("plugin: ServeConfig.Handler is required")
@@ -120,6 +127,14 @@ func Serve(ctx context.Context, cfg ServeConfig) error {
 		cancels     = map[int64]context.CancelFunc{}
 		wg          sync.WaitGroup
 	)
+	// gate is closed when every configure received so far has completed. It is
+	// replaced by a fresh channel for each configure request; handler requests
+	// capture the current gate at dispatch time and wait for it before calling
+	// Handler. This preserves configuration ordering while keeping OnConfigure
+	// off the Serve loop, so the loop keeps processing cancel and shutdown.
+	gate := make(chan struct{})
+	close(gate)
+
 	cancelAll := func() {
 		stateMu.Lock()
 		fns := make([]context.CancelFunc, 0, len(cancels))
@@ -143,9 +158,20 @@ func Serve(ctx context.Context, cfg ServeConfig) error {
 		case <-time.After(shutdownHandlerGrace):
 		}
 	}
+	waitGate := func(prior <-chan struct{}, ctx context.Context) bool {
+		select {
+		case <-prior:
+			return true
+		case <-ctx.Done():
+			return false
+		}
+	}
 
+	stdinCloser, stdinCloseable := cfg.Stdin.(io.Closer)
 	events := make(chan readEvent)
+	readerDone := make(chan struct{})
 	go func() {
+		defer close(readerDone)
 		defer close(events)
 		br := bufio.NewReader(cfg.Stdin)
 		for {
@@ -172,15 +198,33 @@ func Serve(ctx context.Context, cfg ServeConfig) error {
 			}
 		}
 	}()
+	// stopReader cancels the reader loop, closes a closeable Stdin to unblock
+	// a pending read, and waits for the reader goroutine so it never outlives
+	// Serve. When Stdin is not io.Closer a blocking read cannot be interrupted
+	// in-process, so Serve only joins it if it already returned.
+	stopReader := func() {
+		cancelServe()
+		if stdinCloseable {
+			_ = stdinCloser.Close()
+			<-readerDone
+			return
+		}
+		select {
+		case <-readerDone:
+		default:
+		}
+	}
 
 	for {
 		select {
 		case <-serveCtx.Done():
 			stopServers()
+			stopReader()
 			return serveCtx.Err()
 		case ev, ok := <-events:
 			if !ok {
 				stopServers()
+				stopReader()
 				return nil
 			}
 			if ev.err != nil {
@@ -190,9 +234,11 @@ func Serve(ctx context.Context, cfg ServeConfig) error {
 					continue
 				case errors.Is(ev.err, io.EOF):
 					stopServers()
+					stopReader()
 					return nil
 				default:
 					stopServers()
+					stopReader()
 					return fmt.Errorf("plugin: reading request: %w", ev.err)
 				}
 			}
@@ -267,24 +313,65 @@ func Serve(ctx context.Context, cfg ServeConfig) error {
 					}
 					continue
 				}
-				if cfg.OnConfigure != nil {
-					if err := cfg.OnConfigure(serveCtx, p.Config); err != nil {
+				prior := gate
+				done := make(chan struct{})
+				gate = done
+				if cfg.OnConfigure == nil {
+					stateMu.Lock()
+					configured = true
+					stateMu.Unlock()
+					close(done)
+					if req.ID != nil {
+						sendResult(*req.ID, map[string]any{})
+					}
+					continue
+				}
+				var id int64
+				hasID := req.ID != nil
+				reqCtx, cancel := context.WithCancel(serveCtx)
+				if hasID {
+					id = *req.ID
+					stateMu.Lock()
+					cancels[id] = cancel
+					stateMu.Unlock()
+				}
+				wg.Add(1)
+				go func(config json.RawMessage) {
+					defer wg.Done()
+					defer close(done)
+					defer cancel()
+					if !waitGate(prior, reqCtx) {
+						if hasID {
+							stateMu.Lock()
+							delete(cancels, id)
+							stateMu.Unlock()
+							sendError(formatID(id), reqCtx.Err())
+						}
+						return
+					}
+					err := cfg.OnConfigure(reqCtx, config)
+					if hasID {
+						stateMu.Lock()
+						delete(cancels, id)
+						stateMu.Unlock()
+					}
+					if err != nil {
 						var pe *Error
 						if !errors.As(err, &pe) || pe == nil {
 							pe = &Error{Code: CodeConfigError, Message: err.Error()}
 						}
-						if req.ID != nil {
-							sendError(idRaw, pe)
+						if hasID {
+							sendError(formatID(id), pe)
 						}
-						continue
+						return
 					}
-				}
-				stateMu.Lock()
-				configured = true
-				stateMu.Unlock()
-				if req.ID != nil {
-					sendResult(*req.ID, map[string]any{})
-				}
+					stateMu.Lock()
+					configured = true
+					stateMu.Unlock()
+					if hasID {
+						sendResult(id, map[string]any{})
+					}
+				}(p.Config)
 
 			case "cancel":
 				var p cancelParams
@@ -303,6 +390,7 @@ func Serve(ctx context.Context, cfg ServeConfig) error {
 				if req.ID != nil {
 					sendResult(*req.ID, map[string]any{})
 				}
+				stopReader()
 				return nil
 
 			default:
@@ -311,35 +399,47 @@ func Serve(ctx context.Context, cfg ServeConfig) error {
 				}
 				stateMu.Lock()
 				ready := initialized
-				needsConfig := cfg.OnConfigure != nil && !configured
 				stateMu.Unlock()
 				if !ready {
 					sendError(idRaw, &Error{Code: CodeInvalidRequest, Message: "plugin not initialized"})
 					continue
 				}
-				if needsConfig {
-					sendError(idRaw, &Error{Code: CodeConfigError, Message: "plugin not configured"})
-					continue
-				}
 				id := *req.ID
+				prior := gate
 				reqCtx, cancel := context.WithCancel(serveCtx)
 				stateMu.Lock()
 				cancels[id] = cancel
 				stateMu.Unlock()
 				wg.Add(1)
-				go func(method string, params json.RawMessage) {
+				go func(method string, params json.RawMessage, prior <-chan struct{}, reqCtx context.Context, cancel context.CancelFunc) {
 					defer wg.Done()
 					defer cancel()
-					result, err := cfg.Handler.Handle(reqCtx, method, params)
+					cleanup := func() {
+						stateMu.Lock()
+						delete(cancels, id)
+						stateMu.Unlock()
+					}
+					if !waitGate(prior, reqCtx) {
+						cleanup()
+						sendError(formatID(id), reqCtx.Err())
+						return
+					}
 					stateMu.Lock()
-					delete(cancels, id)
+					configuredNow := configured
 					stateMu.Unlock()
+					if cfg.OnConfigure != nil && !configuredNow {
+						cleanup()
+						sendError(formatID(id), &Error{Code: CodeConfigError, Message: "plugin not configured"})
+						return
+					}
+					result, err := cfg.Handler.Handle(reqCtx, method, params)
+					cleanup()
 					if err != nil {
 						sendError(formatID(id), err)
 						return
 					}
 					sendResult(id, result)
-				}(req.Method, req.Params)
+				}(req.Method, req.Params, prior, reqCtx, cancel)
 			}
 		}
 	}
