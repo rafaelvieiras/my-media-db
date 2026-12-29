@@ -406,7 +406,7 @@ func montarOpcoesServer(database *db.DB, provedores provedoresBuilder) ([]server
 	if err != nil {
 		return nil, nil, err
 	}
-	log.Printf("mymediadb: diretório de plugins em %q", pluginsDir)
+	log.Printf("mymediadb: plugin directory at %q", pluginsDir)
 
 	resolver := integration.NovoResolver(database)
 	mgr, err := pluginmgr.New(context.Background(), pluginmgr.Config{
@@ -449,7 +449,7 @@ func montarOpcoesServer(database *db.DB, provedores provedoresBuilder) ([]server
 	if len(merged) > 0 {
 		opts = append(opts, server.WithSearchProvider(merged...))
 	} else if !search.fake {
-		log.Printf("mymediadb: busca externa desabilitada (sem provedor)")
+		log.Printf("mymediadb: external search disabled (no provider)")
 	}
 
 	// Foundation of integrations configurable through the UI/database
@@ -625,7 +625,7 @@ func closeProviderCloser(c providerCloser) {
 		return
 	}
 	if err := c.Close(); err != nil {
-		log.Printf("mymediadb: erro ao fechar recursos de plugin: %v", err)
+		log.Printf("mymediadb: error closing plugin resources: %v", err)
 	}
 }
 
