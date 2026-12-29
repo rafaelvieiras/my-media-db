@@ -35,11 +35,13 @@ they will be implemented. The foundation was already designed to accommodate the
   plugin are in [ADR-0061](adr/0061-a-provider-can-run-as-a-bundled-stdio-plugin.md);
   third-party manifest, one-process-per-plugin lifecycle, declared permissions,
   checksum pin, Plugins page and in-app restart are in
-  [ADR-0062](adr/0062-plugin-management-permissions-and-third-party-plugins.md).
+  [ADR-0062](adr/0062-plugin-management-permissions-and-third-party-plugins.md);
+  TMDB and fanart.tv are bundled plugins with no in-process implementation in
+  [ADR-0063](adr/0063-tmdb-and-fanart-tv-are-bundled-plugins.md).
   Still open: OS-level sandboxing (Landlock/seccomp or separate uid/container),
   signature verification and a plugin catalog, uploading plugin archives from
   the browser, hot-swap without restart, and migrating the remaining in-process
-  integrations (TVDB, fanart.tv, AcoustID) to plugins.
+  integrations (TheTVDB, MusicBrainz, AcoustID) to plugins.
 - **Authentication/permissions** *(Phase 4)*: token scheme and scopes
   (see [10](10-users-and-permissions.md)).
 - **Exact scope of the TMDB routes to mirror** *(Phase 4)*: movie, tv, search,

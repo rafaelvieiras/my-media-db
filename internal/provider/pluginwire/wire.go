@@ -15,6 +15,8 @@
 //	Similar           <-> provider.Similar
 //	Credit            <-> provider.CreditoFilmografia
 //	IDReference       <-> provider.ReferenciaDeID
+//	ExternalIDs       <-> provider.ExternalIDs
+//	Artwork           <-> provider.Arte
 //
 // The detail payload (BuscarDetalhe) crosses as an opaque JSON payload, and
 // the canonical maps returned by MapearDetalhe and BuscarSerieDetalheRico
@@ -66,6 +68,8 @@ const (
 	MethodTvdbIDFromDetail  = "tvdb_id_from_detail"
 	MethodPersonFilmography = "person_filmography"
 	MethodResolveID         = "resolve_id"
+	MethodArtwork           = "artwork"
+	MethodArtworkAvailable  = "artwork_available"
 )
 
 // Optional capability names a plugin advertises in its initialize manifest.
@@ -80,6 +84,7 @@ const (
 	CapabilitySimilar           = "similar"
 	CapabilityPerson            = "person"
 	CapabilityIDResolver        = "id_resolver"
+	CapabilityArtwork           = "artwork"
 )
 
 // JSON-RPC application error codes of the provider wire contract.
@@ -174,4 +179,16 @@ type FilmographyParams struct {
 type ResolveIDParams struct {
 	Reference IDReference `json:"reference"`
 	Lang      string      `json:"lang,omitempty"`
+}
+
+// ArtworkParams is the params object of the artwork method.
+type ArtworkParams struct {
+	IDs   ExternalIDs `json:"ids"`
+	Type  string      `json:"type"`
+	Langs []string    `json:"langs,omitempty"`
+}
+
+// ArtworkAvailableResult is the result object of the artwork_available method.
+type ArtworkAvailableResult struct {
+	Available bool `json:"available"`
 }

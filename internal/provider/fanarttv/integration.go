@@ -19,8 +19,9 @@ import (
 // (ADR-0023).
 type descriptorIntegracao struct{}
 
-// NovoDescriptorIntegracao creates the fanart.tv integration.Descriptor. Registered in
-// cmd/mymediadb/main.go through server.WithIntegrations.
+// NovoDescriptorIntegracao creates the fanart.tv descriptor. Since ADR-0063 the
+// plugin manager derives the built-in fanart.tv plugin manifest and config
+// schema from it; the legacy /api/v1/integrations registry no longer lists it.
 func NovoDescriptorIntegracao() integration.Descriptor {
 	return descriptorIntegracao{}
 }

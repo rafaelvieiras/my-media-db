@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"reflect"
 	"strings"
 	"sync"
@@ -627,6 +628,38 @@ func TestHandlerRedactsCredentialFromProviderError(t *testing.T) {
 		}
 		if !strings.Contains(data.Message, redactionMarker) {
 			t.Errorf("provider error message = %q, want %q marker", data.Message, redactionMarker)
+		}
+	})
+
+	t.Run("timeout with rotated api_key is masked structurally", func(t *testing.T) {
+		client := tmdb.New(tmdb.Credencial{}, &http.Client{
+			Transport: failingTransport{fail: func(r *http.Request) error {
+				return &url.Error{
+					Op:  "Get",
+					URL: "https://api.themoviedb.org/3/search/movie?api_key=old-secret-key",
+					Err: context.DeadlineExceeded,
+				}
+			}},
+		}, "https://api.themoviedb.org/3")
+		h := NewHandler(client)
+		if err := h.Configure(json.RawMessage(`{"token":"","api_key":"new-secret-key"}`)); err != nil {
+			t.Fatalf("Configure: %v", err)
+		}
+
+		_, err := h.Handle(context.Background(), pluginwire.MethodSearch, mustParams(t, pluginwire.SearchParams{Query: "Matrix"}))
+		pe := wireError(t, err, pluginwire.CodeProviderError)
+		var data pluginwire.ProviderErrorData
+		if err := json.Unmarshal(pe.Data, &data); err != nil {
+			t.Fatalf("provider error data: %v", err)
+		}
+		if data.Code != "timeout" {
+			t.Errorf("provider error code = %q, want timeout", data.Code)
+		}
+		if strings.Contains(data.Message, "old-secret-key") || strings.Contains(data.Message, "new-secret-key") {
+			t.Errorf("timeout message leaked the api_key: %q", data.Message)
+		}
+		if !strings.Contains(data.Message, "api_key="+redactionMarker) {
+			t.Errorf("timeout message = %q, want masked api_key", data.Message)
 		}
 	})
 

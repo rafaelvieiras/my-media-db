@@ -26,8 +26,8 @@ vi.mock('@tanstack/react-router', async () => {
   const base = await routerMock(spies)
   return {
     ...base,
-    // The TMDB slug redirects to the Plugins detail screen (ADR-0062): the
-    // mock records the destination and the replace flag.
+    // The TMDB and fanart.tv slugs redirect to the Plugins detail screen
+    // (ADR-0062/ADR-0063): the mock records the destination and replace flag.
     Navigate: ({
       to,
       params,
@@ -150,6 +150,20 @@ describe('IntegrationDetailScreen', () => {
     expect(redirect).toHaveAttribute(
       'data-params',
       JSON.stringify({ id: 'tmdb' }),
+    )
+    expect(redirect).toHaveAttribute('data-replace', 'true')
+  })
+
+  it('slug fanarttv redirects to /dashboard/plugins/fanarttv with replace', async () => {
+    spies.params = { slug: 'fanarttv' }
+    vi.stubGlobal('fetch', fetchRouter({}))
+    renderWithClient(<IntegrationDetailScreen />)
+
+    const redirect = await screen.findByTestId('navigate-redirect')
+    expect(redirect).toHaveAttribute('data-to', '/dashboard/plugins/$id')
+    expect(redirect).toHaveAttribute(
+      'data-params',
+      JSON.stringify({ id: 'fanarttv' }),
     )
     expect(redirect).toHaveAttribute('data-replace', 'true')
   })

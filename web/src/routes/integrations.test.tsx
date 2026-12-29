@@ -16,9 +16,9 @@ function integracao(
   over: Partial<IntegrationSummary> = {},
 ): IntegrationSummary {
   return {
-    slug: 'tmdb',
-    nome: 'TMDB',
-    descricao: 'The Movie Database.',
+    slug: 'tvdb',
+    nome: 'TVDB',
+    descricao: 'TheTVDB.',
     configurada: false,
     ...over,
   }
@@ -55,7 +55,7 @@ describe('IntegrationsListScreen', () => {
     expect(link).toHaveAttribute('href', '/dashboard/plugins')
   })
 
-  it('shows the heading and the TMDB card with the "Not configured" badge', async () => {
+  it('shows the heading and TheTVDB card with the "Not configured" badge', async () => {
     vi.stubGlobal(
       'fetch',
       fetchRouter(() => okJson({ integrations: [integracao()] })),
@@ -65,12 +65,12 @@ describe('IntegrationsListScreen', () => {
     expect(
       screen.getByRole('heading', { level: 1, name: 'Integrations' }),
     ).toBeInTheDocument()
-    expect(await screen.findByText('TMDB')).toBeInTheDocument()
-    expect(screen.getByText('The Movie Database.')).toBeInTheDocument()
+    expect(await screen.findByText('TVDB')).toBeInTheDocument()
+    expect(screen.getByText('TheTVDB.')).toBeInTheDocument()
     expect(screen.getByText('Not configured')).toBeInTheDocument()
 
-    const link = screen.getByRole('link', { name: /TMDB/ })
-    expect(link).toHaveAttribute('href', '/dashboard/integrations/tmdb')
+    const link = screen.getByRole('link', { name: /TVDB/ })
+    expect(link).toHaveAttribute('href', '/dashboard/integrations/tvdb')
   })
 
   it('shows the "Configured" badge when the API returns configurada:true', async () => {

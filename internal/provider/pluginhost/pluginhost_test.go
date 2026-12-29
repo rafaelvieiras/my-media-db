@@ -50,6 +50,7 @@ var allCaps = []string{
 	pluginwire.CapabilitySimilar,
 	pluginwire.CapabilityPerson,
 	pluginwire.CapabilityIDResolver,
+	pluginwire.CapabilityArtwork,
 }
 
 type fixtureConfig struct {
@@ -151,6 +152,8 @@ func capabilityAsserts(p provider.Provider) map[string]bool {
 	_, sim := p.(provider.SimilarProvider)
 	_, pessoa := p.(provider.PessoaProvider)
 	_, idref := p.(provider.ResolvedorDeID)
+	_, artwork := p.(provider.ArteProvider)
+	_, artworkActive := p.(provider.ArteProviderAtivo)
 	return map[string]bool{
 		pluginwire.CapabilityCollection:        colecao,
 		pluginwire.CapabilityAlternativeTitles: alt,
@@ -160,6 +163,7 @@ func capabilityAsserts(p provider.Provider) map[string]bool {
 		pluginwire.CapabilitySimilar:           sim,
 		pluginwire.CapabilityPerson:            pessoa,
 		pluginwire.CapabilityIDResolver:        idref,
+		pluginwire.CapabilityArtwork:           artwork && artworkActive,
 	}
 }
 
@@ -218,7 +222,7 @@ func TestCapabilitiesComposition(t *testing.T) {
 func TestAllFacadeMasks(t *testing.T) {
 	t.Parallel()
 	for mask := 0; mask < 1<<len(capabilityTable); mask++ {
-		p := newFacade(uint8(mask), &controller{}, adaptersFor(&core{}))
+		p := newFacade(uint16(mask), &controller{}, adaptersFor(&core{}))
 		if p == nil {
 			t.Fatalf("mask %d: nil provider", mask)
 		}
@@ -411,6 +415,22 @@ func TestOptionalCapabilities(t *testing.T) {
 		t.Errorf("person not found err = %v", err)
 	}
 
+	arte := p.(provider.ArteProvider)
+	artworks, err := arte.BuscarArtes(ctx, provider.ExternalIDs{Tmdb: "603", Imdb: "tt0133093", Tvdb: "81189", Mbid: "mbid-1"}, "movie", []string{"pt-BR", "en"})
+	if err != nil {
+		t.Fatalf("BuscarArtes: %v", err)
+	}
+	if len(artworks) != 2 {
+		t.Fatalf("artworks = %+v, want 2", artworks)
+	}
+	if artworks[0].Kind != "poster" || artworks[0].Lang != "pt-BR" || artworks[0].Likes != 10 ||
+		!strings.Contains(artworks[0].URL, "/movie/603:tt0133093:81189:mbid-1") {
+		t.Errorf("first artwork = %+v", artworks[0])
+	}
+	if artworks[1].Kind != "disc" || artworks[1].DiscType != "bluray" || artworks[1].Disc != 1 || artworks[1].Season != "all" {
+		t.Errorf("second artwork = %+v", artworks[1])
+	}
+
 	resolver := p.(provider.ResolvedorDeID)
 	resolved, err := resolver.ResolverID(ctx, provider.ReferenciaDeID{Fonte: "imdb", ID: "tt1234567", Tipo: "movie"}, "en")
 	if err != nil {
@@ -419,6 +439,50 @@ func TestOptionalCapabilities(t *testing.T) {
 	if len(resolved) != 1 || resolved[0].Source != "imdb" || resolved[0].SourceID != "tt1234567" ||
 		resolved[0].Type != "movie" || resolved[0].Title != "Resolved tt1234567" {
 		t.Errorf("resolved = %+v", resolved)
+	}
+}
+
+func TestArtworkCapabilityAndAvailability(t *testing.T) {
+	t.Parallel()
+	var mu sync.Mutex
+	current := `{}`
+	supplier := func() json.RawMessage {
+		mu.Lock()
+		defer mu.Unlock()
+		return json.RawMessage(current)
+	}
+	set := func(raw string) {
+		mu.Lock()
+		current = raw
+		mu.Unlock()
+	}
+	h, _ := openHost(t, fixtureConfig{caps: []string{pluginwire.CapabilityArtwork}, config: supplier})
+	art := h.(provider.ArteProvider)
+	active := h.(provider.ArteProviderAtivo)
+	if _, ok := h.(provider.ColecaoProvider); ok {
+		t.Error("artwork-only host should not implement collection capability")
+	}
+
+	ctx := context.Background()
+	artworks, err := art.BuscarArtes(ctx, provider.ExternalIDs{Tvdb: "71663"}, "tv", nil)
+	if err != nil {
+		t.Fatalf("BuscarArtes: %v", err)
+	}
+	if len(artworks) != 2 || !strings.Contains(artworks[0].URL, "/tv/::71663:") {
+		t.Errorf("artworks = %+v", artworks)
+	}
+	if active.ArtesDisponiveis() {
+		t.Error("ArtesDisponiveis() = true without a configured token")
+	}
+
+	set(`{"token":"live"}`)
+	if !active.ArtesDisponiveis() {
+		t.Error("ArtesDisponiveis() = false after live configuration")
+	}
+
+	set(`{"token":"err"}`)
+	if active.ArtesDisponiveis() {
+		t.Error("ArtesDisponiveis() = true when artwork_available fails")
 	}
 }
 

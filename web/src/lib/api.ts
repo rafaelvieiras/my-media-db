@@ -828,9 +828,9 @@ export type IntegrationDetail = components['schemas']['IntegrationDetail']
 export type PutIntegrationRequest =
   components['schemas']['PutIntegrationRequest']
 
-// Lists the integrations registered in the Registry (today only TMDB) with the
-// `configurada` already computed by the backend — the front never recalculates that
-// rule (each provider has its own, e.g.: TMDB accepts token OR api_key).
+// Lists the legacy integrations registered in the Registry (TheTVDB, AcoustID)
+// with the `configurada` already computed by the backend — the front never
+// recalculates that rule (each provider has its own).
 export async function listIntegrations(): Promise<IntegrationSummary[]> {
   const dado = await lerJson<IntegrationsListResponse>(
     await fetch(`${base}/api/v1/integrations`),

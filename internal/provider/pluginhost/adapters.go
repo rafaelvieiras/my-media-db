@@ -8,6 +8,14 @@ import (
 	"github.com/rafaelvieiras/my-media-db/internal/provider/pluginwire"
 )
 
+// artworkCapability is the combined optional artwork capability exposed by
+// the host facade. Embedding both provider interfaces makes type assertions
+// for provider.ArteProvider and provider.ArteProviderAtivo succeed together.
+type artworkCapability interface {
+	provider.ArteProvider
+	provider.ArteProviderAtivo
+}
+
 // adapters holds one small adapter per provider interface. The generated
 // facade embeds only the adapters for capabilities the plugin advertised, so
 // the method set of the returned provider matches the manifest exactly.
@@ -21,6 +29,7 @@ type adapters struct {
 	similar           provider.SimilarProvider
 	person            provider.PessoaProvider
 	idResolver        provider.ResolvedorDeID
+	artwork           artworkCapability
 }
 
 func adaptersFor(c *core) adapters {
@@ -34,6 +43,7 @@ func adaptersFor(c *core) adapters {
 		similar:           &similarAdapter{c: c},
 		person:            &personAdapter{c: c},
 		idResolver:        &idResolverAdapter{c: c},
+		artwork:           &artworkAdapter{c: c},
 	}
 }
 
@@ -157,4 +167,25 @@ func (a *idResolverAdapter) ResolverID(ctx context.Context, ref provider.Referen
 		return nil, err
 	}
 	return pluginwire.ResultsToProvider(out), nil
+}
+
+type artworkAdapter struct{ c *core }
+
+func (a *artworkAdapter) BuscarArtes(ctx context.Context, ids provider.ExternalIDs, tipo string, langs []string) ([]provider.Arte, error) {
+	var out []pluginwire.Artwork
+	params := pluginwire.ArtworkParams{IDs: pluginwire.ExternalIDsFromProvider(ids), Type: tipo, Langs: langs}
+	if err := a.c.call(ctx, pluginwire.MethodArtwork, params, &out); err != nil {
+		return nil, err
+	}
+	return pluginwire.ArtworksToProvider(out), nil
+}
+
+func (a *artworkAdapter) ArtesDisponiveis() bool {
+	ctx, cancel := a.c.pureContext()
+	defer cancel()
+	var out pluginwire.ArtworkAvailableResult
+	if err := a.c.call(ctx, pluginwire.MethodArtworkAvailable, struct{}{}, &out); err != nil {
+		return false
+	}
+	return out.Available
 }

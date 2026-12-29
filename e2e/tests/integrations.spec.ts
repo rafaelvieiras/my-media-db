@@ -1,12 +1,12 @@
 import { expect, test } from "../fixtures";
 
-// Legacy integrations screen (ADR-0062): `/dashboard/integrations` now lists
-// only the remaining in-process integrations (TheTVDB, fanart.tv, AcoustID)
-// under a legacy banner that links to the Plugins page. TMDB credentials moved
-// to the bundled TMDB plugin at `/dashboard/plugins/tmdb`. The e2e server
-// starts with the fake provider (MYMEDIADB_FAKE_PROVIDER=1, global-setup.ts)
-// and WITHOUT any integration env vars, so the TVDB field starts with
-// `origem:"nenhum"` (no caption, no Clear button).
+// Legacy integrations screen (ADR-0062, ADR-0063): `/dashboard/integrations`
+// now lists only the remaining in-process integrations (TheTVDB, AcoustID)
+// under a legacy banner that links to the Plugins page. TMDB and fanart.tv
+// credentials moved to their bundled plugins at `/dashboard/plugins/{id}`. The
+// e2e server starts with the fake provider (MYMEDIADB_FAKE_PROVIDER=1,
+// global-setup.ts) and WITHOUT any integration env vars, so the TVDB field
+// starts with `origem:"nenhum"` (no caption, no Clear button).
 
 test("legacy journey: configure and clear TheTVDB, then follow the legacy banner to Plugins", async ({
   page,
@@ -34,6 +34,12 @@ test("legacy journey: configure and clear TheTVDB, then follow the legacy banner
   await expect(
     page.locator('a[href="/dashboard/integrations/tmdb"]'),
   ).toHaveCount(0);
+  await expect(
+    page.locator('a[href="/dashboard/integrations/fanarttv"]'),
+  ).toHaveCount(0);
+  await expect(
+    page.locator('a[href="/dashboard/integrations/acoustid"]'),
+  ).toBeVisible();
 
   // TheTVDB card starts unconfigured.
   const tvdbCard = page.locator('a[href="/dashboard/integrations/tvdb"]');

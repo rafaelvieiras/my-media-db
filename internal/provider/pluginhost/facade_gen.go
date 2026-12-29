@@ -2052,12 +2052,2316 @@ type facade255 struct {
 	provider.PessoaProvider
 	provider.ResolvedorDeID
 }
+type facade256 struct {
+	*controller
+	provider.Provider
+	artworkCapability
+}
+type facade257 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	artworkCapability
+}
+type facade258 struct {
+	*controller
+	provider.Provider
+	provider.TituloAlternativoProvider
+	artworkCapability
+}
+type facade259 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TituloAlternativoProvider
+	artworkCapability
+}
+type facade260 struct {
+	*controller
+	provider.Provider
+	provider.SerieProvider
+	artworkCapability
+}
+type facade261 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.SerieProvider
+	artworkCapability
+}
+type facade262 struct {
+	*controller
+	provider.Provider
+	provider.TituloAlternativoProvider
+	provider.SerieProvider
+	artworkCapability
+}
+type facade263 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TituloAlternativoProvider
+	provider.SerieProvider
+	artworkCapability
+}
+type facade264 struct {
+	*controller
+	provider.Provider
+	provider.SerieRicoProvider
+	artworkCapability
+}
+type facade265 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.SerieRicoProvider
+	artworkCapability
+}
+type facade266 struct {
+	*controller
+	provider.Provider
+	provider.TituloAlternativoProvider
+	provider.SerieRicoProvider
+	artworkCapability
+}
+type facade267 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TituloAlternativoProvider
+	provider.SerieRicoProvider
+	artworkCapability
+}
+type facade268 struct {
+	*controller
+	provider.Provider
+	provider.SerieProvider
+	provider.SerieRicoProvider
+	artworkCapability
+}
+type facade269 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.SerieProvider
+	provider.SerieRicoProvider
+	artworkCapability
+}
+type facade270 struct {
+	*controller
+	provider.Provider
+	provider.TituloAlternativoProvider
+	provider.SerieProvider
+	provider.SerieRicoProvider
+	artworkCapability
+}
+type facade271 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TituloAlternativoProvider
+	provider.SerieProvider
+	provider.SerieRicoProvider
+	artworkCapability
+}
+type facade272 struct {
+	*controller
+	provider.Provider
+	provider.TvdbCruzadoProvider
+	artworkCapability
+}
+type facade273 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TvdbCruzadoProvider
+	artworkCapability
+}
+type facade274 struct {
+	*controller
+	provider.Provider
+	provider.TituloAlternativoProvider
+	provider.TvdbCruzadoProvider
+	artworkCapability
+}
+type facade275 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TituloAlternativoProvider
+	provider.TvdbCruzadoProvider
+	artworkCapability
+}
+type facade276 struct {
+	*controller
+	provider.Provider
+	provider.SerieProvider
+	provider.TvdbCruzadoProvider
+	artworkCapability
+}
+type facade277 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.SerieProvider
+	provider.TvdbCruzadoProvider
+	artworkCapability
+}
+type facade278 struct {
+	*controller
+	provider.Provider
+	provider.TituloAlternativoProvider
+	provider.SerieProvider
+	provider.TvdbCruzadoProvider
+	artworkCapability
+}
+type facade279 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TituloAlternativoProvider
+	provider.SerieProvider
+	provider.TvdbCruzadoProvider
+	artworkCapability
+}
+type facade280 struct {
+	*controller
+	provider.Provider
+	provider.SerieRicoProvider
+	provider.TvdbCruzadoProvider
+	artworkCapability
+}
+type facade281 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.SerieRicoProvider
+	provider.TvdbCruzadoProvider
+	artworkCapability
+}
+type facade282 struct {
+	*controller
+	provider.Provider
+	provider.TituloAlternativoProvider
+	provider.SerieRicoProvider
+	provider.TvdbCruzadoProvider
+	artworkCapability
+}
+type facade283 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TituloAlternativoProvider
+	provider.SerieRicoProvider
+	provider.TvdbCruzadoProvider
+	artworkCapability
+}
+type facade284 struct {
+	*controller
+	provider.Provider
+	provider.SerieProvider
+	provider.SerieRicoProvider
+	provider.TvdbCruzadoProvider
+	artworkCapability
+}
+type facade285 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.SerieProvider
+	provider.SerieRicoProvider
+	provider.TvdbCruzadoProvider
+	artworkCapability
+}
+type facade286 struct {
+	*controller
+	provider.Provider
+	provider.TituloAlternativoProvider
+	provider.SerieProvider
+	provider.SerieRicoProvider
+	provider.TvdbCruzadoProvider
+	artworkCapability
+}
+type facade287 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TituloAlternativoProvider
+	provider.SerieProvider
+	provider.SerieRicoProvider
+	provider.TvdbCruzadoProvider
+	artworkCapability
+}
+type facade288 struct {
+	*controller
+	provider.Provider
+	provider.SimilarProvider
+	artworkCapability
+}
+type facade289 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.SimilarProvider
+	artworkCapability
+}
+type facade290 struct {
+	*controller
+	provider.Provider
+	provider.TituloAlternativoProvider
+	provider.SimilarProvider
+	artworkCapability
+}
+type facade291 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TituloAlternativoProvider
+	provider.SimilarProvider
+	artworkCapability
+}
+type facade292 struct {
+	*controller
+	provider.Provider
+	provider.SerieProvider
+	provider.SimilarProvider
+	artworkCapability
+}
+type facade293 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.SerieProvider
+	provider.SimilarProvider
+	artworkCapability
+}
+type facade294 struct {
+	*controller
+	provider.Provider
+	provider.TituloAlternativoProvider
+	provider.SerieProvider
+	provider.SimilarProvider
+	artworkCapability
+}
+type facade295 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TituloAlternativoProvider
+	provider.SerieProvider
+	provider.SimilarProvider
+	artworkCapability
+}
+type facade296 struct {
+	*controller
+	provider.Provider
+	provider.SerieRicoProvider
+	provider.SimilarProvider
+	artworkCapability
+}
+type facade297 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.SerieRicoProvider
+	provider.SimilarProvider
+	artworkCapability
+}
+type facade298 struct {
+	*controller
+	provider.Provider
+	provider.TituloAlternativoProvider
+	provider.SerieRicoProvider
+	provider.SimilarProvider
+	artworkCapability
+}
+type facade299 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TituloAlternativoProvider
+	provider.SerieRicoProvider
+	provider.SimilarProvider
+	artworkCapability
+}
+type facade300 struct {
+	*controller
+	provider.Provider
+	provider.SerieProvider
+	provider.SerieRicoProvider
+	provider.SimilarProvider
+	artworkCapability
+}
+type facade301 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.SerieProvider
+	provider.SerieRicoProvider
+	provider.SimilarProvider
+	artworkCapability
+}
+type facade302 struct {
+	*controller
+	provider.Provider
+	provider.TituloAlternativoProvider
+	provider.SerieProvider
+	provider.SerieRicoProvider
+	provider.SimilarProvider
+	artworkCapability
+}
+type facade303 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TituloAlternativoProvider
+	provider.SerieProvider
+	provider.SerieRicoProvider
+	provider.SimilarProvider
+	artworkCapability
+}
+type facade304 struct {
+	*controller
+	provider.Provider
+	provider.TvdbCruzadoProvider
+	provider.SimilarProvider
+	artworkCapability
+}
+type facade305 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TvdbCruzadoProvider
+	provider.SimilarProvider
+	artworkCapability
+}
+type facade306 struct {
+	*controller
+	provider.Provider
+	provider.TituloAlternativoProvider
+	provider.TvdbCruzadoProvider
+	provider.SimilarProvider
+	artworkCapability
+}
+type facade307 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TituloAlternativoProvider
+	provider.TvdbCruzadoProvider
+	provider.SimilarProvider
+	artworkCapability
+}
+type facade308 struct {
+	*controller
+	provider.Provider
+	provider.SerieProvider
+	provider.TvdbCruzadoProvider
+	provider.SimilarProvider
+	artworkCapability
+}
+type facade309 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.SerieProvider
+	provider.TvdbCruzadoProvider
+	provider.SimilarProvider
+	artworkCapability
+}
+type facade310 struct {
+	*controller
+	provider.Provider
+	provider.TituloAlternativoProvider
+	provider.SerieProvider
+	provider.TvdbCruzadoProvider
+	provider.SimilarProvider
+	artworkCapability
+}
+type facade311 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TituloAlternativoProvider
+	provider.SerieProvider
+	provider.TvdbCruzadoProvider
+	provider.SimilarProvider
+	artworkCapability
+}
+type facade312 struct {
+	*controller
+	provider.Provider
+	provider.SerieRicoProvider
+	provider.TvdbCruzadoProvider
+	provider.SimilarProvider
+	artworkCapability
+}
+type facade313 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.SerieRicoProvider
+	provider.TvdbCruzadoProvider
+	provider.SimilarProvider
+	artworkCapability
+}
+type facade314 struct {
+	*controller
+	provider.Provider
+	provider.TituloAlternativoProvider
+	provider.SerieRicoProvider
+	provider.TvdbCruzadoProvider
+	provider.SimilarProvider
+	artworkCapability
+}
+type facade315 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TituloAlternativoProvider
+	provider.SerieRicoProvider
+	provider.TvdbCruzadoProvider
+	provider.SimilarProvider
+	artworkCapability
+}
+type facade316 struct {
+	*controller
+	provider.Provider
+	provider.SerieProvider
+	provider.SerieRicoProvider
+	provider.TvdbCruzadoProvider
+	provider.SimilarProvider
+	artworkCapability
+}
+type facade317 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.SerieProvider
+	provider.SerieRicoProvider
+	provider.TvdbCruzadoProvider
+	provider.SimilarProvider
+	artworkCapability
+}
+type facade318 struct {
+	*controller
+	provider.Provider
+	provider.TituloAlternativoProvider
+	provider.SerieProvider
+	provider.SerieRicoProvider
+	provider.TvdbCruzadoProvider
+	provider.SimilarProvider
+	artworkCapability
+}
+type facade319 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TituloAlternativoProvider
+	provider.SerieProvider
+	provider.SerieRicoProvider
+	provider.TvdbCruzadoProvider
+	provider.SimilarProvider
+	artworkCapability
+}
+type facade320 struct {
+	*controller
+	provider.Provider
+	provider.PessoaProvider
+	artworkCapability
+}
+type facade321 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.PessoaProvider
+	artworkCapability
+}
+type facade322 struct {
+	*controller
+	provider.Provider
+	provider.TituloAlternativoProvider
+	provider.PessoaProvider
+	artworkCapability
+}
+type facade323 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TituloAlternativoProvider
+	provider.PessoaProvider
+	artworkCapability
+}
+type facade324 struct {
+	*controller
+	provider.Provider
+	provider.SerieProvider
+	provider.PessoaProvider
+	artworkCapability
+}
+type facade325 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.SerieProvider
+	provider.PessoaProvider
+	artworkCapability
+}
+type facade326 struct {
+	*controller
+	provider.Provider
+	provider.TituloAlternativoProvider
+	provider.SerieProvider
+	provider.PessoaProvider
+	artworkCapability
+}
+type facade327 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TituloAlternativoProvider
+	provider.SerieProvider
+	provider.PessoaProvider
+	artworkCapability
+}
+type facade328 struct {
+	*controller
+	provider.Provider
+	provider.SerieRicoProvider
+	provider.PessoaProvider
+	artworkCapability
+}
+type facade329 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.SerieRicoProvider
+	provider.PessoaProvider
+	artworkCapability
+}
+type facade330 struct {
+	*controller
+	provider.Provider
+	provider.TituloAlternativoProvider
+	provider.SerieRicoProvider
+	provider.PessoaProvider
+	artworkCapability
+}
+type facade331 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TituloAlternativoProvider
+	provider.SerieRicoProvider
+	provider.PessoaProvider
+	artworkCapability
+}
+type facade332 struct {
+	*controller
+	provider.Provider
+	provider.SerieProvider
+	provider.SerieRicoProvider
+	provider.PessoaProvider
+	artworkCapability
+}
+type facade333 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.SerieProvider
+	provider.SerieRicoProvider
+	provider.PessoaProvider
+	artworkCapability
+}
+type facade334 struct {
+	*controller
+	provider.Provider
+	provider.TituloAlternativoProvider
+	provider.SerieProvider
+	provider.SerieRicoProvider
+	provider.PessoaProvider
+	artworkCapability
+}
+type facade335 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TituloAlternativoProvider
+	provider.SerieProvider
+	provider.SerieRicoProvider
+	provider.PessoaProvider
+	artworkCapability
+}
+type facade336 struct {
+	*controller
+	provider.Provider
+	provider.TvdbCruzadoProvider
+	provider.PessoaProvider
+	artworkCapability
+}
+type facade337 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TvdbCruzadoProvider
+	provider.PessoaProvider
+	artworkCapability
+}
+type facade338 struct {
+	*controller
+	provider.Provider
+	provider.TituloAlternativoProvider
+	provider.TvdbCruzadoProvider
+	provider.PessoaProvider
+	artworkCapability
+}
+type facade339 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TituloAlternativoProvider
+	provider.TvdbCruzadoProvider
+	provider.PessoaProvider
+	artworkCapability
+}
+type facade340 struct {
+	*controller
+	provider.Provider
+	provider.SerieProvider
+	provider.TvdbCruzadoProvider
+	provider.PessoaProvider
+	artworkCapability
+}
+type facade341 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.SerieProvider
+	provider.TvdbCruzadoProvider
+	provider.PessoaProvider
+	artworkCapability
+}
+type facade342 struct {
+	*controller
+	provider.Provider
+	provider.TituloAlternativoProvider
+	provider.SerieProvider
+	provider.TvdbCruzadoProvider
+	provider.PessoaProvider
+	artworkCapability
+}
+type facade343 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TituloAlternativoProvider
+	provider.SerieProvider
+	provider.TvdbCruzadoProvider
+	provider.PessoaProvider
+	artworkCapability
+}
+type facade344 struct {
+	*controller
+	provider.Provider
+	provider.SerieRicoProvider
+	provider.TvdbCruzadoProvider
+	provider.PessoaProvider
+	artworkCapability
+}
+type facade345 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.SerieRicoProvider
+	provider.TvdbCruzadoProvider
+	provider.PessoaProvider
+	artworkCapability
+}
+type facade346 struct {
+	*controller
+	provider.Provider
+	provider.TituloAlternativoProvider
+	provider.SerieRicoProvider
+	provider.TvdbCruzadoProvider
+	provider.PessoaProvider
+	artworkCapability
+}
+type facade347 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TituloAlternativoProvider
+	provider.SerieRicoProvider
+	provider.TvdbCruzadoProvider
+	provider.PessoaProvider
+	artworkCapability
+}
+type facade348 struct {
+	*controller
+	provider.Provider
+	provider.SerieProvider
+	provider.SerieRicoProvider
+	provider.TvdbCruzadoProvider
+	provider.PessoaProvider
+	artworkCapability
+}
+type facade349 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.SerieProvider
+	provider.SerieRicoProvider
+	provider.TvdbCruzadoProvider
+	provider.PessoaProvider
+	artworkCapability
+}
+type facade350 struct {
+	*controller
+	provider.Provider
+	provider.TituloAlternativoProvider
+	provider.SerieProvider
+	provider.SerieRicoProvider
+	provider.TvdbCruzadoProvider
+	provider.PessoaProvider
+	artworkCapability
+}
+type facade351 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TituloAlternativoProvider
+	provider.SerieProvider
+	provider.SerieRicoProvider
+	provider.TvdbCruzadoProvider
+	provider.PessoaProvider
+	artworkCapability
+}
+type facade352 struct {
+	*controller
+	provider.Provider
+	provider.SimilarProvider
+	provider.PessoaProvider
+	artworkCapability
+}
+type facade353 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.SimilarProvider
+	provider.PessoaProvider
+	artworkCapability
+}
+type facade354 struct {
+	*controller
+	provider.Provider
+	provider.TituloAlternativoProvider
+	provider.SimilarProvider
+	provider.PessoaProvider
+	artworkCapability
+}
+type facade355 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TituloAlternativoProvider
+	provider.SimilarProvider
+	provider.PessoaProvider
+	artworkCapability
+}
+type facade356 struct {
+	*controller
+	provider.Provider
+	provider.SerieProvider
+	provider.SimilarProvider
+	provider.PessoaProvider
+	artworkCapability
+}
+type facade357 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.SerieProvider
+	provider.SimilarProvider
+	provider.PessoaProvider
+	artworkCapability
+}
+type facade358 struct {
+	*controller
+	provider.Provider
+	provider.TituloAlternativoProvider
+	provider.SerieProvider
+	provider.SimilarProvider
+	provider.PessoaProvider
+	artworkCapability
+}
+type facade359 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TituloAlternativoProvider
+	provider.SerieProvider
+	provider.SimilarProvider
+	provider.PessoaProvider
+	artworkCapability
+}
+type facade360 struct {
+	*controller
+	provider.Provider
+	provider.SerieRicoProvider
+	provider.SimilarProvider
+	provider.PessoaProvider
+	artworkCapability
+}
+type facade361 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.SerieRicoProvider
+	provider.SimilarProvider
+	provider.PessoaProvider
+	artworkCapability
+}
+type facade362 struct {
+	*controller
+	provider.Provider
+	provider.TituloAlternativoProvider
+	provider.SerieRicoProvider
+	provider.SimilarProvider
+	provider.PessoaProvider
+	artworkCapability
+}
+type facade363 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TituloAlternativoProvider
+	provider.SerieRicoProvider
+	provider.SimilarProvider
+	provider.PessoaProvider
+	artworkCapability
+}
+type facade364 struct {
+	*controller
+	provider.Provider
+	provider.SerieProvider
+	provider.SerieRicoProvider
+	provider.SimilarProvider
+	provider.PessoaProvider
+	artworkCapability
+}
+type facade365 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.SerieProvider
+	provider.SerieRicoProvider
+	provider.SimilarProvider
+	provider.PessoaProvider
+	artworkCapability
+}
+type facade366 struct {
+	*controller
+	provider.Provider
+	provider.TituloAlternativoProvider
+	provider.SerieProvider
+	provider.SerieRicoProvider
+	provider.SimilarProvider
+	provider.PessoaProvider
+	artworkCapability
+}
+type facade367 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TituloAlternativoProvider
+	provider.SerieProvider
+	provider.SerieRicoProvider
+	provider.SimilarProvider
+	provider.PessoaProvider
+	artworkCapability
+}
+type facade368 struct {
+	*controller
+	provider.Provider
+	provider.TvdbCruzadoProvider
+	provider.SimilarProvider
+	provider.PessoaProvider
+	artworkCapability
+}
+type facade369 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TvdbCruzadoProvider
+	provider.SimilarProvider
+	provider.PessoaProvider
+	artworkCapability
+}
+type facade370 struct {
+	*controller
+	provider.Provider
+	provider.TituloAlternativoProvider
+	provider.TvdbCruzadoProvider
+	provider.SimilarProvider
+	provider.PessoaProvider
+	artworkCapability
+}
+type facade371 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TituloAlternativoProvider
+	provider.TvdbCruzadoProvider
+	provider.SimilarProvider
+	provider.PessoaProvider
+	artworkCapability
+}
+type facade372 struct {
+	*controller
+	provider.Provider
+	provider.SerieProvider
+	provider.TvdbCruzadoProvider
+	provider.SimilarProvider
+	provider.PessoaProvider
+	artworkCapability
+}
+type facade373 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.SerieProvider
+	provider.TvdbCruzadoProvider
+	provider.SimilarProvider
+	provider.PessoaProvider
+	artworkCapability
+}
+type facade374 struct {
+	*controller
+	provider.Provider
+	provider.TituloAlternativoProvider
+	provider.SerieProvider
+	provider.TvdbCruzadoProvider
+	provider.SimilarProvider
+	provider.PessoaProvider
+	artworkCapability
+}
+type facade375 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TituloAlternativoProvider
+	provider.SerieProvider
+	provider.TvdbCruzadoProvider
+	provider.SimilarProvider
+	provider.PessoaProvider
+	artworkCapability
+}
+type facade376 struct {
+	*controller
+	provider.Provider
+	provider.SerieRicoProvider
+	provider.TvdbCruzadoProvider
+	provider.SimilarProvider
+	provider.PessoaProvider
+	artworkCapability
+}
+type facade377 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.SerieRicoProvider
+	provider.TvdbCruzadoProvider
+	provider.SimilarProvider
+	provider.PessoaProvider
+	artworkCapability
+}
+type facade378 struct {
+	*controller
+	provider.Provider
+	provider.TituloAlternativoProvider
+	provider.SerieRicoProvider
+	provider.TvdbCruzadoProvider
+	provider.SimilarProvider
+	provider.PessoaProvider
+	artworkCapability
+}
+type facade379 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TituloAlternativoProvider
+	provider.SerieRicoProvider
+	provider.TvdbCruzadoProvider
+	provider.SimilarProvider
+	provider.PessoaProvider
+	artworkCapability
+}
+type facade380 struct {
+	*controller
+	provider.Provider
+	provider.SerieProvider
+	provider.SerieRicoProvider
+	provider.TvdbCruzadoProvider
+	provider.SimilarProvider
+	provider.PessoaProvider
+	artworkCapability
+}
+type facade381 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.SerieProvider
+	provider.SerieRicoProvider
+	provider.TvdbCruzadoProvider
+	provider.SimilarProvider
+	provider.PessoaProvider
+	artworkCapability
+}
+type facade382 struct {
+	*controller
+	provider.Provider
+	provider.TituloAlternativoProvider
+	provider.SerieProvider
+	provider.SerieRicoProvider
+	provider.TvdbCruzadoProvider
+	provider.SimilarProvider
+	provider.PessoaProvider
+	artworkCapability
+}
+type facade383 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TituloAlternativoProvider
+	provider.SerieProvider
+	provider.SerieRicoProvider
+	provider.TvdbCruzadoProvider
+	provider.SimilarProvider
+	provider.PessoaProvider
+	artworkCapability
+}
+type facade384 struct {
+	*controller
+	provider.Provider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade385 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade386 struct {
+	*controller
+	provider.Provider
+	provider.TituloAlternativoProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade387 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TituloAlternativoProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade388 struct {
+	*controller
+	provider.Provider
+	provider.SerieProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade389 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.SerieProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade390 struct {
+	*controller
+	provider.Provider
+	provider.TituloAlternativoProvider
+	provider.SerieProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade391 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TituloAlternativoProvider
+	provider.SerieProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade392 struct {
+	*controller
+	provider.Provider
+	provider.SerieRicoProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade393 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.SerieRicoProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade394 struct {
+	*controller
+	provider.Provider
+	provider.TituloAlternativoProvider
+	provider.SerieRicoProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade395 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TituloAlternativoProvider
+	provider.SerieRicoProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade396 struct {
+	*controller
+	provider.Provider
+	provider.SerieProvider
+	provider.SerieRicoProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade397 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.SerieProvider
+	provider.SerieRicoProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade398 struct {
+	*controller
+	provider.Provider
+	provider.TituloAlternativoProvider
+	provider.SerieProvider
+	provider.SerieRicoProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade399 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TituloAlternativoProvider
+	provider.SerieProvider
+	provider.SerieRicoProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade400 struct {
+	*controller
+	provider.Provider
+	provider.TvdbCruzadoProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade401 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TvdbCruzadoProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade402 struct {
+	*controller
+	provider.Provider
+	provider.TituloAlternativoProvider
+	provider.TvdbCruzadoProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade403 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TituloAlternativoProvider
+	provider.TvdbCruzadoProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade404 struct {
+	*controller
+	provider.Provider
+	provider.SerieProvider
+	provider.TvdbCruzadoProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade405 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.SerieProvider
+	provider.TvdbCruzadoProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade406 struct {
+	*controller
+	provider.Provider
+	provider.TituloAlternativoProvider
+	provider.SerieProvider
+	provider.TvdbCruzadoProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade407 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TituloAlternativoProvider
+	provider.SerieProvider
+	provider.TvdbCruzadoProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade408 struct {
+	*controller
+	provider.Provider
+	provider.SerieRicoProvider
+	provider.TvdbCruzadoProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade409 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.SerieRicoProvider
+	provider.TvdbCruzadoProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade410 struct {
+	*controller
+	provider.Provider
+	provider.TituloAlternativoProvider
+	provider.SerieRicoProvider
+	provider.TvdbCruzadoProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade411 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TituloAlternativoProvider
+	provider.SerieRicoProvider
+	provider.TvdbCruzadoProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade412 struct {
+	*controller
+	provider.Provider
+	provider.SerieProvider
+	provider.SerieRicoProvider
+	provider.TvdbCruzadoProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade413 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.SerieProvider
+	provider.SerieRicoProvider
+	provider.TvdbCruzadoProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade414 struct {
+	*controller
+	provider.Provider
+	provider.TituloAlternativoProvider
+	provider.SerieProvider
+	provider.SerieRicoProvider
+	provider.TvdbCruzadoProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade415 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TituloAlternativoProvider
+	provider.SerieProvider
+	provider.SerieRicoProvider
+	provider.TvdbCruzadoProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade416 struct {
+	*controller
+	provider.Provider
+	provider.SimilarProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade417 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.SimilarProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade418 struct {
+	*controller
+	provider.Provider
+	provider.TituloAlternativoProvider
+	provider.SimilarProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade419 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TituloAlternativoProvider
+	provider.SimilarProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade420 struct {
+	*controller
+	provider.Provider
+	provider.SerieProvider
+	provider.SimilarProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade421 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.SerieProvider
+	provider.SimilarProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade422 struct {
+	*controller
+	provider.Provider
+	provider.TituloAlternativoProvider
+	provider.SerieProvider
+	provider.SimilarProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade423 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TituloAlternativoProvider
+	provider.SerieProvider
+	provider.SimilarProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade424 struct {
+	*controller
+	provider.Provider
+	provider.SerieRicoProvider
+	provider.SimilarProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade425 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.SerieRicoProvider
+	provider.SimilarProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade426 struct {
+	*controller
+	provider.Provider
+	provider.TituloAlternativoProvider
+	provider.SerieRicoProvider
+	provider.SimilarProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade427 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TituloAlternativoProvider
+	provider.SerieRicoProvider
+	provider.SimilarProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade428 struct {
+	*controller
+	provider.Provider
+	provider.SerieProvider
+	provider.SerieRicoProvider
+	provider.SimilarProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade429 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.SerieProvider
+	provider.SerieRicoProvider
+	provider.SimilarProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade430 struct {
+	*controller
+	provider.Provider
+	provider.TituloAlternativoProvider
+	provider.SerieProvider
+	provider.SerieRicoProvider
+	provider.SimilarProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade431 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TituloAlternativoProvider
+	provider.SerieProvider
+	provider.SerieRicoProvider
+	provider.SimilarProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade432 struct {
+	*controller
+	provider.Provider
+	provider.TvdbCruzadoProvider
+	provider.SimilarProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade433 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TvdbCruzadoProvider
+	provider.SimilarProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade434 struct {
+	*controller
+	provider.Provider
+	provider.TituloAlternativoProvider
+	provider.TvdbCruzadoProvider
+	provider.SimilarProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade435 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TituloAlternativoProvider
+	provider.TvdbCruzadoProvider
+	provider.SimilarProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade436 struct {
+	*controller
+	provider.Provider
+	provider.SerieProvider
+	provider.TvdbCruzadoProvider
+	provider.SimilarProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade437 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.SerieProvider
+	provider.TvdbCruzadoProvider
+	provider.SimilarProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade438 struct {
+	*controller
+	provider.Provider
+	provider.TituloAlternativoProvider
+	provider.SerieProvider
+	provider.TvdbCruzadoProvider
+	provider.SimilarProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade439 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TituloAlternativoProvider
+	provider.SerieProvider
+	provider.TvdbCruzadoProvider
+	provider.SimilarProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade440 struct {
+	*controller
+	provider.Provider
+	provider.SerieRicoProvider
+	provider.TvdbCruzadoProvider
+	provider.SimilarProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade441 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.SerieRicoProvider
+	provider.TvdbCruzadoProvider
+	provider.SimilarProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade442 struct {
+	*controller
+	provider.Provider
+	provider.TituloAlternativoProvider
+	provider.SerieRicoProvider
+	provider.TvdbCruzadoProvider
+	provider.SimilarProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade443 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TituloAlternativoProvider
+	provider.SerieRicoProvider
+	provider.TvdbCruzadoProvider
+	provider.SimilarProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade444 struct {
+	*controller
+	provider.Provider
+	provider.SerieProvider
+	provider.SerieRicoProvider
+	provider.TvdbCruzadoProvider
+	provider.SimilarProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade445 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.SerieProvider
+	provider.SerieRicoProvider
+	provider.TvdbCruzadoProvider
+	provider.SimilarProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade446 struct {
+	*controller
+	provider.Provider
+	provider.TituloAlternativoProvider
+	provider.SerieProvider
+	provider.SerieRicoProvider
+	provider.TvdbCruzadoProvider
+	provider.SimilarProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade447 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TituloAlternativoProvider
+	provider.SerieProvider
+	provider.SerieRicoProvider
+	provider.TvdbCruzadoProvider
+	provider.SimilarProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade448 struct {
+	*controller
+	provider.Provider
+	provider.PessoaProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade449 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.PessoaProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade450 struct {
+	*controller
+	provider.Provider
+	provider.TituloAlternativoProvider
+	provider.PessoaProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade451 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TituloAlternativoProvider
+	provider.PessoaProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade452 struct {
+	*controller
+	provider.Provider
+	provider.SerieProvider
+	provider.PessoaProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade453 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.SerieProvider
+	provider.PessoaProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade454 struct {
+	*controller
+	provider.Provider
+	provider.TituloAlternativoProvider
+	provider.SerieProvider
+	provider.PessoaProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade455 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TituloAlternativoProvider
+	provider.SerieProvider
+	provider.PessoaProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade456 struct {
+	*controller
+	provider.Provider
+	provider.SerieRicoProvider
+	provider.PessoaProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade457 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.SerieRicoProvider
+	provider.PessoaProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade458 struct {
+	*controller
+	provider.Provider
+	provider.TituloAlternativoProvider
+	provider.SerieRicoProvider
+	provider.PessoaProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade459 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TituloAlternativoProvider
+	provider.SerieRicoProvider
+	provider.PessoaProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade460 struct {
+	*controller
+	provider.Provider
+	provider.SerieProvider
+	provider.SerieRicoProvider
+	provider.PessoaProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade461 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.SerieProvider
+	provider.SerieRicoProvider
+	provider.PessoaProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade462 struct {
+	*controller
+	provider.Provider
+	provider.TituloAlternativoProvider
+	provider.SerieProvider
+	provider.SerieRicoProvider
+	provider.PessoaProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade463 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TituloAlternativoProvider
+	provider.SerieProvider
+	provider.SerieRicoProvider
+	provider.PessoaProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade464 struct {
+	*controller
+	provider.Provider
+	provider.TvdbCruzadoProvider
+	provider.PessoaProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade465 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TvdbCruzadoProvider
+	provider.PessoaProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade466 struct {
+	*controller
+	provider.Provider
+	provider.TituloAlternativoProvider
+	provider.TvdbCruzadoProvider
+	provider.PessoaProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade467 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TituloAlternativoProvider
+	provider.TvdbCruzadoProvider
+	provider.PessoaProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade468 struct {
+	*controller
+	provider.Provider
+	provider.SerieProvider
+	provider.TvdbCruzadoProvider
+	provider.PessoaProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade469 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.SerieProvider
+	provider.TvdbCruzadoProvider
+	provider.PessoaProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade470 struct {
+	*controller
+	provider.Provider
+	provider.TituloAlternativoProvider
+	provider.SerieProvider
+	provider.TvdbCruzadoProvider
+	provider.PessoaProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade471 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TituloAlternativoProvider
+	provider.SerieProvider
+	provider.TvdbCruzadoProvider
+	provider.PessoaProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade472 struct {
+	*controller
+	provider.Provider
+	provider.SerieRicoProvider
+	provider.TvdbCruzadoProvider
+	provider.PessoaProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade473 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.SerieRicoProvider
+	provider.TvdbCruzadoProvider
+	provider.PessoaProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade474 struct {
+	*controller
+	provider.Provider
+	provider.TituloAlternativoProvider
+	provider.SerieRicoProvider
+	provider.TvdbCruzadoProvider
+	provider.PessoaProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade475 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TituloAlternativoProvider
+	provider.SerieRicoProvider
+	provider.TvdbCruzadoProvider
+	provider.PessoaProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade476 struct {
+	*controller
+	provider.Provider
+	provider.SerieProvider
+	provider.SerieRicoProvider
+	provider.TvdbCruzadoProvider
+	provider.PessoaProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade477 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.SerieProvider
+	provider.SerieRicoProvider
+	provider.TvdbCruzadoProvider
+	provider.PessoaProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade478 struct {
+	*controller
+	provider.Provider
+	provider.TituloAlternativoProvider
+	provider.SerieProvider
+	provider.SerieRicoProvider
+	provider.TvdbCruzadoProvider
+	provider.PessoaProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade479 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TituloAlternativoProvider
+	provider.SerieProvider
+	provider.SerieRicoProvider
+	provider.TvdbCruzadoProvider
+	provider.PessoaProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade480 struct {
+	*controller
+	provider.Provider
+	provider.SimilarProvider
+	provider.PessoaProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade481 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.SimilarProvider
+	provider.PessoaProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade482 struct {
+	*controller
+	provider.Provider
+	provider.TituloAlternativoProvider
+	provider.SimilarProvider
+	provider.PessoaProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade483 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TituloAlternativoProvider
+	provider.SimilarProvider
+	provider.PessoaProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade484 struct {
+	*controller
+	provider.Provider
+	provider.SerieProvider
+	provider.SimilarProvider
+	provider.PessoaProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade485 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.SerieProvider
+	provider.SimilarProvider
+	provider.PessoaProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade486 struct {
+	*controller
+	provider.Provider
+	provider.TituloAlternativoProvider
+	provider.SerieProvider
+	provider.SimilarProvider
+	provider.PessoaProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade487 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TituloAlternativoProvider
+	provider.SerieProvider
+	provider.SimilarProvider
+	provider.PessoaProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade488 struct {
+	*controller
+	provider.Provider
+	provider.SerieRicoProvider
+	provider.SimilarProvider
+	provider.PessoaProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade489 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.SerieRicoProvider
+	provider.SimilarProvider
+	provider.PessoaProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade490 struct {
+	*controller
+	provider.Provider
+	provider.TituloAlternativoProvider
+	provider.SerieRicoProvider
+	provider.SimilarProvider
+	provider.PessoaProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade491 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TituloAlternativoProvider
+	provider.SerieRicoProvider
+	provider.SimilarProvider
+	provider.PessoaProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade492 struct {
+	*controller
+	provider.Provider
+	provider.SerieProvider
+	provider.SerieRicoProvider
+	provider.SimilarProvider
+	provider.PessoaProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade493 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.SerieProvider
+	provider.SerieRicoProvider
+	provider.SimilarProvider
+	provider.PessoaProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade494 struct {
+	*controller
+	provider.Provider
+	provider.TituloAlternativoProvider
+	provider.SerieProvider
+	provider.SerieRicoProvider
+	provider.SimilarProvider
+	provider.PessoaProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade495 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TituloAlternativoProvider
+	provider.SerieProvider
+	provider.SerieRicoProvider
+	provider.SimilarProvider
+	provider.PessoaProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade496 struct {
+	*controller
+	provider.Provider
+	provider.TvdbCruzadoProvider
+	provider.SimilarProvider
+	provider.PessoaProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade497 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TvdbCruzadoProvider
+	provider.SimilarProvider
+	provider.PessoaProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade498 struct {
+	*controller
+	provider.Provider
+	provider.TituloAlternativoProvider
+	provider.TvdbCruzadoProvider
+	provider.SimilarProvider
+	provider.PessoaProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade499 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TituloAlternativoProvider
+	provider.TvdbCruzadoProvider
+	provider.SimilarProvider
+	provider.PessoaProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade500 struct {
+	*controller
+	provider.Provider
+	provider.SerieProvider
+	provider.TvdbCruzadoProvider
+	provider.SimilarProvider
+	provider.PessoaProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade501 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.SerieProvider
+	provider.TvdbCruzadoProvider
+	provider.SimilarProvider
+	provider.PessoaProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade502 struct {
+	*controller
+	provider.Provider
+	provider.TituloAlternativoProvider
+	provider.SerieProvider
+	provider.TvdbCruzadoProvider
+	provider.SimilarProvider
+	provider.PessoaProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade503 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TituloAlternativoProvider
+	provider.SerieProvider
+	provider.TvdbCruzadoProvider
+	provider.SimilarProvider
+	provider.PessoaProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade504 struct {
+	*controller
+	provider.Provider
+	provider.SerieRicoProvider
+	provider.TvdbCruzadoProvider
+	provider.SimilarProvider
+	provider.PessoaProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade505 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.SerieRicoProvider
+	provider.TvdbCruzadoProvider
+	provider.SimilarProvider
+	provider.PessoaProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade506 struct {
+	*controller
+	provider.Provider
+	provider.TituloAlternativoProvider
+	provider.SerieRicoProvider
+	provider.TvdbCruzadoProvider
+	provider.SimilarProvider
+	provider.PessoaProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade507 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TituloAlternativoProvider
+	provider.SerieRicoProvider
+	provider.TvdbCruzadoProvider
+	provider.SimilarProvider
+	provider.PessoaProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade508 struct {
+	*controller
+	provider.Provider
+	provider.SerieProvider
+	provider.SerieRicoProvider
+	provider.TvdbCruzadoProvider
+	provider.SimilarProvider
+	provider.PessoaProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade509 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.SerieProvider
+	provider.SerieRicoProvider
+	provider.TvdbCruzadoProvider
+	provider.SimilarProvider
+	provider.PessoaProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade510 struct {
+	*controller
+	provider.Provider
+	provider.TituloAlternativoProvider
+	provider.SerieProvider
+	provider.SerieRicoProvider
+	provider.TvdbCruzadoProvider
+	provider.SimilarProvider
+	provider.PessoaProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
+type facade511 struct {
+	*controller
+	provider.Provider
+	provider.ColecaoProvider
+	provider.TituloAlternativoProvider
+	provider.SerieProvider
+	provider.SerieRicoProvider
+	provider.TvdbCruzadoProvider
+	provider.SimilarProvider
+	provider.PessoaProvider
+	provider.ResolvedorDeID
+	artworkCapability
+}
 
 // newFacade composes the provider value for a capability mask. The dynamic
 // type embeds the host controller, provider.Provider and only the advertised
 // optional interfaces, so type assertions succeed exactly for the declared
 // capabilities and control methods remain available on the returned Host.
-func newFacade(mask uint8, ctl *controller, a adapters) Host {
+func newFacade(mask uint16, ctl *controller, a adapters) Host {
 	switch mask {
 	case 0:
 		return &facade000{ctl, a.provider}
@@ -2571,6 +4875,518 @@ func newFacade(mask uint8, ctl *controller, a adapters) Host {
 		return &facade254{ctl, a.provider, a.alternativeTitles, a.series, a.seriesRich, a.tvdbCross, a.similar, a.person, a.idResolver}
 	case 255:
 		return &facade255{ctl, a.provider, a.collection, a.alternativeTitles, a.series, a.seriesRich, a.tvdbCross, a.similar, a.person, a.idResolver}
+	case 256:
+		return &facade256{ctl, a.provider, a.artwork}
+	case 257:
+		return &facade257{ctl, a.provider, a.collection, a.artwork}
+	case 258:
+		return &facade258{ctl, a.provider, a.alternativeTitles, a.artwork}
+	case 259:
+		return &facade259{ctl, a.provider, a.collection, a.alternativeTitles, a.artwork}
+	case 260:
+		return &facade260{ctl, a.provider, a.series, a.artwork}
+	case 261:
+		return &facade261{ctl, a.provider, a.collection, a.series, a.artwork}
+	case 262:
+		return &facade262{ctl, a.provider, a.alternativeTitles, a.series, a.artwork}
+	case 263:
+		return &facade263{ctl, a.provider, a.collection, a.alternativeTitles, a.series, a.artwork}
+	case 264:
+		return &facade264{ctl, a.provider, a.seriesRich, a.artwork}
+	case 265:
+		return &facade265{ctl, a.provider, a.collection, a.seriesRich, a.artwork}
+	case 266:
+		return &facade266{ctl, a.provider, a.alternativeTitles, a.seriesRich, a.artwork}
+	case 267:
+		return &facade267{ctl, a.provider, a.collection, a.alternativeTitles, a.seriesRich, a.artwork}
+	case 268:
+		return &facade268{ctl, a.provider, a.series, a.seriesRich, a.artwork}
+	case 269:
+		return &facade269{ctl, a.provider, a.collection, a.series, a.seriesRich, a.artwork}
+	case 270:
+		return &facade270{ctl, a.provider, a.alternativeTitles, a.series, a.seriesRich, a.artwork}
+	case 271:
+		return &facade271{ctl, a.provider, a.collection, a.alternativeTitles, a.series, a.seriesRich, a.artwork}
+	case 272:
+		return &facade272{ctl, a.provider, a.tvdbCross, a.artwork}
+	case 273:
+		return &facade273{ctl, a.provider, a.collection, a.tvdbCross, a.artwork}
+	case 274:
+		return &facade274{ctl, a.provider, a.alternativeTitles, a.tvdbCross, a.artwork}
+	case 275:
+		return &facade275{ctl, a.provider, a.collection, a.alternativeTitles, a.tvdbCross, a.artwork}
+	case 276:
+		return &facade276{ctl, a.provider, a.series, a.tvdbCross, a.artwork}
+	case 277:
+		return &facade277{ctl, a.provider, a.collection, a.series, a.tvdbCross, a.artwork}
+	case 278:
+		return &facade278{ctl, a.provider, a.alternativeTitles, a.series, a.tvdbCross, a.artwork}
+	case 279:
+		return &facade279{ctl, a.provider, a.collection, a.alternativeTitles, a.series, a.tvdbCross, a.artwork}
+	case 280:
+		return &facade280{ctl, a.provider, a.seriesRich, a.tvdbCross, a.artwork}
+	case 281:
+		return &facade281{ctl, a.provider, a.collection, a.seriesRich, a.tvdbCross, a.artwork}
+	case 282:
+		return &facade282{ctl, a.provider, a.alternativeTitles, a.seriesRich, a.tvdbCross, a.artwork}
+	case 283:
+		return &facade283{ctl, a.provider, a.collection, a.alternativeTitles, a.seriesRich, a.tvdbCross, a.artwork}
+	case 284:
+		return &facade284{ctl, a.provider, a.series, a.seriesRich, a.tvdbCross, a.artwork}
+	case 285:
+		return &facade285{ctl, a.provider, a.collection, a.series, a.seriesRich, a.tvdbCross, a.artwork}
+	case 286:
+		return &facade286{ctl, a.provider, a.alternativeTitles, a.series, a.seriesRich, a.tvdbCross, a.artwork}
+	case 287:
+		return &facade287{ctl, a.provider, a.collection, a.alternativeTitles, a.series, a.seriesRich, a.tvdbCross, a.artwork}
+	case 288:
+		return &facade288{ctl, a.provider, a.similar, a.artwork}
+	case 289:
+		return &facade289{ctl, a.provider, a.collection, a.similar, a.artwork}
+	case 290:
+		return &facade290{ctl, a.provider, a.alternativeTitles, a.similar, a.artwork}
+	case 291:
+		return &facade291{ctl, a.provider, a.collection, a.alternativeTitles, a.similar, a.artwork}
+	case 292:
+		return &facade292{ctl, a.provider, a.series, a.similar, a.artwork}
+	case 293:
+		return &facade293{ctl, a.provider, a.collection, a.series, a.similar, a.artwork}
+	case 294:
+		return &facade294{ctl, a.provider, a.alternativeTitles, a.series, a.similar, a.artwork}
+	case 295:
+		return &facade295{ctl, a.provider, a.collection, a.alternativeTitles, a.series, a.similar, a.artwork}
+	case 296:
+		return &facade296{ctl, a.provider, a.seriesRich, a.similar, a.artwork}
+	case 297:
+		return &facade297{ctl, a.provider, a.collection, a.seriesRich, a.similar, a.artwork}
+	case 298:
+		return &facade298{ctl, a.provider, a.alternativeTitles, a.seriesRich, a.similar, a.artwork}
+	case 299:
+		return &facade299{ctl, a.provider, a.collection, a.alternativeTitles, a.seriesRich, a.similar, a.artwork}
+	case 300:
+		return &facade300{ctl, a.provider, a.series, a.seriesRich, a.similar, a.artwork}
+	case 301:
+		return &facade301{ctl, a.provider, a.collection, a.series, a.seriesRich, a.similar, a.artwork}
+	case 302:
+		return &facade302{ctl, a.provider, a.alternativeTitles, a.series, a.seriesRich, a.similar, a.artwork}
+	case 303:
+		return &facade303{ctl, a.provider, a.collection, a.alternativeTitles, a.series, a.seriesRich, a.similar, a.artwork}
+	case 304:
+		return &facade304{ctl, a.provider, a.tvdbCross, a.similar, a.artwork}
+	case 305:
+		return &facade305{ctl, a.provider, a.collection, a.tvdbCross, a.similar, a.artwork}
+	case 306:
+		return &facade306{ctl, a.provider, a.alternativeTitles, a.tvdbCross, a.similar, a.artwork}
+	case 307:
+		return &facade307{ctl, a.provider, a.collection, a.alternativeTitles, a.tvdbCross, a.similar, a.artwork}
+	case 308:
+		return &facade308{ctl, a.provider, a.series, a.tvdbCross, a.similar, a.artwork}
+	case 309:
+		return &facade309{ctl, a.provider, a.collection, a.series, a.tvdbCross, a.similar, a.artwork}
+	case 310:
+		return &facade310{ctl, a.provider, a.alternativeTitles, a.series, a.tvdbCross, a.similar, a.artwork}
+	case 311:
+		return &facade311{ctl, a.provider, a.collection, a.alternativeTitles, a.series, a.tvdbCross, a.similar, a.artwork}
+	case 312:
+		return &facade312{ctl, a.provider, a.seriesRich, a.tvdbCross, a.similar, a.artwork}
+	case 313:
+		return &facade313{ctl, a.provider, a.collection, a.seriesRich, a.tvdbCross, a.similar, a.artwork}
+	case 314:
+		return &facade314{ctl, a.provider, a.alternativeTitles, a.seriesRich, a.tvdbCross, a.similar, a.artwork}
+	case 315:
+		return &facade315{ctl, a.provider, a.collection, a.alternativeTitles, a.seriesRich, a.tvdbCross, a.similar, a.artwork}
+	case 316:
+		return &facade316{ctl, a.provider, a.series, a.seriesRich, a.tvdbCross, a.similar, a.artwork}
+	case 317:
+		return &facade317{ctl, a.provider, a.collection, a.series, a.seriesRich, a.tvdbCross, a.similar, a.artwork}
+	case 318:
+		return &facade318{ctl, a.provider, a.alternativeTitles, a.series, a.seriesRich, a.tvdbCross, a.similar, a.artwork}
+	case 319:
+		return &facade319{ctl, a.provider, a.collection, a.alternativeTitles, a.series, a.seriesRich, a.tvdbCross, a.similar, a.artwork}
+	case 320:
+		return &facade320{ctl, a.provider, a.person, a.artwork}
+	case 321:
+		return &facade321{ctl, a.provider, a.collection, a.person, a.artwork}
+	case 322:
+		return &facade322{ctl, a.provider, a.alternativeTitles, a.person, a.artwork}
+	case 323:
+		return &facade323{ctl, a.provider, a.collection, a.alternativeTitles, a.person, a.artwork}
+	case 324:
+		return &facade324{ctl, a.provider, a.series, a.person, a.artwork}
+	case 325:
+		return &facade325{ctl, a.provider, a.collection, a.series, a.person, a.artwork}
+	case 326:
+		return &facade326{ctl, a.provider, a.alternativeTitles, a.series, a.person, a.artwork}
+	case 327:
+		return &facade327{ctl, a.provider, a.collection, a.alternativeTitles, a.series, a.person, a.artwork}
+	case 328:
+		return &facade328{ctl, a.provider, a.seriesRich, a.person, a.artwork}
+	case 329:
+		return &facade329{ctl, a.provider, a.collection, a.seriesRich, a.person, a.artwork}
+	case 330:
+		return &facade330{ctl, a.provider, a.alternativeTitles, a.seriesRich, a.person, a.artwork}
+	case 331:
+		return &facade331{ctl, a.provider, a.collection, a.alternativeTitles, a.seriesRich, a.person, a.artwork}
+	case 332:
+		return &facade332{ctl, a.provider, a.series, a.seriesRich, a.person, a.artwork}
+	case 333:
+		return &facade333{ctl, a.provider, a.collection, a.series, a.seriesRich, a.person, a.artwork}
+	case 334:
+		return &facade334{ctl, a.provider, a.alternativeTitles, a.series, a.seriesRich, a.person, a.artwork}
+	case 335:
+		return &facade335{ctl, a.provider, a.collection, a.alternativeTitles, a.series, a.seriesRich, a.person, a.artwork}
+	case 336:
+		return &facade336{ctl, a.provider, a.tvdbCross, a.person, a.artwork}
+	case 337:
+		return &facade337{ctl, a.provider, a.collection, a.tvdbCross, a.person, a.artwork}
+	case 338:
+		return &facade338{ctl, a.provider, a.alternativeTitles, a.tvdbCross, a.person, a.artwork}
+	case 339:
+		return &facade339{ctl, a.provider, a.collection, a.alternativeTitles, a.tvdbCross, a.person, a.artwork}
+	case 340:
+		return &facade340{ctl, a.provider, a.series, a.tvdbCross, a.person, a.artwork}
+	case 341:
+		return &facade341{ctl, a.provider, a.collection, a.series, a.tvdbCross, a.person, a.artwork}
+	case 342:
+		return &facade342{ctl, a.provider, a.alternativeTitles, a.series, a.tvdbCross, a.person, a.artwork}
+	case 343:
+		return &facade343{ctl, a.provider, a.collection, a.alternativeTitles, a.series, a.tvdbCross, a.person, a.artwork}
+	case 344:
+		return &facade344{ctl, a.provider, a.seriesRich, a.tvdbCross, a.person, a.artwork}
+	case 345:
+		return &facade345{ctl, a.provider, a.collection, a.seriesRich, a.tvdbCross, a.person, a.artwork}
+	case 346:
+		return &facade346{ctl, a.provider, a.alternativeTitles, a.seriesRich, a.tvdbCross, a.person, a.artwork}
+	case 347:
+		return &facade347{ctl, a.provider, a.collection, a.alternativeTitles, a.seriesRich, a.tvdbCross, a.person, a.artwork}
+	case 348:
+		return &facade348{ctl, a.provider, a.series, a.seriesRich, a.tvdbCross, a.person, a.artwork}
+	case 349:
+		return &facade349{ctl, a.provider, a.collection, a.series, a.seriesRich, a.tvdbCross, a.person, a.artwork}
+	case 350:
+		return &facade350{ctl, a.provider, a.alternativeTitles, a.series, a.seriesRich, a.tvdbCross, a.person, a.artwork}
+	case 351:
+		return &facade351{ctl, a.provider, a.collection, a.alternativeTitles, a.series, a.seriesRich, a.tvdbCross, a.person, a.artwork}
+	case 352:
+		return &facade352{ctl, a.provider, a.similar, a.person, a.artwork}
+	case 353:
+		return &facade353{ctl, a.provider, a.collection, a.similar, a.person, a.artwork}
+	case 354:
+		return &facade354{ctl, a.provider, a.alternativeTitles, a.similar, a.person, a.artwork}
+	case 355:
+		return &facade355{ctl, a.provider, a.collection, a.alternativeTitles, a.similar, a.person, a.artwork}
+	case 356:
+		return &facade356{ctl, a.provider, a.series, a.similar, a.person, a.artwork}
+	case 357:
+		return &facade357{ctl, a.provider, a.collection, a.series, a.similar, a.person, a.artwork}
+	case 358:
+		return &facade358{ctl, a.provider, a.alternativeTitles, a.series, a.similar, a.person, a.artwork}
+	case 359:
+		return &facade359{ctl, a.provider, a.collection, a.alternativeTitles, a.series, a.similar, a.person, a.artwork}
+	case 360:
+		return &facade360{ctl, a.provider, a.seriesRich, a.similar, a.person, a.artwork}
+	case 361:
+		return &facade361{ctl, a.provider, a.collection, a.seriesRich, a.similar, a.person, a.artwork}
+	case 362:
+		return &facade362{ctl, a.provider, a.alternativeTitles, a.seriesRich, a.similar, a.person, a.artwork}
+	case 363:
+		return &facade363{ctl, a.provider, a.collection, a.alternativeTitles, a.seriesRich, a.similar, a.person, a.artwork}
+	case 364:
+		return &facade364{ctl, a.provider, a.series, a.seriesRich, a.similar, a.person, a.artwork}
+	case 365:
+		return &facade365{ctl, a.provider, a.collection, a.series, a.seriesRich, a.similar, a.person, a.artwork}
+	case 366:
+		return &facade366{ctl, a.provider, a.alternativeTitles, a.series, a.seriesRich, a.similar, a.person, a.artwork}
+	case 367:
+		return &facade367{ctl, a.provider, a.collection, a.alternativeTitles, a.series, a.seriesRich, a.similar, a.person, a.artwork}
+	case 368:
+		return &facade368{ctl, a.provider, a.tvdbCross, a.similar, a.person, a.artwork}
+	case 369:
+		return &facade369{ctl, a.provider, a.collection, a.tvdbCross, a.similar, a.person, a.artwork}
+	case 370:
+		return &facade370{ctl, a.provider, a.alternativeTitles, a.tvdbCross, a.similar, a.person, a.artwork}
+	case 371:
+		return &facade371{ctl, a.provider, a.collection, a.alternativeTitles, a.tvdbCross, a.similar, a.person, a.artwork}
+	case 372:
+		return &facade372{ctl, a.provider, a.series, a.tvdbCross, a.similar, a.person, a.artwork}
+	case 373:
+		return &facade373{ctl, a.provider, a.collection, a.series, a.tvdbCross, a.similar, a.person, a.artwork}
+	case 374:
+		return &facade374{ctl, a.provider, a.alternativeTitles, a.series, a.tvdbCross, a.similar, a.person, a.artwork}
+	case 375:
+		return &facade375{ctl, a.provider, a.collection, a.alternativeTitles, a.series, a.tvdbCross, a.similar, a.person, a.artwork}
+	case 376:
+		return &facade376{ctl, a.provider, a.seriesRich, a.tvdbCross, a.similar, a.person, a.artwork}
+	case 377:
+		return &facade377{ctl, a.provider, a.collection, a.seriesRich, a.tvdbCross, a.similar, a.person, a.artwork}
+	case 378:
+		return &facade378{ctl, a.provider, a.alternativeTitles, a.seriesRich, a.tvdbCross, a.similar, a.person, a.artwork}
+	case 379:
+		return &facade379{ctl, a.provider, a.collection, a.alternativeTitles, a.seriesRich, a.tvdbCross, a.similar, a.person, a.artwork}
+	case 380:
+		return &facade380{ctl, a.provider, a.series, a.seriesRich, a.tvdbCross, a.similar, a.person, a.artwork}
+	case 381:
+		return &facade381{ctl, a.provider, a.collection, a.series, a.seriesRich, a.tvdbCross, a.similar, a.person, a.artwork}
+	case 382:
+		return &facade382{ctl, a.provider, a.alternativeTitles, a.series, a.seriesRich, a.tvdbCross, a.similar, a.person, a.artwork}
+	case 383:
+		return &facade383{ctl, a.provider, a.collection, a.alternativeTitles, a.series, a.seriesRich, a.tvdbCross, a.similar, a.person, a.artwork}
+	case 384:
+		return &facade384{ctl, a.provider, a.idResolver, a.artwork}
+	case 385:
+		return &facade385{ctl, a.provider, a.collection, a.idResolver, a.artwork}
+	case 386:
+		return &facade386{ctl, a.provider, a.alternativeTitles, a.idResolver, a.artwork}
+	case 387:
+		return &facade387{ctl, a.provider, a.collection, a.alternativeTitles, a.idResolver, a.artwork}
+	case 388:
+		return &facade388{ctl, a.provider, a.series, a.idResolver, a.artwork}
+	case 389:
+		return &facade389{ctl, a.provider, a.collection, a.series, a.idResolver, a.artwork}
+	case 390:
+		return &facade390{ctl, a.provider, a.alternativeTitles, a.series, a.idResolver, a.artwork}
+	case 391:
+		return &facade391{ctl, a.provider, a.collection, a.alternativeTitles, a.series, a.idResolver, a.artwork}
+	case 392:
+		return &facade392{ctl, a.provider, a.seriesRich, a.idResolver, a.artwork}
+	case 393:
+		return &facade393{ctl, a.provider, a.collection, a.seriesRich, a.idResolver, a.artwork}
+	case 394:
+		return &facade394{ctl, a.provider, a.alternativeTitles, a.seriesRich, a.idResolver, a.artwork}
+	case 395:
+		return &facade395{ctl, a.provider, a.collection, a.alternativeTitles, a.seriesRich, a.idResolver, a.artwork}
+	case 396:
+		return &facade396{ctl, a.provider, a.series, a.seriesRich, a.idResolver, a.artwork}
+	case 397:
+		return &facade397{ctl, a.provider, a.collection, a.series, a.seriesRich, a.idResolver, a.artwork}
+	case 398:
+		return &facade398{ctl, a.provider, a.alternativeTitles, a.series, a.seriesRich, a.idResolver, a.artwork}
+	case 399:
+		return &facade399{ctl, a.provider, a.collection, a.alternativeTitles, a.series, a.seriesRich, a.idResolver, a.artwork}
+	case 400:
+		return &facade400{ctl, a.provider, a.tvdbCross, a.idResolver, a.artwork}
+	case 401:
+		return &facade401{ctl, a.provider, a.collection, a.tvdbCross, a.idResolver, a.artwork}
+	case 402:
+		return &facade402{ctl, a.provider, a.alternativeTitles, a.tvdbCross, a.idResolver, a.artwork}
+	case 403:
+		return &facade403{ctl, a.provider, a.collection, a.alternativeTitles, a.tvdbCross, a.idResolver, a.artwork}
+	case 404:
+		return &facade404{ctl, a.provider, a.series, a.tvdbCross, a.idResolver, a.artwork}
+	case 405:
+		return &facade405{ctl, a.provider, a.collection, a.series, a.tvdbCross, a.idResolver, a.artwork}
+	case 406:
+		return &facade406{ctl, a.provider, a.alternativeTitles, a.series, a.tvdbCross, a.idResolver, a.artwork}
+	case 407:
+		return &facade407{ctl, a.provider, a.collection, a.alternativeTitles, a.series, a.tvdbCross, a.idResolver, a.artwork}
+	case 408:
+		return &facade408{ctl, a.provider, a.seriesRich, a.tvdbCross, a.idResolver, a.artwork}
+	case 409:
+		return &facade409{ctl, a.provider, a.collection, a.seriesRich, a.tvdbCross, a.idResolver, a.artwork}
+	case 410:
+		return &facade410{ctl, a.provider, a.alternativeTitles, a.seriesRich, a.tvdbCross, a.idResolver, a.artwork}
+	case 411:
+		return &facade411{ctl, a.provider, a.collection, a.alternativeTitles, a.seriesRich, a.tvdbCross, a.idResolver, a.artwork}
+	case 412:
+		return &facade412{ctl, a.provider, a.series, a.seriesRich, a.tvdbCross, a.idResolver, a.artwork}
+	case 413:
+		return &facade413{ctl, a.provider, a.collection, a.series, a.seriesRich, a.tvdbCross, a.idResolver, a.artwork}
+	case 414:
+		return &facade414{ctl, a.provider, a.alternativeTitles, a.series, a.seriesRich, a.tvdbCross, a.idResolver, a.artwork}
+	case 415:
+		return &facade415{ctl, a.provider, a.collection, a.alternativeTitles, a.series, a.seriesRich, a.tvdbCross, a.idResolver, a.artwork}
+	case 416:
+		return &facade416{ctl, a.provider, a.similar, a.idResolver, a.artwork}
+	case 417:
+		return &facade417{ctl, a.provider, a.collection, a.similar, a.idResolver, a.artwork}
+	case 418:
+		return &facade418{ctl, a.provider, a.alternativeTitles, a.similar, a.idResolver, a.artwork}
+	case 419:
+		return &facade419{ctl, a.provider, a.collection, a.alternativeTitles, a.similar, a.idResolver, a.artwork}
+	case 420:
+		return &facade420{ctl, a.provider, a.series, a.similar, a.idResolver, a.artwork}
+	case 421:
+		return &facade421{ctl, a.provider, a.collection, a.series, a.similar, a.idResolver, a.artwork}
+	case 422:
+		return &facade422{ctl, a.provider, a.alternativeTitles, a.series, a.similar, a.idResolver, a.artwork}
+	case 423:
+		return &facade423{ctl, a.provider, a.collection, a.alternativeTitles, a.series, a.similar, a.idResolver, a.artwork}
+	case 424:
+		return &facade424{ctl, a.provider, a.seriesRich, a.similar, a.idResolver, a.artwork}
+	case 425:
+		return &facade425{ctl, a.provider, a.collection, a.seriesRich, a.similar, a.idResolver, a.artwork}
+	case 426:
+		return &facade426{ctl, a.provider, a.alternativeTitles, a.seriesRich, a.similar, a.idResolver, a.artwork}
+	case 427:
+		return &facade427{ctl, a.provider, a.collection, a.alternativeTitles, a.seriesRich, a.similar, a.idResolver, a.artwork}
+	case 428:
+		return &facade428{ctl, a.provider, a.series, a.seriesRich, a.similar, a.idResolver, a.artwork}
+	case 429:
+		return &facade429{ctl, a.provider, a.collection, a.series, a.seriesRich, a.similar, a.idResolver, a.artwork}
+	case 430:
+		return &facade430{ctl, a.provider, a.alternativeTitles, a.series, a.seriesRich, a.similar, a.idResolver, a.artwork}
+	case 431:
+		return &facade431{ctl, a.provider, a.collection, a.alternativeTitles, a.series, a.seriesRich, a.similar, a.idResolver, a.artwork}
+	case 432:
+		return &facade432{ctl, a.provider, a.tvdbCross, a.similar, a.idResolver, a.artwork}
+	case 433:
+		return &facade433{ctl, a.provider, a.collection, a.tvdbCross, a.similar, a.idResolver, a.artwork}
+	case 434:
+		return &facade434{ctl, a.provider, a.alternativeTitles, a.tvdbCross, a.similar, a.idResolver, a.artwork}
+	case 435:
+		return &facade435{ctl, a.provider, a.collection, a.alternativeTitles, a.tvdbCross, a.similar, a.idResolver, a.artwork}
+	case 436:
+		return &facade436{ctl, a.provider, a.series, a.tvdbCross, a.similar, a.idResolver, a.artwork}
+	case 437:
+		return &facade437{ctl, a.provider, a.collection, a.series, a.tvdbCross, a.similar, a.idResolver, a.artwork}
+	case 438:
+		return &facade438{ctl, a.provider, a.alternativeTitles, a.series, a.tvdbCross, a.similar, a.idResolver, a.artwork}
+	case 439:
+		return &facade439{ctl, a.provider, a.collection, a.alternativeTitles, a.series, a.tvdbCross, a.similar, a.idResolver, a.artwork}
+	case 440:
+		return &facade440{ctl, a.provider, a.seriesRich, a.tvdbCross, a.similar, a.idResolver, a.artwork}
+	case 441:
+		return &facade441{ctl, a.provider, a.collection, a.seriesRich, a.tvdbCross, a.similar, a.idResolver, a.artwork}
+	case 442:
+		return &facade442{ctl, a.provider, a.alternativeTitles, a.seriesRich, a.tvdbCross, a.similar, a.idResolver, a.artwork}
+	case 443:
+		return &facade443{ctl, a.provider, a.collection, a.alternativeTitles, a.seriesRich, a.tvdbCross, a.similar, a.idResolver, a.artwork}
+	case 444:
+		return &facade444{ctl, a.provider, a.series, a.seriesRich, a.tvdbCross, a.similar, a.idResolver, a.artwork}
+	case 445:
+		return &facade445{ctl, a.provider, a.collection, a.series, a.seriesRich, a.tvdbCross, a.similar, a.idResolver, a.artwork}
+	case 446:
+		return &facade446{ctl, a.provider, a.alternativeTitles, a.series, a.seriesRich, a.tvdbCross, a.similar, a.idResolver, a.artwork}
+	case 447:
+		return &facade447{ctl, a.provider, a.collection, a.alternativeTitles, a.series, a.seriesRich, a.tvdbCross, a.similar, a.idResolver, a.artwork}
+	case 448:
+		return &facade448{ctl, a.provider, a.person, a.idResolver, a.artwork}
+	case 449:
+		return &facade449{ctl, a.provider, a.collection, a.person, a.idResolver, a.artwork}
+	case 450:
+		return &facade450{ctl, a.provider, a.alternativeTitles, a.person, a.idResolver, a.artwork}
+	case 451:
+		return &facade451{ctl, a.provider, a.collection, a.alternativeTitles, a.person, a.idResolver, a.artwork}
+	case 452:
+		return &facade452{ctl, a.provider, a.series, a.person, a.idResolver, a.artwork}
+	case 453:
+		return &facade453{ctl, a.provider, a.collection, a.series, a.person, a.idResolver, a.artwork}
+	case 454:
+		return &facade454{ctl, a.provider, a.alternativeTitles, a.series, a.person, a.idResolver, a.artwork}
+	case 455:
+		return &facade455{ctl, a.provider, a.collection, a.alternativeTitles, a.series, a.person, a.idResolver, a.artwork}
+	case 456:
+		return &facade456{ctl, a.provider, a.seriesRich, a.person, a.idResolver, a.artwork}
+	case 457:
+		return &facade457{ctl, a.provider, a.collection, a.seriesRich, a.person, a.idResolver, a.artwork}
+	case 458:
+		return &facade458{ctl, a.provider, a.alternativeTitles, a.seriesRich, a.person, a.idResolver, a.artwork}
+	case 459:
+		return &facade459{ctl, a.provider, a.collection, a.alternativeTitles, a.seriesRich, a.person, a.idResolver, a.artwork}
+	case 460:
+		return &facade460{ctl, a.provider, a.series, a.seriesRich, a.person, a.idResolver, a.artwork}
+	case 461:
+		return &facade461{ctl, a.provider, a.collection, a.series, a.seriesRich, a.person, a.idResolver, a.artwork}
+	case 462:
+		return &facade462{ctl, a.provider, a.alternativeTitles, a.series, a.seriesRich, a.person, a.idResolver, a.artwork}
+	case 463:
+		return &facade463{ctl, a.provider, a.collection, a.alternativeTitles, a.series, a.seriesRich, a.person, a.idResolver, a.artwork}
+	case 464:
+		return &facade464{ctl, a.provider, a.tvdbCross, a.person, a.idResolver, a.artwork}
+	case 465:
+		return &facade465{ctl, a.provider, a.collection, a.tvdbCross, a.person, a.idResolver, a.artwork}
+	case 466:
+		return &facade466{ctl, a.provider, a.alternativeTitles, a.tvdbCross, a.person, a.idResolver, a.artwork}
+	case 467:
+		return &facade467{ctl, a.provider, a.collection, a.alternativeTitles, a.tvdbCross, a.person, a.idResolver, a.artwork}
+	case 468:
+		return &facade468{ctl, a.provider, a.series, a.tvdbCross, a.person, a.idResolver, a.artwork}
+	case 469:
+		return &facade469{ctl, a.provider, a.collection, a.series, a.tvdbCross, a.person, a.idResolver, a.artwork}
+	case 470:
+		return &facade470{ctl, a.provider, a.alternativeTitles, a.series, a.tvdbCross, a.person, a.idResolver, a.artwork}
+	case 471:
+		return &facade471{ctl, a.provider, a.collection, a.alternativeTitles, a.series, a.tvdbCross, a.person, a.idResolver, a.artwork}
+	case 472:
+		return &facade472{ctl, a.provider, a.seriesRich, a.tvdbCross, a.person, a.idResolver, a.artwork}
+	case 473:
+		return &facade473{ctl, a.provider, a.collection, a.seriesRich, a.tvdbCross, a.person, a.idResolver, a.artwork}
+	case 474:
+		return &facade474{ctl, a.provider, a.alternativeTitles, a.seriesRich, a.tvdbCross, a.person, a.idResolver, a.artwork}
+	case 475:
+		return &facade475{ctl, a.provider, a.collection, a.alternativeTitles, a.seriesRich, a.tvdbCross, a.person, a.idResolver, a.artwork}
+	case 476:
+		return &facade476{ctl, a.provider, a.series, a.seriesRich, a.tvdbCross, a.person, a.idResolver, a.artwork}
+	case 477:
+		return &facade477{ctl, a.provider, a.collection, a.series, a.seriesRich, a.tvdbCross, a.person, a.idResolver, a.artwork}
+	case 478:
+		return &facade478{ctl, a.provider, a.alternativeTitles, a.series, a.seriesRich, a.tvdbCross, a.person, a.idResolver, a.artwork}
+	case 479:
+		return &facade479{ctl, a.provider, a.collection, a.alternativeTitles, a.series, a.seriesRich, a.tvdbCross, a.person, a.idResolver, a.artwork}
+	case 480:
+		return &facade480{ctl, a.provider, a.similar, a.person, a.idResolver, a.artwork}
+	case 481:
+		return &facade481{ctl, a.provider, a.collection, a.similar, a.person, a.idResolver, a.artwork}
+	case 482:
+		return &facade482{ctl, a.provider, a.alternativeTitles, a.similar, a.person, a.idResolver, a.artwork}
+	case 483:
+		return &facade483{ctl, a.provider, a.collection, a.alternativeTitles, a.similar, a.person, a.idResolver, a.artwork}
+	case 484:
+		return &facade484{ctl, a.provider, a.series, a.similar, a.person, a.idResolver, a.artwork}
+	case 485:
+		return &facade485{ctl, a.provider, a.collection, a.series, a.similar, a.person, a.idResolver, a.artwork}
+	case 486:
+		return &facade486{ctl, a.provider, a.alternativeTitles, a.series, a.similar, a.person, a.idResolver, a.artwork}
+	case 487:
+		return &facade487{ctl, a.provider, a.collection, a.alternativeTitles, a.series, a.similar, a.person, a.idResolver, a.artwork}
+	case 488:
+		return &facade488{ctl, a.provider, a.seriesRich, a.similar, a.person, a.idResolver, a.artwork}
+	case 489:
+		return &facade489{ctl, a.provider, a.collection, a.seriesRich, a.similar, a.person, a.idResolver, a.artwork}
+	case 490:
+		return &facade490{ctl, a.provider, a.alternativeTitles, a.seriesRich, a.similar, a.person, a.idResolver, a.artwork}
+	case 491:
+		return &facade491{ctl, a.provider, a.collection, a.alternativeTitles, a.seriesRich, a.similar, a.person, a.idResolver, a.artwork}
+	case 492:
+		return &facade492{ctl, a.provider, a.series, a.seriesRich, a.similar, a.person, a.idResolver, a.artwork}
+	case 493:
+		return &facade493{ctl, a.provider, a.collection, a.series, a.seriesRich, a.similar, a.person, a.idResolver, a.artwork}
+	case 494:
+		return &facade494{ctl, a.provider, a.alternativeTitles, a.series, a.seriesRich, a.similar, a.person, a.idResolver, a.artwork}
+	case 495:
+		return &facade495{ctl, a.provider, a.collection, a.alternativeTitles, a.series, a.seriesRich, a.similar, a.person, a.idResolver, a.artwork}
+	case 496:
+		return &facade496{ctl, a.provider, a.tvdbCross, a.similar, a.person, a.idResolver, a.artwork}
+	case 497:
+		return &facade497{ctl, a.provider, a.collection, a.tvdbCross, a.similar, a.person, a.idResolver, a.artwork}
+	case 498:
+		return &facade498{ctl, a.provider, a.alternativeTitles, a.tvdbCross, a.similar, a.person, a.idResolver, a.artwork}
+	case 499:
+		return &facade499{ctl, a.provider, a.collection, a.alternativeTitles, a.tvdbCross, a.similar, a.person, a.idResolver, a.artwork}
+	case 500:
+		return &facade500{ctl, a.provider, a.series, a.tvdbCross, a.similar, a.person, a.idResolver, a.artwork}
+	case 501:
+		return &facade501{ctl, a.provider, a.collection, a.series, a.tvdbCross, a.similar, a.person, a.idResolver, a.artwork}
+	case 502:
+		return &facade502{ctl, a.provider, a.alternativeTitles, a.series, a.tvdbCross, a.similar, a.person, a.idResolver, a.artwork}
+	case 503:
+		return &facade503{ctl, a.provider, a.collection, a.alternativeTitles, a.series, a.tvdbCross, a.similar, a.person, a.idResolver, a.artwork}
+	case 504:
+		return &facade504{ctl, a.provider, a.seriesRich, a.tvdbCross, a.similar, a.person, a.idResolver, a.artwork}
+	case 505:
+		return &facade505{ctl, a.provider, a.collection, a.seriesRich, a.tvdbCross, a.similar, a.person, a.idResolver, a.artwork}
+	case 506:
+		return &facade506{ctl, a.provider, a.alternativeTitles, a.seriesRich, a.tvdbCross, a.similar, a.person, a.idResolver, a.artwork}
+	case 507:
+		return &facade507{ctl, a.provider, a.collection, a.alternativeTitles, a.seriesRich, a.tvdbCross, a.similar, a.person, a.idResolver, a.artwork}
+	case 508:
+		return &facade508{ctl, a.provider, a.series, a.seriesRich, a.tvdbCross, a.similar, a.person, a.idResolver, a.artwork}
+	case 509:
+		return &facade509{ctl, a.provider, a.collection, a.series, a.seriesRich, a.tvdbCross, a.similar, a.person, a.idResolver, a.artwork}
+	case 510:
+		return &facade510{ctl, a.provider, a.alternativeTitles, a.series, a.seriesRich, a.tvdbCross, a.similar, a.person, a.idResolver, a.artwork}
+	case 511:
+		return &facade511{ctl, a.provider, a.collection, a.alternativeTitles, a.series, a.seriesRich, a.tvdbCross, a.similar, a.person, a.idResolver, a.artwork}
 	default:
 		return &facade000{ctl, a.provider}
 	}

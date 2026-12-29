@@ -37,7 +37,7 @@ to master reaches the target by itself.
 ## 3. Bring it up on a test host
 
 ```bash
-# 1) Template of optional credentials (TMDB/fanart.tv/TVDB)
+# 1) Template of optional credentials (TMDB, fanart.tv, TheTVDB, AcoustID)
 cp .env.example .env
 # ... edit .env and fill in whatever you have (you can leave everything empty)
 
@@ -97,4 +97,4 @@ The same steps from sections 3–4 apply to the Pi: copy `compose.yaml`,
 | `manifest unknown` / `denied` on `pull` | Wrong image reference or tag | Confirm `ghcr.io/rafaelvieiras/my-media-db:latest` and retry |
 | `exec format error` when starting the container | Manifest arch does not match the host | It should not happen with the 3 published targets (amd64/arm64/armv7); check `docker version` → `Server.Arch` |
 | Port 8080 already in use | Another service occupying the port on the host | Change the mapping in `compose.yaml` (e.g. `"8081:8080"`) |
-| App comes up but external search (TMDB/fanart.tv/TVDB) does not work | `.env` empty or missing the keys | Fill `.env` from `.env.example` — it is optional, but without a key the search stays off |
+| App comes up but external search/artwork does not work | `.env` empty or missing keys, or the bundled plugin disabled | Fill `.env` or configure the provider on its Plugins/Integrations page; without a key the provider answers nothing |

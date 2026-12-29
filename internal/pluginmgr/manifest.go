@@ -1,7 +1,8 @@
 // Package pluginmgr implements the plugin management contract of
-// internal/pluginapi (ADR-0062): manifest validation and discovery, installing
-// and pinning external plugins, the built-in TMDB plugin's database row and
-// configuration, live config suppliers, process boot and runtime status.
+// internal/pluginapi (ADR-0062, ADR-0063): manifest validation and discovery,
+// installing and pinning external plugins, the built-in TMDB and fanart.tv
+// plugin rows and configuration, live config suppliers, process boot and
+// runtime status.
 package pluginmgr
 
 import (
@@ -27,7 +28,8 @@ const (
 )
 
 const (
-	builtinTMDBID = "tmdb"
+	builtinTMDBID   = "tmdb"
+	builtinFanartID = "fanarttv"
 
 	permissionNetwork = "network"
 	permissionSecrets = "secrets"
@@ -45,16 +47,29 @@ const (
 var slugPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
 
 // reservedPluginIDs cannot be used by external plugin manifests: they belong
-// to the bundled plugin (tmdb) or to the in-process providers that share the
-// same provider registries by name (tvdb, fanarttv, musicbrainz, acoustid).
+// to the bundled plugins (tmdb, fanarttv) or to the in-process providers that
+// share the same provider registries by name (tvdb, musicbrainz, acoustid).
 // Allowing an external plugin with one of these ids would let it shadow or
 // collide with a built-in provider identity.
 var reservedPluginIDs = map[string]bool{
-	builtinTMDBID: true,
-	"tvdb":        true,
-	"fanarttv":    true,
-	"musicbrainz": true,
-	"acoustid":    true,
+	builtinTMDBID:   true,
+	builtinFanartID: true,
+	"tvdb":          true,
+	"musicbrainz":   true,
+	"acoustid":      true,
+}
+
+// builtinPluginIDs is the canonical built-in order: TMDB first, fanart.tv
+// second. Providers() and manifest seeding use this order.
+var builtinPluginIDs = []string{builtinTMDBID, builtinFanartID}
+
+func isBuiltinPluginID(id string) bool {
+	for _, builtin := range builtinPluginIDs {
+		if id == builtin {
+			return true
+		}
+	}
+	return false
 }
 
 var knownPermissions = map[string]bool{
@@ -80,11 +95,12 @@ var knownCapabilities = map[string]bool{
 	pluginwire.CapabilitySimilar:           true,
 	pluginwire.CapabilityPerson:            true,
 	pluginwire.CapabilityIDResolver:        true,
+	pluginwire.CapabilityArtwork:           true,
 }
 
 // manifest is the parsed manifest.json of a plugin. The same shape is stored
 // canonically in plugin.manifest_json so boot can compare the current file (and
-// the built-in TMDB row can carry a manifest derived from its descriptor).
+// the built-in rows carry manifests derived from their descriptors).
 type manifest struct {
 	Schema       int                  `json:"schema"`
 	ID           string               `json:"id"`

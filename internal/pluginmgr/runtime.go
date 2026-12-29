@@ -19,7 +19,7 @@ import (
 )
 
 // pluginCallTimeout bounds the pure provider methods of plugin hosts, matching
-// the 10s used by the bundled TMDB plugin in cmd/mymediadb.
+// the 10s used by the bundled plugins in cmd/mymediadb.
 const pluginCallTimeout = 10 * time.Second
 
 // Plugin statuses exposed in pluginapi.Summary.Status.
@@ -72,6 +72,15 @@ type runtimeState struct {
 	errMsg string
 }
 
+func builtinRank(id string) int {
+	for i, builtin := range builtinPluginIDs {
+		if builtin == id {
+			return i
+		}
+	}
+	return len(builtinPluginIDs)
+}
+
 func (m *Manager) setRuntime(id string, rt *runtimeState) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -108,7 +117,7 @@ func (m *Manager) bootFailure(id, status, message string) *runtimeState {
 }
 
 func (m *Manager) bootBuiltin(ctx context.Context, row sqlcgen.Plugin) *runtimeState {
-	if row.ID != builtinTMDBID {
+	if !isBuiltinPluginID(row.ID) {
 		return m.bootFailure(row.ID, statusError, "unsupported built-in plugin")
 	}
 	executable, err := m.hooks.executable()
@@ -119,7 +128,7 @@ func (m *Manager) bootBuiltin(ctx context.Context, row sqlcgen.Plugin) *runtimeS
 		Path:        executable,
 		Args:        []string{"plugin", row.ID},
 		Env:         minimalPluginEnv(),
-		Config:      m.builtinConfigSupplier(),
+		Config:      m.builtinConfigSupplier(row.ID),
 		CallTimeout: pluginCallTimeout,
 	})
 	if err != nil {
@@ -289,8 +298,8 @@ func applyRuntimeStatus(summary *pluginapi.Summary, row sqlcgen.Plugin, rt runti
 	summary.Status = statusStopped
 }
 
-// Providers returns the successfully opened plugin hosts: the built-in TMDB
-// plugin first, then external plugins sorted by id.
+// Providers returns the successfully opened plugin hosts: built-in plugins in
+// canonical order (tmdb, fanarttv), then external plugins sorted by id.
 func (m *Manager) Providers() []provider.Provider {
 	m.mu.Lock()
 	if m.closed {
@@ -307,12 +316,15 @@ func (m *Manager) Providers() []provider.Provider {
 		if rt == nil || rt.host == nil {
 			continue
 		}
-		hosts = append(hosts, hosted{id: id, builtin: id == builtinTMDBID, host: rt.host})
+		hosts = append(hosts, hosted{id: id, builtin: isBuiltinPluginID(id), host: rt.host})
 	}
 	m.mu.Unlock()
 	sort.Slice(hosts, func(i, j int) bool {
 		if hosts[i].builtin != hosts[j].builtin {
 			return hosts[i].builtin
+		}
+		if hosts[i].builtin {
+			return builtinRank(hosts[i].id) < builtinRank(hosts[j].id)
 		}
 		return hosts[i].id < hosts[j].id
 	})

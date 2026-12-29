@@ -111,10 +111,11 @@ docker pull ghcr.io/rafaelvieiras/my-media-db:latest
 ## Configuration
 
 Every key is optional. Without keys the app starts and each external provider simply
-answers nothing. Every provider is also configurable from the UI
-(`/dashboard/integrations`) and takes effect on the next request — no restart. The
-environment wins over the UI when both define the same key, and the screen warns when
-the value saved there is being ignored.
+answers nothing. Providers are also configurable from the UI: TMDB and fanart.tv on
+`/dashboard/plugins`, TheTVDB and AcoustID on the legacy `/dashboard/integrations`.
+A saved value takes effect on the next request — no restart. The environment wins over
+the UI when both define the same key, and the UI warns when the saved value is being
+ignored.
 
 | Variable                        | Default                               | Meaning                             |
 | ------------------------------- | ------------------------------------- | ----------------------------------- |
@@ -124,9 +125,9 @@ the value saved there is being ignored.
 | `MYMEDIADB_SKIP_PRE_MIGRATION_BACKUP` | _(off)_                        | `1` migrates without the safety copy |
 | `MYMEDIADB_DB_PATH`             | `/data/mymediadb.sqlite` in the image | Database file                       |
 | `MYMEDIADB_ASSETS_DIR`          | `/data/assets` in the image           | Downloaded artwork                  |
-| `MYMEDIADB_TMDB_TOKEN`          | _(empty)_                             | TMDB API read token (v4, preferred) |
-| `MYMEDIADB_TMDB_API_KEY`        | _(empty)_                             | TMDB API key (v3, alternative)      |
-| `MYMEDIADB_FANARTTV_API_KEY`    | _(empty)_                             | fanart.tv, artwork only             |
+| `MYMEDIADB_TMDB_TOKEN`          | _(empty)_                             | TMDB plugin read token (v4, preferred) |
+| `MYMEDIADB_TMDB_API_KEY`        | _(empty)_                             | TMDB plugin key (v3, alternative)   |
+| `MYMEDIADB_FANARTTV_API_KEY`    | _(empty)_                             | fanart.tv plugin key, artwork only  |
 | `MYMEDIADB_TTDB_API_KEY`        | _(empty)_                             | TheTVDB, series metadata            |
 | `MYMEDIADB_ACOUSTID_CLIENT_KEY` | _(empty)_                             | AcoustID, audio fingerprint         |
 

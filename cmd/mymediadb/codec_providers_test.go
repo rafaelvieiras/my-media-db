@@ -15,15 +15,14 @@ import (
 	"github.com/rafaelvieiras/my-media-db/internal/integration"
 	"github.com/rafaelvieiras/my-media-db/internal/plugin"
 	"github.com/rafaelvieiras/my-media-db/internal/provider"
-	"github.com/rafaelvieiras/my-media-db/internal/provider/fanarttv"
 	"github.com/rafaelvieiras/my-media-db/internal/provider/pluginhost"
-	"github.com/rafaelvieiras/my-media-db/internal/provider/tmdb"
 	"github.com/rafaelvieiras/my-media-db/internal/provider/tvdb"
 	"github.com/rafaelvieiras/my-media-db/internal/server"
 )
 
 // pluginHostStub is a pluginhost.Host whose parse methods always fail, standing
-// in for a dead child; the codec wrapper must fall back to the in-process client.
+// in for a dead child; the codec registry must expose the error instead of
+// falling back to an in-process implementation (ADR-0063).
 type pluginHostStub struct {
 	stubProvider
 }
@@ -45,12 +44,10 @@ func (s *pluginHostStub) Similares(json.RawMessage) ([]provider.Similar, error) 
 var _ pluginhost.Host = (*pluginHostStub)(nil)
 var _ provider.SimilarProvider = (*pluginHostStub)(nil)
 
-// TestCodecProvidersReusesRegisteredInstances covers the phase-3 rule: the
-// codec registry (ADR-0024) reuses the SAME provider instance already registered
-// for search, so with a plugin-backed TMDB the cached-payload parse travels
-// through the plugin host instead of a second in-process TMDB client. Names not
-// registered for search are still filled in-process (registry always populated),
-// and registered external providers are appended after the fixed codecs.
+// TestCodecProvidersReusesRegisteredInstances covers ADR-0024/ADR-0063: the
+// codec registry reuses the SAME provider instance registered for search, so
+// the bundled plugin hosts parse cached payloads through the same process.
+// Registered external providers are appended after the bundled slots.
 func TestCodecProvidersReusesRegisteredInstances(t *testing.T) {
 	tmdbStub := &stubProvider{}
 	tvdbStub := &stubProvider{name: "tvdb"}
@@ -77,150 +74,85 @@ func TestCodecProvidersLastRegistrationWins(t *testing.T) {
 	first := &stubProvider{}
 	last := &stubProvider{}
 	got := codecProviders([]provider.Provider{first, last})
-	if len(got) != 3 {
-		t.Fatalf("len(codecProviders) = %d, want 3", len(got))
+	if len(got) != 2 {
+		t.Fatalf("len(codecProviders) = %d, want 2 (tmdb + tvdb fallback)", len(got))
 	}
 	if got[0] != last {
 		t.Errorf("codec tmdb = %v, want the last registration", got[0])
 	}
+	if _, ok := got[1].(*tvdb.Client); !ok {
+		t.Errorf("tvdb fallback type = %T, want *tvdb.Client", got[1])
+	}
 }
 
-// TestCodecProvidersFallsBackToInProcess covers the ADR-0024 guarantee that the
-// codec registry is always populated: when no search provider was registered
-// (or a name is missing), the in-process clients fill the gap with empty
-// credentials -- parse only, never a live search.
-func TestCodecProvidersFallsBackToInProcess(t *testing.T) {
+// TestCodecProvidersHasNoBundledFallbacks covers ADR-0063: TMDB and fanart.tv
+// have no in-process fallback, so the codec registry contains them only when
+// their plugin hosts were registered for search; TheTVDB keeps its in-process
+// parse fallback with an empty credential.
+func TestCodecProvidersHasNoBundledFallbacks(t *testing.T) {
 	got := codecProviders(nil)
-	if len(got) != 3 {
-		t.Fatalf("len(codecProviders(nil)) = %d, want 3", len(got))
+	if len(got) != 1 {
+		t.Fatalf("len(codecProviders(nil)) = %d, want 1 (tvdb fallback only)", len(got))
 	}
-	if _, ok := got[0].(*tmdb.Client); !ok {
-		t.Errorf("fallback tmdb type = %T, want *tmdb.Client", got[0])
+	if _, ok := got[0].(*tvdb.Client); !ok {
+		t.Errorf("fallback tvdb type = %T, want *tvdb.Client", got[0])
 	}
-	if _, ok := got[1].(*tvdb.Client); !ok {
-		t.Errorf("fallback tvdb type = %T, want *tvdb.Client", got[1])
-	}
-	if _, ok := got[2].(*fanarttv.Client); !ok {
-		t.Errorf("fallback fanarttv type = %T, want *fanarttv.Client", got[2])
-	}
-	for i, want := range []string{"tmdb", "tvdb", "fanarttv"} {
-		if got[i].Nome() != want {
-			t.Errorf("fallback[%d].Nome() = %q, want %q", i, got[i].Nome(), want)
+	for _, p := range got {
+		if p.Nome() == "tmdb" || p.Nome() == "fanarttv" {
+			t.Errorf("unexpected bundled fallback %q in codec registry", p.Nome())
 		}
 	}
-	// A registered tmdb only: tvdb and fanarttv still come from the fallback.
+
 	tmdbStub := &stubProvider{}
 	partial := codecProviders([]provider.Provider{tmdbStub})
-	if len(partial) != 3 {
-		t.Fatalf("len(codecProviders(partial)) = %d, want 3", len(partial))
+	if len(partial) != 2 {
+		t.Fatalf("len(codecProviders(tmdb)) = %d, want 2 (tmdb + tvdb fallback)", len(partial))
 	}
 	if partial[0] != tmdbStub {
 		t.Error("registered tmdb instance was not reused")
 	}
-	if partial[1] == nil || partial[1].Nome() != "tvdb" || partial[2] == nil || partial[2].Nome() != "fanarttv" {
-		t.Errorf("missing fallback codecs: %v", partial)
+	if partial[1] == nil || partial[1].Nome() != "tvdb" {
+		t.Errorf("missing tvdb fallback: %v", partial)
+	}
+
+	fanartStub := &stubProvider{name: "fanarttv"}
+	both := codecProviders([]provider.Provider{tmdbStub, fanartStub})
+	if len(both) != 3 || both[0] != tmdbStub || both[1].Nome() != "tvdb" || both[2] != fanartStub {
+		t.Fatalf("codecProviders(tmdb, fanarttv) = %v, want [tmdb tvdb fanarttv]", both)
 	}
 }
 
-// TestCodecProvidersAppendsExternalPluginWithoutParseFallback covers the
-// ADR-0062 rule: external plugin providers enter the codec registry (same
-// instance, appended after tmdb/tvdb/fanarttv) but are never wrapped in the
-// tmdb parseFallback.
-func TestCodecProvidersAppendsExternalPluginWithoutParseFallback(t *testing.T) {
+// TestCodecProvidersAppendsExternalPlugins covers ADR-0062/ADR-0063: external
+// plugin providers enter the codec registry (same instance, appended after the
+// bundled slots) without any in-process fallback wrapper.
+func TestCodecProvidersAppendsExternalPlugins(t *testing.T) {
 	tmdbStub := &stubProvider{}
 	extHost := &pluginHostStub{}
 	extHost.name = "extplugin"
 	other := &stubProvider{name: "other"}
 
 	got := codecProviders([]provider.Provider{tmdbStub, extHost, other})
-	if len(got) != 5 {
-		t.Fatalf("len(codecProviders) = %d, want 5 (3 fixed + 2 external)", len(got))
+	if len(got) != 4 {
+		t.Fatalf("len(codecProviders) = %d, want 4 (tmdb + tvdb fallback + 2 external)", len(got))
 	}
-	if got[3] != extHost {
-		t.Errorf("external codec = %v, want the registered extplugin host", got[3])
+	if got[0] != tmdbStub {
+		t.Errorf("tmdb codec = %v, want the registered tmdb instance", got[0])
 	}
-	if _, wrapped := got[3].(*parseFallback); wrapped {
-		t.Error("external plugin provider must not be wrapped in parseFallback")
+	if got[2] != extHost {
+		t.Errorf("external codec = %v, want the registered extplugin host", got[2])
 	}
-	if got[4] != other {
-		t.Errorf("external codec[4] = %v, want the registered other provider", got[4])
-	}
-}
-
-// TestCodecProvidersWrapsPluginWithParseFallback covers the ADR-0024 safety
-// net: a plugin-backed tmdb in the codec registry must still parse cached
-// payloads when the child cannot answer. The plugin is tried first and the
-// in-process client answers the pure parse on failure; live calls stay plugin-only.
-func TestCodecProvidersWrapsPluginWithParseFallback(t *testing.T) {
-	host := &pluginHostStub{}
-	got := codecProviders([]provider.Provider{host})
-	if len(got) != 3 {
-		t.Fatalf("len(codecProviders) = %d, want 3", len(got))
-	}
-	codec := got[0]
-	if _, ok := codec.(*parseFallback); !ok {
-		t.Fatalf("codec type = %T, want *parseFallback for a plugin host", codec)
-	}
-
-	payload := json.RawMessage(`{"id":1,"title":"Fallback Title","original_title":"Fallback Title","overview":"o","release_date":"2020-01-01"}`)
-	campos, err := codec.MapearDetalhe(payload)
-	if err != nil {
-		t.Fatalf("MapearDetalhe with dead plugin: %v", err)
-	}
-	if host.mapCalls != 1 {
-		t.Errorf("plugin MapearDetalhe calls = %d, want 1 (tried first)", host.mapCalls)
-	}
-	if campos == nil {
-		t.Fatal("fallback MapearDetalhe returned nil map")
-	}
-	title, ok := campos["title"]
-	if !ok {
-		t.Fatalf("fallback map has no title: %v", campos)
-	}
-	if !strings.Contains(strings.Join(mapValues(title), " "), "Fallback Title") {
-		t.Errorf("fallback title = %v, want it to contain Fallback Title", title)
-	}
-
-	// A failed parse on both sides still returns an error.
-	if _, err := codec.MapearDetalhe(json.RawMessage(`not-json`)); err == nil {
-		t.Error("MapearDetalhe on invalid payload = nil error, want error")
-	}
-
-	// Similares also falls back.
-	if _, err := codec.(provider.SimilarProvider).Similares(payload); err != nil {
-		t.Errorf("fallback Similares returned error: %v", err)
-	}
-}
-
-func mapValues(v any) []string {
-	switch m := v.(type) {
-	case map[string]string:
-		out := make([]string, 0, len(m))
-		for _, v := range m {
-			out = append(out, v)
-		}
-		return out
-	case map[string]any:
-		out := make([]string, 0, len(m))
-		for _, v := range m {
-			out = append(out, mapValues(v)...)
-		}
-		return out
-	case string:
-		return []string{m}
-	default:
-		return nil
+	if got[3] != other {
+		t.Errorf("external codec[3] = %v, want the registered other provider", got[3])
 	}
 }
 
 // TestMontarOpcoesServerCodecRegistryUsesRegisteredTMDB proves the wiring
 // end-to-end inside the boot options: an entity read that maps an already cached
 // media_external payload calls MapearDetalhe on the SAME tmdb instance the
-// providers builder registered for search (the plugin host in plugin mode),
-// instead of an in-process client, and the mapped title reaches the response.
+// providers builder registered for search, and the mapped title reaches the
+// response.
 func TestMontarOpcoesServerCodecRegistryUsesRegisteredTMDB(t *testing.T) {
 	t.Setenv("MYMEDIADB_FAKE_PROVIDER", "")
-	t.Setenv("MYMEDIADB_TMDB_PLUGIN", "")
 	database := setupBancoTeste(t)
 	base := t.TempDir()
 	t.Setenv("MYMEDIADB_ASSETS_DIR", filepath.Join(base, "assets"))
@@ -275,7 +207,6 @@ func TestMontarOpcoesServerCodecRegistryUsesRegisteredTMDB(t *testing.T) {
 // builder that opened a child and then failed must not leak it.
 func TestMontarOpcoesServerClosesCloserOnBuilderError(t *testing.T) {
 	t.Setenv("MYMEDIADB_FAKE_PROVIDER", "")
-	t.Setenv("MYMEDIADB_TMDB_PLUGIN", "")
 	database := setupBancoTeste(t)
 	stub := &stubProvider{}
 	builder := func(context.Context, *integration.Resolver) ([]provider.Provider, providerCloser, error) {

@@ -1,6 +1,8 @@
 # 0061 — A provider can run as a bundled stdio plugin (and is the only TMDB implementation when the flag is on)
 
-Status: accepted (2026-12-29)
+Status: accepted (2026-12-29). Decision items 4–6 are superseded by
+[ADR-0063](0063-tmdb-and-fanart-tv-are-bundled-plugins.md): TMDB is always a
+bundled plugin and there is no in-process TMDB fallback.
 
 ## Context
 

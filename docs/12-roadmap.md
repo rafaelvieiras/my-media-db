@@ -89,7 +89,9 @@ Goal: fulfill the universal scope.
 - **Third-party plugin machinery** (manifest, registry, lifecycle,
   permissions) — implemented in [ADR-0061](adr/0061-a-provider-can-run-as-a-bundled-stdio-plugin.md)
   and [ADR-0062](adr/0062-plugin-management-permissions-and-third-party-plugins.md);
-  OS-level isolation and plugin signatures remain future hardening.
+  TMDB and fanart.tv are bundled plugins with the in-process path removed
+  ([ADR-0063](adr/0063-tmdb-and-fanart-tv-are-bundled-plugins.md)); OS-level
+  isolation and plugin signatures remain future hardening.
 - **Consumption history (tracking/scrobbling)** agnostic to vertical —
   generic events table + media server webhook + `TrackerProvider` capability
   for external sync (Trakt and the like). Founded on market

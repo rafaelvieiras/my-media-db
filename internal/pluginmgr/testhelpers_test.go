@@ -18,7 +18,7 @@ import (
 	"github.com/rafaelvieiras/my-media-db/internal/provider/pluginhost"
 )
 
-func newTestDB(t *testing.T) *db.DB {
+func openTestDB(t *testing.T) *db.DB {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "plugins.sqlite")
 	database, err := db.Open(db.Config{Path: path})
@@ -30,6 +30,38 @@ func newTestDB(t *testing.T) *db.DB {
 		t.Fatalf("db.Migrate: %v", err)
 	}
 	t.Cleanup(func() { _ = database.Close() })
+	return database
+}
+
+// newEmptyTestDB returns a migrated database without any plugin row so tests
+// can observe the fresh builtin seeding (both enabled) or a clean table.
+func newEmptyTestDB(t *testing.T) *db.DB {
+	t.Helper()
+	return openTestDB(t)
+}
+
+// newTestDB returns a migrated database with both built-in rows pre-seeded
+// disabled, so tests that focus on external plugins or boot failure paths do
+// not start the bundled children. Builtin seeding tests use newEmptyTestDB.
+func newTestDB(t *testing.T) *db.DB {
+	t.Helper()
+	database := openTestDB(t)
+	q := sqlcgen.New(database.Write)
+	for _, id := range builtinPluginIDs {
+		if _, err := q.UpsertPlugin(context.Background(), sqlcgen.UpsertPluginParams{
+			ID:               id,
+			Name:             id,
+			Version:          "test",
+			Protocol:         1,
+			ManifestJson:     "{}",
+			CapabilitiesJson: "[]",
+			PermissionsJson:  "[]",
+			Enabled:          0,
+			Builtin:          1,
+		}); err != nil {
+			t.Fatalf("pre-seed %s plugin row: %v", id, err)
+		}
+	}
 	return database
 }
 

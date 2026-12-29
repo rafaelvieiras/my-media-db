@@ -13,23 +13,19 @@ import (
 	"github.com/rafaelvieiras/my-media-db/internal/db/sqlcgen"
 	"github.com/rafaelvieiras/my-media-db/internal/integration"
 	"github.com/rafaelvieiras/my-media-db/internal/pluginapi"
-	"github.com/rafaelvieiras/my-media-db/internal/provider/tmdb"
-	"github.com/rafaelvieiras/my-media-db/internal/provider/tmdbplugin"
 )
 
 // Config configures the plugin manager. DB is required (plugin and
 // plugin_config tables, migration 0034). Dir is the plugins directory scanned
 // for external plugins. Version is the application version recorded in the
-// built-in TMDB row when it is first seeded. LegacyTMDBPlugin seeds the initial
-// enabled state of the built-in TMDB plugin only when its row does not exist
-// yet. Resolver resolves the built-in TMDB credential (environment over
-// integration_config); nil falls back to a resolver over DB.
+// built-in rows when they are first seeded. Resolver resolves the built-in
+// credentials (environment over integration_config); nil falls back to a
+// resolver over DB.
 type Config struct {
-	DB               *db.DB
-	Dir              string
-	Version          string
-	Resolver         *integration.Resolver
-	LegacyTMDBPlugin bool
+	DB       *db.DB
+	Dir      string
+	Version  string
+	Resolver *integration.Resolver
 }
 
 // bootState is the fingerprint of an installed row at boot. Restart-required
@@ -56,9 +52,9 @@ type Manager struct {
 
 var _ pluginapi.Manager = (*Manager)(nil)
 
-// New seeds the built-in TMDB plugin row (when absent), snapshots boot
-// fingerprints and opens the enabled plugins. Plugin failures are recorded as
-// runtime errors and never abort New (ADR-0062).
+// New seeds the built-in TMDB and fanart.tv plugin rows (when absent),
+// snapshots boot fingerprints and opens the enabled plugins. Plugin failures
+// are recorded as runtime errors and never abort New (ADR-0062, ADR-0063).
 func New(ctx context.Context, cfg Config) (*Manager, error) {
 	return newManager(ctx, cfg, defaultHooks())
 }
@@ -104,7 +100,7 @@ func newManager(ctx context.Context, cfg Config, hooks managerHooks) (*Manager, 
 			externalRows = append(externalRows, row)
 		}
 	}
-	sort.Slice(builtinRows, func(i, j int) bool { return builtinRows[i].ID < builtinRows[j].ID })
+	sort.Slice(builtinRows, func(i, j int) bool { return builtinRank(builtinRows[i].ID) < builtinRank(builtinRows[j].ID) })
 	sort.Slice(externalRows, func(i, j int) bool { return externalRows[i].ID < externalRows[j].ID })
 	for _, row := range builtinRows {
 		m.bootRow(ctx, row)
@@ -142,28 +138,49 @@ func (m *Manager) listRows(ctx context.Context) ([]sqlcgen.Plugin, error) {
 	return rows, nil
 }
 
-// seedBuiltin inserts the built-in TMDB plugin row when absent and refreshes
-// its stored metadata to the current built-in manifest when it already exists.
-// The refresh preserves the persisted enabled flag, installed_at (the upsert
-// conflict path never touches it) and the integration config. LegacyTMDBPlugin
-// is only a bootstrap seed: it applies when the row is first created, never to
-// an existing row.
+// seedBuiltin inserts each built-in plugin row when absent (enabled by
+// default) and refreshes its stored metadata to the current built-in manifest
+// when it already exists. The refresh preserves the persisted enabled flag,
+// installed_at (the upsert conflict path never touches it) and the
+// integration config. One-time upgrade rule (ADR-0063): when the fanart.tv row
+// does not exist yet, the database predates the two-builtin layout, so a
+// pre-existing tmdb row left disabled by the v0.36 default seed is enabled
+// once instead of silently losing TMDB after the in-process fallback is gone.
 func (m *Manager) seedBuiltin(ctx context.Context) error {
-	manifest := builtinManifest(m.cfg.Version)
+	return m.withWriteTx(ctx, func(q *sqlcgen.Queries) error {
+		_, err := q.GetPlugin(ctx, builtinFanartID)
+		upgrading := errors.Is(err, sql.ErrNoRows)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("pluginmgr: reading built-in %s plugin: %w", builtinFanartID, err)
+		}
+		for _, spec := range builtinPluginSpecs() {
+			if err := m.seedOneBuiltin(ctx, q, spec, upgrading); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func (m *Manager) seedOneBuiltin(ctx context.Context, q *sqlcgen.Queries, spec builtinPluginSpec, upgrading bool) error {
+	manifest, err := builtinManifest(spec.id, m.cfg.Version)
+	if err != nil {
+		return err
+	}
 	manifestJSON, err := manifest.canonicalJSON()
 	if err != nil {
-		return fmt.Errorf("pluginmgr: encoding built-in tmdb manifest: %w", err)
+		return fmt.Errorf("pluginmgr: encoding built-in %s manifest: %w", spec.id, err)
 	}
-	capabilitiesJSON, err := json.Marshal(tmdbplugin.Capabilities())
+	capabilitiesJSON, err := json.Marshal(spec.capabilities)
 	if err != nil {
-		return fmt.Errorf("pluginmgr: encoding built-in tmdb capabilities: %w", err)
+		return fmt.Errorf("pluginmgr: encoding built-in %s capabilities: %w", spec.id, err)
 	}
 	permissionsJSON, err := json.Marshal(permissionsFromManifest(manifest.Permissions, true))
 	if err != nil {
-		return fmt.Errorf("pluginmgr: encoding built-in tmdb permissions: %w", err)
+		return fmt.Errorf("pluginmgr: encoding built-in %s permissions: %w", spec.id, err)
 	}
 	desired := sqlcgen.UpsertPluginParams{
-		ID:               builtinTMDBID,
+		ID:               spec.id,
 		Name:             manifest.Name,
 		Description:      manifest.Description,
 		Version:          manifest.Version,
@@ -175,39 +192,40 @@ func (m *Manager) seedBuiltin(ctx context.Context) error {
 		PermissionsJson:  string(permissionsJSON),
 		Builtin:          1,
 	}
-	return m.withWriteTx(ctx, func(q *sqlcgen.Queries) error {
-		existing, err := q.GetPlugin(ctx, builtinTMDBID)
-		switch {
-		case err == nil:
-			if existing.Name == desired.Name &&
-				existing.Description == desired.Description &&
-				existing.Version == desired.Version &&
-				existing.Protocol == desired.Protocol &&
-				existing.ManifestJson == desired.ManifestJson &&
-				existing.BinaryPath == desired.BinaryPath &&
-				existing.BinarySha256 == desired.BinarySha256 &&
-				existing.CapabilitiesJson == desired.CapabilitiesJson &&
-				existing.PermissionsJson == desired.PermissionsJson &&
-				existing.Builtin == desired.Builtin {
-				return nil
-			}
-			desired.Enabled = existing.Enabled
-			if _, err := q.UpsertPlugin(ctx, desired); err != nil {
-				return fmt.Errorf("pluginmgr: refreshing built-in tmdb plugin: %w", err)
-			}
-			return nil
-		case !errors.Is(err, sql.ErrNoRows):
-			return fmt.Errorf("pluginmgr: reading built-in tmdb plugin: %w", err)
-		}
-		desired.Enabled = 0
-		if m.cfg.LegacyTMDBPlugin {
+	existing, err := q.GetPlugin(ctx, spec.id)
+	switch {
+	case err == nil:
+		desired.Enabled = existing.Enabled
+		if upgrading && spec.id == builtinTMDBID && existing.Enabled == 0 {
 			desired.Enabled = 1
 		}
+		if existing.Name == desired.Name &&
+			existing.Description == desired.Description &&
+			existing.Version == desired.Version &&
+			existing.Protocol == desired.Protocol &&
+			existing.ManifestJson == desired.ManifestJson &&
+			existing.BinaryPath == desired.BinaryPath &&
+			existing.BinarySha256 == desired.BinarySha256 &&
+			existing.CapabilitiesJson == desired.CapabilitiesJson &&
+			existing.PermissionsJson == desired.PermissionsJson &&
+			existing.Enabled == desired.Enabled &&
+			existing.Builtin == desired.Builtin {
+			return nil
+		}
 		if _, err := q.UpsertPlugin(ctx, desired); err != nil {
-			return fmt.Errorf("pluginmgr: seeding built-in tmdb plugin: %w", err)
+			return fmt.Errorf("pluginmgr: refreshing built-in %s plugin: %w", spec.id, err)
 		}
 		return nil
-	})
+	case !errors.Is(err, sql.ErrNoRows):
+		return fmt.Errorf("pluginmgr: reading built-in %s plugin: %w", spec.id, err)
+	}
+	// Built-in providers are enabled by default on a fresh database; after
+	// the rows exist the database is the only lifecycle authority.
+	desired.Enabled = 1
+	if _, err := q.UpsertPlugin(ctx, desired); err != nil {
+		return fmt.Errorf("pluginmgr: seeding built-in %s plugin: %w", spec.id, err)
+	}
+	return nil
 }
 
 // rowFingerprint captures the fields whose change requires a restart: enabled
@@ -222,11 +240,11 @@ type fingerprint struct {
 	Builtin      bool   `json:"builtin"`
 }
 
-// isBuiltinRow reports whether row describes the built-in TMDB plugin. The
-// reserved id is also treated as built-in so a manually altered row cannot
-// shadow the built-in with an external manifest.
+// isBuiltinRow reports whether row describes a bundled plugin. The reserved ids
+// are also treated as built-in so a manually altered row cannot shadow a
+// built-in with an external manifest.
 func isBuiltinRow(row sqlcgen.Plugin) bool {
-	return row.Builtin != 0 || row.ID == builtinTMDBID
+	return row.Builtin != 0 || isBuiltinPluginID(row.ID)
 }
 
 func rowFingerprint(row sqlcgen.Plugin) string {
@@ -319,9 +337,12 @@ func (m *Manager) summaryForRow(ctx context.Context, row sqlcgen.Plugin, rt runt
 		UpdatedAt:    row.UpdatedAt,
 	}
 	if isBuiltinRow(row) {
-		descriptor := tmdb.NovoDescriptorIntegracao()
-		effective := m.resolver.Valores(ctx, descriptor.Slug(), descriptor.Campos())
-		summary.Configured = descriptor.Configurada(effective)
+		spec, ok := builtinSpecFor(row.ID)
+		if !ok {
+			return pluginapi.Summary{}, fmt.Errorf("pluginmgr: unknown built-in plugin %q", row.ID)
+		}
+		effective := m.resolver.Valores(ctx, spec.descriptor.Slug(), spec.descriptor.Campos())
+		summary.Configured = spec.descriptor.Configurada(effective)
 	} else if manifest, ok := m.storedManifest(row); ok {
 		values, err := m.readPluginConfigValues(ctx, row.ID)
 		if err != nil {
@@ -344,7 +365,11 @@ func (m *Manager) detailForRow(ctx context.Context, row sqlcgen.Plugin, restartR
 		RestartRequired: restartRequired,
 	}
 	if isBuiltinRow(row) {
-		detail.ConfigFields = m.builtinConfigFields(ctx)
+		fields, err := m.builtinConfigFields(ctx, row.ID)
+		if err != nil {
+			return pluginapi.Detail{}, err
+		}
+		detail.ConfigFields = fields
 		return detail, nil
 	}
 	if manifest, ok := m.storedManifest(row); ok {
@@ -433,7 +458,7 @@ func (m *Manager) Get(ctx context.Context, id string) (pluginapi.Detail, error) 
 // Install registers a discovered plugin or re-pins an installed plugin whose
 // files changed, preserving its enabled flag and stored config.
 func (m *Manager) Install(ctx context.Context, id string) (pluginapi.Detail, error) {
-	if id == builtinTMDBID {
+	if isBuiltinPluginID(id) {
 		return m.Get(ctx, id)
 	}
 	entries, err := m.scanPlugins()

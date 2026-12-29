@@ -9,7 +9,7 @@ import type { IntegrationSummary } from '@/lib/api'
 
 // Route `/dashboard/integrations` (second half of the Integrations
 // epic — ADR-0023): lists the LEGACY integrations registered in the Registry
-// (TVDB, fanart.tv, AcoustID; TMDB migrated to Plugins — ADR-0062) with the
+// (TheTVDB, AcoustID; TMDB and fanart.tv migrated to Plugins — ADR-0062/0063) with the
 // `Configured`/`Not configured` badge already computed by the backend — the
 // front never reimplements that rule, each provider has its own.
 export function IntegrationsListScreen() {
@@ -39,9 +39,9 @@ export function IntegrationsListScreen() {
   )
 }
 
-// Legacy banner (ADR-0062): integrations are no longer the home for new
-// providers; the remaining ones (TVDB, fanart.tv, AcoustID) stay configurable
-// here until they migrate to plugins.
+// Legacy banner (ADR-0062/0063): integrations are no longer the home for new
+// providers; the remaining ones (TheTVDB, AcoustID) stay configurable here
+// until they migrate to plugins.
 function IntegrationLegacyBanner() {
   const t = useT()
   return (

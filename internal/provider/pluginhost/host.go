@@ -8,10 +8,10 @@
 // whose dynamic type implements provider.Provider plus only the optional
 // capability interfaces the manifest declares (ColecaoProvider,
 // TituloAlternativoProvider, SerieProvider, SerieRicoProvider,
-// TvdbCruzadoProvider, SimilarProvider, PessoaProvider, ResolvedorDeID). A
-// plugin that advertises only the core provider does not satisfy any optional
-// type assertion. Host also exposes the process controls Info, Capabilities,
-// Status, Restart and Close.
+// TvdbCruzadoProvider, SimilarProvider, PessoaProvider, ResolvedorDeID,
+// ArteProvider and ArteProviderAtivo). A plugin that advertises only the core
+// provider does not satisfy any optional type assertion. Host also exposes the
+// process controls Info, Capabilities, Status, Restart and Close.
 //
 // Configuration timing. The host never passes secrets in argv or logs. It
 // receives a config supplier (a closure, like the live credential of
@@ -95,7 +95,7 @@ type Host interface {
 // controller holds the runtime shared by every generated facade.
 type controller struct {
 	rt   *core
-	mask uint8
+	mask uint16
 }
 
 func (c *controller) Info() plugin.Info {

@@ -422,3 +422,78 @@ func (t SeriesTree) ToProvider() provider.SerieArvore {
 		Groups:            convertSlice(t.Groups, EpisodeGroup.ToProvider),
 	}
 }
+
+// ExternalIDs mirrors provider.ExternalIDs: the external ids an item carries.
+type ExternalIDs struct {
+	Tmdb string `json:"tmdb,omitempty"`
+	Imdb string `json:"imdb,omitempty"`
+	Tvdb string `json:"tvdb,omitempty"`
+	Mbid string `json:"mbid,omitempty"`
+}
+
+// ExternalIDsFromProvider converts provider.ExternalIDs to its wire form.
+func ExternalIDsFromProvider(ids provider.ExternalIDs) ExternalIDs {
+	return ExternalIDs{
+		Tmdb: ids.Tmdb,
+		Imdb: ids.Imdb,
+		Tvdb: ids.Tvdb,
+		Mbid: ids.Mbid,
+	}
+}
+
+// ToProvider converts the wire external ids back to provider.ExternalIDs.
+func (ids ExternalIDs) ToProvider() provider.ExternalIDs {
+	return provider.ExternalIDs{
+		Tmdb: ids.Tmdb,
+		Imdb: ids.Imdb,
+		Tvdb: ids.Tvdb,
+		Mbid: ids.Mbid,
+	}
+}
+
+// Artwork mirrors provider.Arte: one art item in a provider inventory.
+type Artwork struct {
+	Kind     string `json:"kind"`
+	URL      string `json:"url"`
+	Lang     string `json:"lang"`
+	Likes    int    `json:"likes"`
+	DiscType string `json:"disc_type"`
+	Disc     int    `json:"disc"`
+	Season   string `json:"season"`
+}
+
+// ArtworkFromProvider converts a provider.Arte to its wire form.
+func ArtworkFromProvider(a provider.Arte) Artwork {
+	return Artwork{
+		Kind:     a.Kind,
+		URL:      a.URL,
+		Lang:     a.Lang,
+		Likes:    a.Likes,
+		DiscType: a.DiscType,
+		Disc:     a.Disc,
+		Season:   a.Season,
+	}
+}
+
+// ToProvider converts the wire artwork back to provider.Arte.
+func (a Artwork) ToProvider() provider.Arte {
+	return provider.Arte{
+		Kind:     a.Kind,
+		URL:      a.URL,
+		Lang:     a.Lang,
+		Likes:    a.Likes,
+		DiscType: a.DiscType,
+		Disc:     a.Disc,
+		Season:   a.Season,
+	}
+}
+
+// ArtworksFromProvider converts a slice of provider arts to wire form.
+func ArtworksFromProvider(in []provider.Arte) []Artwork {
+	return convertSlice(in, ArtworkFromProvider)
+}
+
+// ArtworksToProvider converts a slice of wire artworks to provider form.
+func ArtworksToProvider(in []Artwork) []provider.Arte {
+	return convertSlice(in, Artwork.ToProvider)
+}

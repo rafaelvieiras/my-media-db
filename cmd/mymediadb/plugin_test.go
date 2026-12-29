@@ -55,6 +55,7 @@ func TestParseSubcommand(t *testing.T) {
 		{"no args", nil, "", false},
 		{"server args ignored", []string{"--port", "8080"}, "", false},
 		{"plugin tmdb", []string{"plugin", "tmdb"}, "tmdb", false},
+		{"plugin fanarttv", []string{"plugin", "fanarttv"}, "fanarttv", false},
 		{"plugin missing name", []string{"plugin"}, "", true},
 		{"unknown plugin", []string{"plugin", "tvdb"}, "", true},
 		{"extra args", []string{"plugin", "tmdb", "extra"}, "", true},
@@ -75,23 +76,6 @@ func TestParseSubcommand(t *testing.T) {
 				t.Errorf("parseSubcommand(%v) = %q, want %q", tc.args, got, tc.want)
 			}
 		})
-	}
-}
-
-func TestTMDBPluginEnabled(t *testing.T) {
-	for _, tc := range []struct {
-		value string
-		want  bool
-	}{
-		{"1", true},
-		{"0", false},
-		{"", false},
-		{"true", false},
-	} {
-		t.Setenv("MYMEDIADB_TMDB_PLUGIN", tc.value)
-		if got := tmdbPluginEnabled(); got != tc.want {
-			t.Errorf("tmdbPluginEnabled() with %q = %v, want %v", tc.value, got, tc.want)
-		}
 	}
 }
 
@@ -134,7 +118,6 @@ func TestCloserGroupClosesAllMembersOnce(t *testing.T) {
 
 func TestOpcoesServerOwnsAndClosesPluginCloser(t *testing.T) {
 	t.Setenv("MYMEDIADB_FAKE_PROVIDER", "")
-	t.Setenv("MYMEDIADB_TMDB_PLUGIN", "")
 
 	builder := func(stub *stubProvider) provedoresBuilder {
 		return func(context.Context, *integration.Resolver) ([]provider.Provider, providerCloser, error) {
