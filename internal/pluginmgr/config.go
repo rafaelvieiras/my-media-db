@@ -108,7 +108,8 @@ func (m *Manager) builtinConfigFields(ctx context.Context) []pluginapi.ConfigFie
 // putBuiltinConfig applies a partial update to integration_config under the
 // TMDB slug with the same merge semantics as the Integrations PUT handler
 // (nil removes a key; absent keys stay untouched), validating keys against the
-// TMDB descriptor.
+// TMDB descriptor. The read-merge-write runs in one transaction so concurrent
+// partial updates cannot lose each other's keys.
 func (m *Manager) putBuiltinConfig(ctx context.Context, row sqlcgen.Plugin, values map[string]*string) error {
 	descriptor := tmdb.NovoDescriptorIntegracao()
 	valid := make(map[string]bool)
@@ -120,39 +121,42 @@ func (m *Manager) putBuiltinConfig(ctx context.Context, row sqlcgen.Plugin, valu
 			return fmt.Errorf("%w: unknown config field %q for plugin %q", pluginapi.ErrInvalid, name, row.ID)
 		}
 	}
-	current := map[string]string{}
-	configRow, err := m.readQ().ObterIntegrationConfig(ctx, descriptor.Slug())
-	switch {
-	case err == nil && configRow.ValuesJson != "":
-		var parsed map[string]string
-		if unmarshalErr := json.Unmarshal([]byte(configRow.ValuesJson), &parsed); unmarshalErr == nil && parsed != nil {
-			current = parsed
+	return m.withWriteTx(ctx, func(q *sqlcgen.Queries) error {
+		current := map[string]string{}
+		configRow, err := q.ObterIntegrationConfig(ctx, descriptor.Slug())
+		switch {
+		case err == nil && configRow.ValuesJson != "":
+			var parsed map[string]string
+			if unmarshalErr := json.Unmarshal([]byte(configRow.ValuesJson), &parsed); unmarshalErr == nil && parsed != nil {
+				current = parsed
+			}
+		case err != nil && !errors.Is(err, sql.ErrNoRows):
+			return fmt.Errorf("pluginmgr: reading integration config %q: %w", descriptor.Slug(), err)
 		}
-	case err != nil && !errors.Is(err, sql.ErrNoRows):
-		return fmt.Errorf("pluginmgr: reading integration config %q: %w", descriptor.Slug(), err)
-	}
-	for name, value := range values {
-		if value == nil {
-			delete(current, name)
-		} else {
-			current[name] = *value
+		for name, value := range values {
+			if value == nil {
+				delete(current, name)
+			} else {
+				current[name] = *value
+			}
 		}
-	}
-	raw, err := json.Marshal(current)
-	if err != nil {
-		return fmt.Errorf("pluginmgr: encoding integration config %q: %w", descriptor.Slug(), err)
-	}
-	if _, err := m.writeQ().UpsertIntegrationConfig(ctx, sqlcgen.UpsertIntegrationConfigParams{
-		Slug:       descriptor.Slug(),
-		ValuesJson: string(raw),
-	}); err != nil {
-		return fmt.Errorf("pluginmgr: writing integration config %q: %w", descriptor.Slug(), err)
-	}
-	return nil
+		raw, err := json.Marshal(current)
+		if err != nil {
+			return fmt.Errorf("pluginmgr: encoding integration config %q: %w", descriptor.Slug(), err)
+		}
+		if _, err := q.UpsertIntegrationConfig(ctx, sqlcgen.UpsertIntegrationConfigParams{
+			Slug:       descriptor.Slug(),
+			ValuesJson: string(raw),
+		}); err != nil {
+			return fmt.Errorf("pluginmgr: writing integration config %q: %w", descriptor.Slug(), err)
+		}
+		return nil
+	})
 }
 
-// putExternalConfig validates keys against the stored manifest, merges the
-// partial update into plugin_config.values_json and persists it.
+// putExternalConfig validates keys against the stored manifest and merges the
+// partial update into plugin_config.values_json inside a single transaction,
+// so concurrent partial updates cannot lose each other's keys.
 func (m *Manager) putExternalConfig(ctx context.Context, row sqlcgen.Plugin, manifest manifest, values map[string]*string) error {
 	valid := make(map[string]bool, len(manifest.Config))
 	for _, field := range manifest.Config {
@@ -163,28 +167,37 @@ func (m *Manager) putExternalConfig(ctx context.Context, row sqlcgen.Plugin, man
 			return fmt.Errorf("%w: unknown config field %q for plugin %q", pluginapi.ErrInvalid, name, row.ID)
 		}
 	}
-	current, err := m.readPluginConfigValues(ctx, row.ID)
-	if err != nil {
-		return err
-	}
-	for name, value := range values {
-		if value == nil {
-			delete(current, name)
-		} else {
-			current[name] = *value
+	return m.withWriteTx(ctx, func(q *sqlcgen.Queries) error {
+		current := map[string]string{}
+		configRow, err := q.GetPluginConfig(ctx, row.ID)
+		switch {
+		case err == nil && configRow.ValuesJson != "":
+			var parsed map[string]string
+			if unmarshalErr := json.Unmarshal([]byte(configRow.ValuesJson), &parsed); unmarshalErr == nil && parsed != nil {
+				current = parsed
+			}
+		case err != nil && !errors.Is(err, sql.ErrNoRows):
+			return fmt.Errorf("pluginmgr: reading config for plugin %q: %w", row.ID, err)
 		}
-	}
-	raw, err := json.Marshal(current)
-	if err != nil {
-		return fmt.Errorf("pluginmgr: encoding config for plugin %q: %w", row.ID, err)
-	}
-	if _, err := m.writeQ().UpsertPluginConfig(ctx, sqlcgen.UpsertPluginConfigParams{
-		PluginID:   row.ID,
-		ValuesJson: string(raw),
-	}); err != nil {
-		return fmt.Errorf("pluginmgr: writing config for plugin %q: %w", row.ID, err)
-	}
-	return nil
+		for name, value := range values {
+			if value == nil {
+				delete(current, name)
+			} else {
+				current[name] = *value
+			}
+		}
+		raw, err := json.Marshal(current)
+		if err != nil {
+			return fmt.Errorf("pluginmgr: encoding config for plugin %q: %w", row.ID, err)
+		}
+		if _, err := q.UpsertPluginConfig(ctx, sqlcgen.UpsertPluginConfigParams{
+			PluginID:   row.ID,
+			ValuesJson: string(raw),
+		}); err != nil {
+			return fmt.Errorf("pluginmgr: writing config for plugin %q: %w", row.ID, err)
+		}
+		return nil
+	})
 }
 
 // builtinConfigSupplier returns the live config supplier of the built-in TMDB

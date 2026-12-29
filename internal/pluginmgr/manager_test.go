@@ -3,6 +3,7 @@ package pluginmgr
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -461,3 +462,58 @@ func TestSetEnabledRestartRequired(t *testing.T) {
 }
 
 func ptr(value string) *string { return &value }
+
+func TestUninstallIsAtomicTransaction(t *testing.T) {
+	database := newTestDB(t)
+	dir := t.TempDir()
+	hooks, _ := noOpenHooks(t)
+	ctx := context.Background()
+
+	writePlugin(t, dir, "alpha", baseManifest("alpha"), []byte("binary"))
+	m := newTestManager(t, Config{DB: database, Dir: dir}, hooks)
+	if _, err := m.Install(ctx, "alpha"); err != nil {
+		t.Fatalf("Install alpha: %v", err)
+	}
+	if _, err := m.PutConfig(ctx, "alpha", map[string]*string{
+		"endpoint": ptr("http://api.example"),
+		"token":    ptr("secret"),
+	}); err != nil {
+		t.Fatalf("PutConfig alpha: %v", err)
+	}
+
+	// Simulate a failure on the plugin delete after the config delete succeeded:
+	// the transaction must roll the config delete back too.
+	if _, err := database.Write.ExecContext(ctx, `CREATE TRIGGER abort_plugin_delete BEFORE DELETE ON plugin WHEN OLD.id = 'alpha' BEGIN SELECT RAISE(ABORT, 'delete blocked'); END`); err != nil {
+		t.Fatalf("create trigger: %v", err)
+	}
+	if err := m.Uninstall(ctx, "alpha"); err == nil {
+		t.Fatal("Uninstall succeeded despite trigger, want error")
+	}
+	if _, err := m.readQ().GetPlugin(ctx, "alpha"); err != nil {
+		t.Fatalf("plugin row gone after failed uninstall rollback: %v", err)
+	}
+	configRow, err := m.readQ().GetPluginConfig(ctx, "alpha")
+	if err != nil {
+		t.Fatalf("plugin_config row gone after failed uninstall rollback: %v", err)
+	}
+	var stored map[string]string
+	if err := json.Unmarshal([]byte(configRow.ValuesJson), &stored); err != nil {
+		t.Fatalf("stored config: %v", err)
+	}
+	if stored["endpoint"] != "http://api.example" || stored["token"] != "secret" {
+		t.Errorf("stored config changed after rollback: %+v", stored)
+	}
+
+	if _, err := database.Write.ExecContext(ctx, `DROP TRIGGER abort_plugin_delete`); err != nil {
+		t.Fatalf("drop trigger: %v", err)
+	}
+	if err := m.Uninstall(ctx, "alpha"); err != nil {
+		t.Fatalf("Uninstall alpha after dropping trigger: %v", err)
+	}
+	if _, err := m.readQ().GetPlugin(ctx, "alpha"); !errors.Is(err, sql.ErrNoRows) {
+		t.Errorf("plugin row after successful uninstall = %v, want sql.ErrNoRows", err)
+	}
+	if _, err := m.readQ().GetPluginConfig(ctx, "alpha"); !errors.Is(err, sql.ErrNoRows) {
+		t.Errorf("plugin_config row after successful uninstall = %v, want sql.ErrNoRows", err)
+	}
+}

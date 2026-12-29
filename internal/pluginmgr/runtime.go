@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/rafaelvieiras/my-media-db/internal/db/sqlcgen"
@@ -124,6 +125,10 @@ func (m *Manager) bootBuiltin(ctx context.Context, row sqlcgen.Plugin) *runtimeS
 	if err != nil {
 		return m.bootFailure(row.ID, statusError, fmt.Sprintf("starting plugin: %v", err))
 	}
+	if err := verifyIdentity(row, host); err != nil {
+		_ = host.Close()
+		return m.bootFailure(row.ID, statusError, err.Error())
+	}
 	if err := m.verifyCapabilities(row, host); err != nil {
 		_ = host.Close()
 		return m.bootFailure(row.ID, statusError, err.Error())
@@ -186,11 +191,27 @@ func (m *Manager) bootExternal(ctx context.Context, row sqlcgen.Plugin) *runtime
 	if err != nil {
 		return m.bootFailure(row.ID, statusError, fmt.Sprintf("starting plugin: %v", err))
 	}
+	if err := verifyIdentity(row, host); err != nil {
+		_ = host.Close()
+		return m.bootFailure(row.ID, statusError, err.Error())
+	}
 	if err := m.verifyCapabilities(row, host); err != nil {
 		_ = host.Close()
 		return m.bootFailure(row.ID, statusError, err.Error())
 	}
 	return &runtimeState{host: host}
+}
+
+// verifyIdentity enforces that the initialize handshake names the pinned plugin
+// id. The value is trimmed first; an empty name always counts as a mismatch.
+// This blocks a plugin from claiming another provider identity (for example
+// "tmdb") while pinned under a different id.
+func verifyIdentity(row sqlcgen.Plugin, host pluginhost.Host) error {
+	name := strings.TrimSpace(host.Info().Name)
+	if name == "" || name != row.ID {
+		return fmt.Errorf("initialize name %q does not match pinned id %q", name, row.ID)
+	}
+	return nil
 }
 
 // verifyCapabilities enforces that the capabilities advertised in the

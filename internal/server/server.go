@@ -37,7 +37,11 @@ import (
 // Server aggregates the dependencies needed to build the HTTP handler.
 type Server struct {
 	version string
-	db      *db.DB
+	// bootID identifies the current application boot (GET /api/v1/health
+	// boot_id). Empty until WithBootID is applied; omitted from the health
+	// response in that case so existing callers keep the same body.
+	bootID string
+	db     *db.DB
 	// library is the datasource service (/api/v1/library). Nil when no database
 	// is injected (e.g.: some route tests); the handlers degrade with 503.
 	library *library.Service
@@ -228,6 +232,16 @@ func WithIntegrations(descs ...integration.Descriptor) Option {
 		for _, d := range descs {
 			s.integrations.Registrar(d)
 		}
+	}
+}
+
+// WithBootID injects the identifier of the current boot (GET /api/v1/health
+// boot_id). main generates a fresh random id per boot so the UI can tell an
+// old pre-restart health response from the new instance. Empty keeps the field
+// omitted from the response.
+func WithBootID(id string) Option {
+	return func(s *Server) {
+		s.bootID = id
 	}
 }
 

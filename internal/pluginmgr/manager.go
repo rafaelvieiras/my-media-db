@@ -118,6 +118,22 @@ func newManager(ctx context.Context, cfg Config, hooks managerHooks) (*Manager, 
 func (m *Manager) readQ() *sqlcgen.Queries  { return sqlcgen.New(m.db.Read) }
 func (m *Manager) writeQ() *sqlcgen.Queries { return sqlcgen.New(m.db.Write) }
 
+// withWriteTx runs fn inside one transaction on the single writer pool. Any
+// error rolls the transaction back; only a nil error commits. Callers must not
+// use m.readQ inside fn: reads there hit the separate read pool and could miss
+// writes already made in the transaction.
+func (m *Manager) withWriteTx(ctx context.Context, fn func(q *sqlcgen.Queries) error) error {
+	tx, err := m.db.Write.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := fn(sqlcgen.New(tx)); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 func (m *Manager) listRows(ctx context.Context) ([]sqlcgen.Plugin, error) {
 	rows, err := m.readQ().ListPlugins(ctx)
 	if err != nil {
@@ -126,14 +142,13 @@ func (m *Manager) listRows(ctx context.Context) ([]sqlcgen.Plugin, error) {
 	return rows, nil
 }
 
-// seedBuiltin inserts the built-in TMDB plugin row when absent. Once the row
-// exists the database is authoritative and New never overwrites it.
+// seedBuiltin inserts the built-in TMDB plugin row when absent and refreshes
+// its stored metadata to the current built-in manifest when it already exists.
+// The refresh preserves the persisted enabled flag, installed_at (the upsert
+// conflict path never touches it) and the integration config. LegacyTMDBPlugin
+// is only a bootstrap seed: it applies when the row is first created, never to
+// an existing row.
 func (m *Manager) seedBuiltin(ctx context.Context) error {
-	if _, err := m.readQ().GetPlugin(ctx, builtinTMDBID); err == nil {
-		return nil
-	} else if !errors.Is(err, sql.ErrNoRows) {
-		return fmt.Errorf("pluginmgr: reading built-in tmdb plugin: %w", err)
-	}
 	manifest := builtinManifest(m.cfg.Version)
 	manifestJSON, err := manifest.canonicalJSON()
 	if err != nil {
@@ -147,11 +162,7 @@ func (m *Manager) seedBuiltin(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("pluginmgr: encoding built-in tmdb permissions: %w", err)
 	}
-	enabled := int64(0)
-	if m.cfg.LegacyTMDBPlugin {
-		enabled = 1
-	}
-	if _, err := m.writeQ().UpsertPlugin(ctx, sqlcgen.UpsertPluginParams{
+	desired := sqlcgen.UpsertPluginParams{
 		ID:               builtinTMDBID,
 		Name:             manifest.Name,
 		Description:      manifest.Description,
@@ -162,9 +173,36 @@ func (m *Manager) seedBuiltin(ctx context.Context) error {
 		BinarySha256:     "",
 		CapabilitiesJson: string(capabilitiesJSON),
 		PermissionsJson:  string(permissionsJSON),
-		Enabled:          enabled,
 		Builtin:          1,
-	}); err != nil {
+	}
+	existing, err := m.readQ().GetPlugin(ctx, builtinTMDBID)
+	switch {
+	case err == nil:
+		if existing.Name == desired.Name &&
+			existing.Description == desired.Description &&
+			existing.Version == desired.Version &&
+			existing.Protocol == desired.Protocol &&
+			existing.ManifestJson == desired.ManifestJson &&
+			existing.BinaryPath == desired.BinaryPath &&
+			existing.BinarySha256 == desired.BinarySha256 &&
+			existing.CapabilitiesJson == desired.CapabilitiesJson &&
+			existing.PermissionsJson == desired.PermissionsJson &&
+			existing.Builtin == desired.Builtin {
+			return nil
+		}
+		desired.Enabled = existing.Enabled
+		if _, err := m.writeQ().UpsertPlugin(ctx, desired); err != nil {
+			return fmt.Errorf("pluginmgr: refreshing built-in tmdb plugin: %w", err)
+		}
+		return nil
+	case !errors.Is(err, sql.ErrNoRows):
+		return fmt.Errorf("pluginmgr: reading built-in tmdb plugin: %w", err)
+	}
+	desired.Enabled = 0
+	if m.cfg.LegacyTMDBPlugin {
+		desired.Enabled = 1
+	}
+	if _, err := m.writeQ().UpsertPlugin(ctx, desired); err != nil {
 		return fmt.Errorf("pluginmgr: seeding built-in tmdb plugin: %w", err)
 	}
 	return nil
@@ -455,29 +493,31 @@ func (m *Manager) Install(ctx context.Context, id string) (pluginapi.Detail, err
 }
 
 // Uninstall removes an installed external plugin registration and its stored
-// config, leaving the files on disk.
+// config atomically in one transaction, leaving the files on disk.
 func (m *Manager) Uninstall(ctx context.Context, id string) error {
-	row, err := m.readQ().GetPlugin(ctx, id)
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
+	return m.withWriteTx(ctx, func(q *sqlcgen.Queries) error {
+		row, err := q.GetPlugin(ctx, id)
+		if err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return pluginapi.ErrNotFound
+			}
+			return fmt.Errorf("pluginmgr: reading plugin %q: %w", id, err)
+		}
+		if isBuiltinRow(row) {
+			return pluginapi.ErrConflict
+		}
+		if err := q.DeletePluginConfig(ctx, id); err != nil {
+			return fmt.Errorf("pluginmgr: deleting config for plugin %q: %w", id, err)
+		}
+		affected, err := q.DeletePlugin(ctx, id)
+		if err != nil {
+			return fmt.Errorf("pluginmgr: deleting plugin %q: %w", id, err)
+		}
+		if affected == 0 {
 			return pluginapi.ErrNotFound
 		}
-		return fmt.Errorf("pluginmgr: reading plugin %q: %w", id, err)
-	}
-	if isBuiltinRow(row) {
-		return pluginapi.ErrConflict
-	}
-	if err := m.writeQ().DeletePluginConfig(ctx, id); err != nil {
-		return fmt.Errorf("pluginmgr: deleting config for plugin %q: %w", id, err)
-	}
-	affected, err := m.writeQ().DeletePlugin(ctx, id)
-	if err != nil {
-		return fmt.Errorf("pluginmgr: deleting plugin %q: %w", id, err)
-	}
-	if affected == 0 {
-		return pluginapi.ErrNotFound
-	}
-	return nil
+		return nil
+	})
 }
 
 // SetEnabled persists the enabled flag of an installed plugin.

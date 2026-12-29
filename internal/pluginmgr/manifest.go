@@ -44,6 +44,19 @@ const (
 
 var slugPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
 
+// reservedPluginIDs cannot be used by external plugin manifests: they belong
+// to the bundled plugin (tmdb) or to the in-process providers that share the
+// same provider registries by name (tvdb, fanarttv, musicbrainz, acoustid).
+// Allowing an external plugin with one of these ids would let it shadow or
+// collide with a built-in provider identity.
+var reservedPluginIDs = map[string]bool{
+	builtinTMDBID: true,
+	"tvdb":        true,
+	"fanarttv":    true,
+	"musicbrainz": true,
+	"acoustid":    true,
+}
+
 var knownPermissions = map[string]bool{
 	permissionNetwork: true,
 	permissionSecrets: true,
@@ -169,8 +182,8 @@ func validateManifest(m *manifest, dirName string) error {
 	if m.ID != dirName {
 		return fmt.Errorf("%w: manifest id %q does not match directory name %q", pluginapi.ErrInvalid, m.ID, dirName)
 	}
-	if m.ID == builtinTMDBID {
-		return fmt.Errorf("%w: manifest id %q is reserved for the built-in plugin", pluginapi.ErrInvalid, m.ID)
+	if reservedPluginIDs[m.ID] {
+		return fmt.Errorf("%w: manifest id %q is reserved for a built-in or in-process provider", pluginapi.ErrInvalid, m.ID)
 	}
 	if m.Protocol != manifestProtocolVersion {
 		return fmt.Errorf("%w: manifest protocol must be %d, got %d", pluginapi.ErrInvalid, manifestProtocolVersion, m.Protocol)

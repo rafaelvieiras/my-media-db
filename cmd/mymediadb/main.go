@@ -5,6 +5,8 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log"
@@ -14,6 +16,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -47,6 +50,11 @@ var version = "dev"
 // shutdownTimeout caps how long the server waits to drain in-flight connections
 // during shutdown.
 const shutdownTimeout = 10 * time.Second
+
+// workerShutdownTimeout bounds how long the cleanup waits for the queue and
+// scheduler workers to stop before logging a warning and continuing, so an
+// in-app restart can never hang forever on a stuck worker.
+const workerShutdownTimeout = 5 * time.Second
 
 // migrateTimeout caps how long the migrations may take at boot.
 const migrateTimeout = 30 * time.Second
@@ -146,6 +154,7 @@ func runOnce() (restart bool, err error) {
 	opts = append(opts,
 		server.WithExecQueue(fila),
 		server.WithRestartRequest(newRestartTrigger(restartCh)),
+		server.WithBootID(newBootID()),
 	)
 	srv := server.New(version, database, opts...)
 	// srv.Jobs() is never nil here — database (above) is always non-nil when
@@ -203,14 +212,17 @@ func runOnce() (restart bool, err error) {
 	// best-effort, it never aborts because of ONE source).
 	// FecharWatchers on the graceful shutdown, below.
 	srv.IniciarWatchers(ctx)
-	defer srv.FecharWatchers()
-
-	// Stop the boot's background workers before the database and plugin
-	// manager (defers registered earlier run after this one). cancel is
-	// idempotent and also covers every return path that did not call it.
+	// Single cleanup registered after IniciarWatchers so it runs before the
+	// plugin manager and database are released: close the filesystem watchers
+	// first, then cancel the boot context and wait a bounded time for the queue
+	// and scheduler workers. If the workers do not stop within the bound, log a
+	// warning and continue instead of hanging an in-app restart forever.
 	defer func() {
+		srv.FecharWatchers()
 		cancel()
-		workers.Wait()
+		if !waitGroupTimeout(&workers, workerShutdownTimeout) {
+			log.Printf("mymediadb: warning: background workers did not stop within %s; continuing shutdown", workerShutdownTimeout)
+		}
 	}()
 
 	// Channel to propagate a ListenAndServe error to the main flow.
@@ -276,6 +288,40 @@ func runOnce() (restart bool, err error) {
 		log.Printf("mymediadb: encerrado com sucesso")
 		return false, nil
 	}
+}
+
+// waitGroupTimeout waits up to timeout for wg to reach zero. It reports true
+// when every worker finished in time and false when the timeout expired, so
+// shutdown can warn and continue without blocking forever.
+func waitGroupTimeout(wg *sync.WaitGroup, timeout time.Duration) bool {
+	done := make(chan struct{})
+	go func() {
+		wg.Wait()
+		close(done)
+	}()
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case <-done:
+		return true
+	case <-timer.C:
+		return false
+	}
+}
+
+// bootIDFallbackCounter keeps the fallback boot id unique within a process if
+// crypto/rand ever fails.
+var bootIDFallbackCounter atomic.Uint64
+
+// newBootID returns a fresh identifier for one application boot: 16 random
+// bytes as lowercase hex, with a time-and-counter fallback. It is passed to
+// server.WithBootID so the UI can discard a pre-restart health response.
+func newBootID() string {
+	var buf [16]byte
+	if _, err := rand.Read(buf[:]); err == nil {
+		return hex.EncodeToString(buf[:])
+	}
+	return fmt.Sprintf("boot-%d-%d", time.Now().UnixNano(), bootIDFallbackCounter.Add(1))
 }
 
 // bootEvent is the reason a boot loop iteration stopped waiting.
@@ -409,12 +455,13 @@ func montarOpcoesServer(database *db.DB, provedores provedoresBuilder) ([]server
 	log.Printf("mymediadb: plugin directory at %q", pluginsDir)
 
 	resolver := integration.NovoResolver(database)
+	fakeMode := fakeProviderEnabled()
 	mgr, err := pluginmgr.New(context.Background(), pluginmgr.Config{
 		DB:               database,
 		Dir:              pluginsDir,
 		Version:          version,
 		Resolver:         resolver,
-		LegacyTMDBPlugin: tmdbPluginEnabled(),
+		LegacyTMDBPlugin: tmdbPluginEnabled() && !fakeMode,
 	})
 	if err != nil {
 		return nil, nil, err
@@ -442,10 +489,7 @@ func montarOpcoesServer(database *db.DB, provedores provedoresBuilder) ([]server
 	// Without a plugin-backed TMDB the in-process fallback built by
 	// provedoresReais stays in place. Fake mode keeps its fake-only search
 	// registry (E2E fixtures) without merging manager providers.
-	merged := search.providers
-	if !search.fake {
-		merged = mergeProviders(search.providers, mgr.Providers())
-	}
+	merged := searchProvidersFor(search, mgr.Providers())
 	if len(merged) > 0 {
 		opts = append(opts, server.WithSearchProvider(merged...))
 	} else if !search.fake {
@@ -539,7 +583,7 @@ func montarOpcoesServer(database *db.DB, provedores provedoresBuilder) ([]server
 // secret, for the E2E tests (Layer 2) and manual inspection. The images come from
 // MYMEDIADB_FAKE_IMAGE_BASE (a fixtures server); empty => no poster.
 func buildSearchOptions(database *db.DB, provedores provedoresBuilder, resolver *integration.Resolver) (searchOptions, error) {
-	if os.Getenv("MYMEDIADB_FAKE_PROVIDER") == "1" {
+	if fakeProviderEnabled() {
 		log.Printf("mymediadb: PROVIDER FAKE de fixtures habilitado (E2E; sem fonte real)")
 		// The music fake runs alongside the movie/series fake under
 		// Nome()="musicbrainz" — the same fixed data source that
@@ -567,6 +611,12 @@ func buildSearchOptions(database *db.DB, provedores provedoresBuilder, resolver 
 // the database is authoritative; the plugin manager owns booting the plugin.
 func tmdbPluginEnabled() bool {
 	return os.Getenv("MYMEDIADB_TMDB_PLUGIN") == "1"
+}
+
+// fakeProviderEnabled reports whether the deterministic fixtures provider mode
+// is active (MYMEDIADB_FAKE_PROVIDER=1).
+func fakeProviderEnabled() bool {
+	return os.Getenv("MYMEDIADB_FAKE_PROVIDER") == "1"
 }
 
 // providerCloser is the optional lifecycle handle returned alongside providers
@@ -627,6 +677,17 @@ func closeProviderCloser(c providerCloser) {
 	if err := c.Close(); err != nil {
 		log.Printf("mymediadb: error closing plugin resources: %v", err)
 	}
+}
+
+// searchProvidersFor picks the effective search provider list: in fake mode the
+// fake-only list is returned untouched even if the plugin manager opened
+// providers (the Plugins API/UI still uses the manager); otherwise plugin
+// providers are merged over the base providers.
+func searchProvidersFor(search searchOptions, pluginProviders []provider.Provider) []provider.Provider {
+	if search.fake {
+		return search.providers
+	}
+	return mergeProviders(search.providers, pluginProviders)
 }
 
 // mergeProviders merges plugin manager providers into the base in-process

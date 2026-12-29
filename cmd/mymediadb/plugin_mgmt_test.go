@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/rafaelvieiras/my-media-db/internal/db/sqlcgen"
 	"github.com/rafaelvieiras/my-media-db/internal/integration"
 	"github.com/rafaelvieiras/my-media-db/internal/provider"
 	"github.com/rafaelvieiras/my-media-db/internal/provider/pluginhost"
@@ -281,6 +282,61 @@ func TestMontarOpcoesServerWiresPluginManagerAndLegacyIntegrations(t *testing.T)
 		if !slugs[want] {
 			t.Errorf("GET /api/v1/integrations missing legacy integration %q: %s", want, rec.Body.String())
 		}
+	}
+}
+
+func TestSearchProvidersForFakeModeKeepsFakeOnly(t *testing.T) {
+	fakeMovie := &stubProvider{} // Nome() = "tmdb"
+	fakeMusic := &stubProvider{name: "musicbrainz"}
+	search := searchOptions{providers: []provider.Provider{fakeMovie, fakeMusic}, fake: true}
+
+	pluginTmdb := &pluginHostStub{}
+	extProvider := &stubProvider{name: "acme"}
+	got := searchProvidersFor(search, []provider.Provider{pluginTmdb, extProvider})
+	if len(got) != 2 || got[0] != fakeMovie || got[1] != fakeMusic {
+		t.Fatalf("fake mode search providers = %v, want the fake-only providers untouched", got)
+	}
+	for _, p := range got {
+		if _, isPlugin := p.(pluginhost.Host); isPlugin {
+			t.Errorf("fake mode search registry contains a plugin host: %T", p)
+		}
+		if p.Nome() == "acme" {
+			t.Errorf("fake mode search registry contains external provider acme")
+		}
+	}
+
+	// Outside fake mode the same manager providers are merged over the base list.
+	search.fake = false
+	merged := searchProvidersFor(search, []provider.Provider{pluginTmdb, extProvider})
+	if len(merged) != 3 {
+		t.Fatalf("merged providers len = %d, want 3 (tmdb plugin + fake music + acme)", len(merged))
+	}
+	if merged[0] != pluginTmdb {
+		t.Errorf("merged[0] = %T, want the tmdb plugin host in place", merged[0])
+	}
+}
+
+func TestMontarOpcoesServerFakeModeDoesNotAutoEnableLegacyTMDB(t *testing.T) {
+	database := setupBancoTeste(t)
+	setMontarTestEnv(t)
+	t.Setenv("MYMEDIADB_FAKE_PROVIDER", "1")
+	t.Setenv("MYMEDIADB_TMDB_PLUGIN", "1")
+
+	opts, closer, err := montarOpcoesServer(database, provedoresReais)
+	if err != nil {
+		t.Fatalf("montarOpcoesServer: %v", err)
+	}
+	t.Cleanup(func() { closeProviderCloser(closer) })
+
+	row, err := sqlcgen.New(database.Read).GetPlugin(context.Background(), "tmdb")
+	if err != nil {
+		t.Fatalf("GetPlugin tmdb: %v", err)
+	}
+	if row.Enabled != 0 {
+		t.Errorf("fake mode enabled the legacy tmdb plugin seed: %+v", row)
+	}
+	if len(opts) == 0 {
+		t.Error("montarOpcoesServer returned no server options in fake mode")
 	}
 }
 

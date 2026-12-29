@@ -129,6 +129,9 @@ type stubHost struct {
 	closeErr   error
 	closeCalls int
 	closed     bool
+	// infoName overrides the initialize handshake name when non-nil, so tests
+	// can simulate empty or mismatched handshake identities.
+	infoName *string
 }
 
 func (s *stubHost) Nome() string {
@@ -151,7 +154,11 @@ func (s *stubHost) MapearDetalhe(raw json.RawMessage) (map[string]any, error) {
 }
 
 func (s *stubHost) Info() plugin.Info {
-	return plugin.Info{Name: s.Nome(), Protocol: plugin.ProtocolVersion, Capabilities: append([]string{}, s.caps...)}
+	name := s.Nome()
+	if s.infoName != nil {
+		name = *s.infoName
+	}
+	return plugin.Info{Name: name, Protocol: plugin.ProtocolVersion, Capabilities: append([]string{}, s.caps...)}
 }
 
 func (s *stubHost) Capabilities() []string {

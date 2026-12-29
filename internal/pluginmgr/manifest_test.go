@@ -308,6 +308,24 @@ func TestParseManifestInvalidCases(t *testing.T) {
 	}
 }
 
+func TestParseManifestReservedIDs(t *testing.T) {
+	for _, id := range []string{"tmdb", "tvdb", "fanarttv", "musicbrainz", "acoustid"} {
+		t.Run(id, func(t *testing.T) {
+			payload := baseManifest(id)
+			_, err := parseManifest(encodeManifest(t, payload), id)
+			if err == nil {
+				t.Fatalf("parseManifest(%q) succeeded, want reserved id error", id)
+			}
+			if !errors.Is(err, pluginapi.ErrInvalid) {
+				t.Errorf("error %v does not wrap pluginapi.ErrInvalid", err)
+			}
+			if !strings.Contains(strings.ToLower(err.Error()), "reserved") {
+				t.Errorf("error %q does not mention reserved", err)
+			}
+		})
+	}
+}
+
 func TestResolveBinary(t *testing.T) {
 	root := t.TempDir()
 	pluginDir := filepath.Join(root, "alpha")

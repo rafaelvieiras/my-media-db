@@ -531,7 +531,7 @@ func TestBuiltinLegacyFlagAndAuthoritativeRow(t *testing.T) {
 		}
 	})
 
-	t.Run("existing row is authoritative", func(t *testing.T) {
+	t.Run("existing row keeps enabled flag and refreshes metadata", func(t *testing.T) {
 		database := newTestDB(t)
 		dir := t.TempDir()
 		ctx := context.Background()
@@ -551,17 +551,253 @@ func TestBuiltinLegacyFlagAndAuthoritativeRow(t *testing.T) {
 		}); err != nil {
 			t.Fatalf("pre-insert tmdb row: %v", err)
 		}
+		if _, err := sqlcgen.New(database.Write).UpsertIntegrationConfig(ctx, sqlcgen.UpsertIntegrationConfigParams{
+			Slug:       "tmdb",
+			ValuesJson: `{"token":"keep-token"}`,
+		}); err != nil {
+			t.Fatalf("pre-insert integration config: %v", err)
+		}
 		hooks, logs := noOpenHooks(t)
 		m := newTestManager(t, Config{DB: database, Dir: dir, Version: "1.0.0", LegacyTMDBPlugin: true}, hooks)
 		row, err := m.readQ().GetPlugin(ctx, "tmdb")
 		if err != nil {
 			t.Fatalf("GetPlugin tmdb: %v", err)
 		}
-		if row.Name != "Custom" || row.Version != "custom-version" || row.Enabled != 0 {
-			t.Errorf("New overwrote existing tmdb row: %+v", row)
+		if row.Enabled != 0 {
+			t.Errorf("LegacyTMDBPlugin overwrote existing disabled state: %+v", row)
+		}
+		if row.Name != "TMDB" || row.Version != "1.0.0" {
+			t.Errorf("stale builtin metadata not refreshed: %+v", row)
 		}
 		if strings.Contains(logs.all(), "failed to start") {
 			t.Errorf("disabled builtin row should not boot: %s", logs.all())
+		}
+	})
+}
+
+func TestBuiltinMetadataRefreshPreservesEnabledAndConfig(t *testing.T) {
+	for _, enabled := range []int64{0, 1} {
+		name := "preserves enabled=false"
+		if enabled == 1 {
+			name = "preserves enabled=true"
+		}
+		t.Run(name, func(t *testing.T) {
+			database := newTestDB(t)
+			dir := t.TempDir()
+			ctx := context.Background()
+			if _, err := sqlcgen.New(database.Write).UpsertPlugin(ctx, sqlcgen.UpsertPluginParams{
+				ID:               "tmdb",
+				Name:             "Old TMDB",
+				Description:      "old description",
+				Version:          "0.0.1",
+				Protocol:         1,
+				ManifestJson:     `{"schema":1,"id":"tmdb"}`,
+				BinaryPath:       "",
+				BinarySha256:     "",
+				CapabilitiesJson: `["collection"]`,
+				PermissionsJson:  `[]`,
+				Enabled:          enabled,
+				Builtin:          1,
+			}); err != nil {
+				t.Fatalf("pre-insert tmdb row: %v", err)
+			}
+			if _, err := sqlcgen.New(database.Write).UpsertIntegrationConfig(ctx, sqlcgen.UpsertIntegrationConfigParams{
+				Slug:       "tmdb",
+				ValuesJson: `{"token":"stored-token","api_key":"stored-key"}`,
+			}); err != nil {
+				t.Fatalf("pre-insert integration config: %v", err)
+			}
+			before, err := sqlcgen.New(database.Read).GetPlugin(ctx, "tmdb")
+			if err != nil {
+				t.Fatalf("GetPlugin before: %v", err)
+			}
+
+			var host *stubHost
+			if enabled == 1 {
+				host = &stubHost{name: "tmdb", caps: tmdbplugin.Capabilities(), status: plugin.Status{State: plugin.StateRunning}}
+			}
+			hooks := managerHooks{
+				open: func(ctx context.Context, opts pluginhost.Options) (pluginhost.Host, error) {
+					if host == nil {
+						return nil, errors.New("unexpected host open for disabled builtin")
+					}
+					return host, nil
+				},
+				executable: func() (string, error) { return "/host/mymediadb", nil },
+				logf:       func(string, ...any) {},
+			}
+			m := newTestManager(t, Config{DB: database, Dir: dir, Version: "2.5.0", LegacyTMDBPlugin: true}, hooks)
+			row, err := m.readQ().GetPlugin(ctx, "tmdb")
+			if err != nil {
+				t.Fatalf("GetPlugin tmdb: %v", err)
+			}
+			descriptor := tmdb.NovoDescriptorIntegracao()
+			if row.Name != descriptor.Nome() || row.Description != descriptor.Descricao() || row.Version != "2.5.0" {
+				t.Errorf("refreshed metadata = %+v", row)
+			}
+			wantManifest, err := builtinManifest("2.5.0").canonicalJSON()
+			if err != nil {
+				t.Fatalf("canonical manifest: %v", err)
+			}
+			if row.ManifestJson != wantManifest {
+				t.Errorf("manifest_json not refreshed:\ngot:  %s\nwant: %s", row.ManifestJson, wantManifest)
+			}
+			wantCaps := tmdbplugin.Capabilities()
+			if got := decodeCapabilities(row.CapabilitiesJson); strings.Join(got, ",") != strings.Join(wantCaps, ",") {
+				t.Errorf("capabilities_json = %v, want %v", got, wantCaps)
+			}
+			perms := decodePermissions(row.PermissionsJson)
+			if len(perms) != 2 {
+				t.Fatalf("permissions_json = %+v, want network+secrets", perms)
+			}
+			for _, perm := range perms {
+				if !perm.Granted || (perm.Name != permissionNetwork && perm.Name != permissionSecrets) {
+					t.Errorf("refreshed permission = %+v", perm)
+				}
+			}
+			if row.Enabled != enabled {
+				t.Errorf("enabled = %d, want %d after refresh", row.Enabled, enabled)
+			}
+			if row.InstalledAt != before.InstalledAt {
+				t.Errorf("installed_at changed: %q -> %q", before.InstalledAt, row.InstalledAt)
+			}
+			configRow, err := m.readQ().ObterIntegrationConfig(ctx, "tmdb")
+			if err != nil {
+				t.Fatalf("ObterIntegrationConfig: %v", err)
+			}
+			var stored map[string]string
+			if err := json.Unmarshal([]byte(configRow.ValuesJson), &stored); err != nil {
+				t.Fatalf("stored config: %v", err)
+			}
+			if stored["token"] != "stored-token" || stored["api_key"] != "stored-key" {
+				t.Errorf("config changed during refresh: %+v", stored)
+			}
+		})
+	}
+
+	t.Run("identical metadata skips the write", func(t *testing.T) {
+		database := newTestDB(t)
+		dir := t.TempDir()
+		ctx := context.Background()
+		hooks, _ := noOpenHooks(t)
+		m := newTestManager(t, Config{DB: database, Dir: dir, Version: "1.0.0"}, hooks)
+		if err := m.Close(); err != nil {
+			t.Fatalf("Close: %v", err)
+		}
+		// A trigger that rejects any plugin update proves the identical seed
+		// does not issue a pointless write.
+		if _, err := database.Write.ExecContext(ctx, `CREATE TRIGGER abort_plugin_update BEFORE UPDATE ON plugin WHEN OLD.id = 'tmdb' BEGIN SELECT RAISE(ABORT, 'unexpected plugin write'); END`); err != nil {
+			t.Fatalf("create trigger: %v", err)
+		}
+		hooks2, _ := noOpenHooks(t)
+		m2, err := newManager(ctx, Config{DB: database, Dir: dir, Version: "1.0.0"}, hooks2)
+		if err != nil {
+			t.Fatalf("newManager with identical metadata wrote to plugin table: %v", err)
+		}
+		if err := m2.Close(); err != nil {
+			t.Fatalf("Close m2: %v", err)
+		}
+	})
+}
+
+func TestPutConfigTransactionsRollbackOnError(t *testing.T) {
+	t.Run("external config preserves previous values when upsert fails", func(t *testing.T) {
+		database := newTestDB(t)
+		dir := t.TempDir()
+		hooks, _ := noOpenHooks(t)
+		ctx := context.Background()
+		writePlugin(t, dir, "cfg", fullConfigManifest("cfg"), []byte("binary"))
+		m := newTestManager(t, Config{DB: database, Dir: dir}, hooks)
+		if _, err := m.Install(ctx, "cfg"); err != nil {
+			t.Fatalf("Install: %v", err)
+		}
+		if _, err := m.PutConfig(ctx, "cfg", map[string]*string{
+			"endpoint": ptr("http://old.example"),
+			"token":    ptr("old-secret"),
+		}); err != nil {
+			t.Fatalf("PutConfig seed: %v", err)
+		}
+		if _, err := database.Write.ExecContext(ctx, `CREATE TRIGGER abort_plugin_config_update BEFORE UPDATE ON plugin_config WHEN OLD.plugin_id = 'cfg' BEGIN SELECT RAISE(ABORT, 'config write blocked'); END`); err != nil {
+			t.Fatalf("create trigger: %v", err)
+		}
+		if _, err := m.PutConfig(ctx, "cfg", map[string]*string{"endpoint": ptr("http://new.example")}); err == nil {
+			t.Fatal("PutConfig succeeded despite trigger, want error")
+		}
+		configRow, err := m.readQ().GetPluginConfig(ctx, "cfg")
+		if err != nil {
+			t.Fatalf("GetPluginConfig after failed write: %v", err)
+		}
+		var stored map[string]string
+		if err := json.Unmarshal([]byte(configRow.ValuesJson), &stored); err != nil {
+			t.Fatalf("stored values: %v", err)
+		}
+		if stored["endpoint"] != "http://old.example" || stored["token"] != "old-secret" {
+			t.Errorf("config changed after failed transaction: %+v", stored)
+		}
+		if _, err := database.Write.ExecContext(ctx, `DROP TRIGGER abort_plugin_config_update`); err != nil {
+			t.Fatalf("drop trigger: %v", err)
+		}
+		if _, err := m.PutConfig(ctx, "cfg", map[string]*string{"endpoint": ptr("http://new.example")}); err != nil {
+			t.Fatalf("PutConfig after dropping trigger: %v", err)
+		}
+		configRow, err = m.readQ().GetPluginConfig(ctx, "cfg")
+		if err != nil {
+			t.Fatalf("GetPluginConfig after successful write: %v", err)
+		}
+		stored = nil
+		if err := json.Unmarshal([]byte(configRow.ValuesJson), &stored); err != nil {
+			t.Fatalf("stored values after success: %v", err)
+		}
+		if stored["endpoint"] != "http://new.example" || stored["token"] != "old-secret" {
+			t.Errorf("config after successful merge = %+v", stored)
+		}
+	})
+
+	t.Run("builtin config preserves previous values when upsert fails", func(t *testing.T) {
+		database := newTestDB(t)
+		dir := t.TempDir()
+		hooks, _ := noOpenHooks(t)
+		ctx := context.Background()
+		m := newTestManager(t, Config{DB: database, Dir: dir}, hooks)
+		if _, err := m.PutConfig(ctx, "tmdb", map[string]*string{
+			"token":   ptr("old-token"),
+			"api_key": ptr("old-key"),
+		}); err != nil {
+			t.Fatalf("PutConfig seed: %v", err)
+		}
+		if _, err := database.Write.ExecContext(ctx, `CREATE TRIGGER abort_integration_config_update BEFORE UPDATE ON integration_config WHEN OLD.slug = 'tmdb' BEGIN SELECT RAISE(ABORT, 'config write blocked'); END`); err != nil {
+			t.Fatalf("create trigger: %v", err)
+		}
+		if _, err := m.PutConfig(ctx, "tmdb", map[string]*string{"token": ptr("new-token")}); err == nil {
+			t.Fatal("PutConfig succeeded despite trigger, want error")
+		}
+		integrationRow, err := m.readQ().ObterIntegrationConfig(ctx, "tmdb")
+		if err != nil {
+			t.Fatalf("ObterIntegrationConfig after failed write: %v", err)
+		}
+		var stored map[string]string
+		if err := json.Unmarshal([]byte(integrationRow.ValuesJson), &stored); err != nil {
+			t.Fatalf("stored values: %v", err)
+		}
+		if stored["token"] != "old-token" || stored["api_key"] != "old-key" {
+			t.Errorf("integration config changed after failed transaction: %+v", stored)
+		}
+		if _, err := database.Write.ExecContext(ctx, `DROP TRIGGER abort_integration_config_update`); err != nil {
+			t.Fatalf("drop trigger: %v", err)
+		}
+		if _, err := m.PutConfig(ctx, "tmdb", map[string]*string{"token": ptr("new-token")}); err != nil {
+			t.Fatalf("PutConfig after dropping trigger: %v", err)
+		}
+		integrationRow, err = m.readQ().ObterIntegrationConfig(ctx, "tmdb")
+		if err != nil {
+			t.Fatalf("ObterIntegrationConfig after successful write: %v", err)
+		}
+		stored = nil
+		if err := json.Unmarshal([]byte(integrationRow.ValuesJson), &stored); err != nil {
+			t.Fatalf("stored values after success: %v", err)
+		}
+		if stored["token"] != "new-token" || stored["api_key"] != "old-key" {
+			t.Errorf("integration config after successful merge = %+v", stored)
 		}
 	})
 }

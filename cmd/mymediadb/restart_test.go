@@ -2,9 +2,70 @@ package main
 
 import (
 	"errors"
+	"sync"
 	"testing"
 	"time"
 )
+
+func TestWaitGroupTimeout(t *testing.T) {
+	t.Run("returns true when workers finish in time", func(t *testing.T) {
+		var wg sync.WaitGroup
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			time.Sleep(5 * time.Millisecond)
+		}()
+		if !waitGroupTimeout(&wg, 2*time.Second) {
+			t.Fatal("waitGroupTimeout = false, want true")
+		}
+	})
+
+	t.Run("returns true immediately for an empty wait group", func(t *testing.T) {
+		var wg sync.WaitGroup
+		start := time.Now()
+		if !waitGroupTimeout(&wg, 2*time.Second) {
+			t.Fatal("waitGroupTimeout = false, want true")
+		}
+		if elapsed := time.Since(start); elapsed > time.Second {
+			t.Errorf("waitGroupTimeout on empty group took %s", elapsed)
+		}
+	})
+
+	t.Run("returns false on timeout without blocking", func(t *testing.T) {
+		var wg sync.WaitGroup
+		wg.Add(1)
+		release := make(chan struct{})
+		go func() {
+			defer wg.Done()
+			<-release
+		}()
+		start := time.Now()
+		if waitGroupTimeout(&wg, 20*time.Millisecond) {
+			t.Fatal("waitGroupTimeout = true, want false for a stuck worker")
+		}
+		if elapsed := time.Since(start); elapsed > time.Second {
+			t.Errorf("waitGroupTimeout blocked for %s after its bound", elapsed)
+		}
+		close(release)
+		if !waitGroupTimeout(&wg, 2*time.Second) {
+			t.Fatal("worker did not finish after release")
+		}
+	})
+}
+
+func TestNewBootIDIsNonEmptyAndUnique(t *testing.T) {
+	seen := make(map[string]bool, 100)
+	for i := 0; i < 100; i++ {
+		id := newBootID()
+		if id == "" {
+			t.Fatal("newBootID returned an empty id")
+		}
+		if seen[id] {
+			t.Fatalf("newBootID returned duplicate id %q", id)
+		}
+		seen[id] = true
+	}
+}
 
 func TestNewRestartTriggerIsNonBlockingAndCoalesces(t *testing.T) {
 	ch := make(chan struct{}, 1)

@@ -574,6 +574,200 @@ func TestBootIntegrityAndMissingFailures(t *testing.T) {
 	})
 }
 
+func TestBootHandshakeIdentity(t *testing.T) {
+	ctx := context.Background()
+	binary := []byte("plugin-binary")
+
+	installEnabledExternal := func(t *testing.T, database *db.DB, dir, id string) {
+		t.Helper()
+		hooks, _ := noOpenHooks(t)
+		writePlugin(t, dir, id, baseManifest(id), binary)
+		m := newManagerForSetup(t, Config{DB: database, Dir: dir}, hooks)
+		if _, err := m.Install(ctx, id); err != nil {
+			t.Fatalf("Install %s: %v", id, err)
+		}
+		if _, err := m.SetEnabled(ctx, id, true); err != nil {
+			t.Fatalf("SetEnabled %s: %v", id, err)
+		}
+		if err := m.Close(); err != nil {
+			t.Fatalf("Close setup %s: %v", id, err)
+		}
+	}
+
+	t.Run("matching handshake name boots", func(t *testing.T) {
+		database := newTestDB(t)
+		dir := t.TempDir()
+		installEnabledExternal(t, database, dir, "acme")
+		host := &stubHost{name: "acme", caps: []string{"collection"}, status: plugin.Status{State: plugin.StateRunning}}
+		hooks := managerHooks{
+			open: func(ctx context.Context, opts pluginhost.Options) (pluginhost.Host, error) {
+				return host, nil
+			},
+			executable: func() (string, error) { return "/host/mymediadb", nil },
+			logf:       func(string, ...any) {},
+		}
+		m := newTestManager(t, Config{DB: database, Dir: dir}, hooks)
+		detail, err := m.Get(ctx, "acme")
+		if err != nil {
+			t.Fatalf("Get acme: %v", err)
+		}
+		if detail.Status != statusRunning || detail.Error != "" {
+			t.Errorf("acme detail = %+v, want running without error", detail.Summary)
+		}
+		if len(m.Providers()) != 1 || m.Providers()[0].Nome() != "acme" {
+			t.Errorf("Providers = %v, want the acme host", m.Providers())
+		}
+	})
+
+	t.Run("external handshake name tmdb is rejected for pinned id acme", func(t *testing.T) {
+		database := newTestDB(t)
+		dir := t.TempDir()
+		installEnabledExternal(t, database, dir, "acme")
+		host := &stubHost{name: "tmdb", caps: []string{"collection"}}
+		logs := &logRecorder{}
+		hooks := managerHooks{
+			open: func(ctx context.Context, opts pluginhost.Options) (pluginhost.Host, error) {
+				return host, nil
+			},
+			executable: func() (string, error) { return "/host/mymediadb", nil },
+			logf:       logs.logf,
+		}
+		m := newTestManager(t, Config{DB: database, Dir: dir}, hooks)
+		detail, err := m.Get(ctx, "acme")
+		if err != nil {
+			t.Fatalf("Get acme: %v", err)
+		}
+		if detail.Status != statusError {
+			t.Errorf("status = %q, want error", detail.Status)
+		}
+		wantErr := `initialize name "tmdb" does not match pinned id "acme"`
+		if !strings.Contains(detail.Error, wantErr) || detail.LastError != detail.Error {
+			t.Errorf("error/last_error = %q/%q, want %q", detail.Error, detail.LastError, wantErr)
+		}
+		if host.closeCount() != 1 {
+			t.Errorf("host close count = %d, want 1 on identity mismatch", host.closeCount())
+		}
+		if len(m.Providers()) != 0 {
+			t.Error("Providers not empty after identity mismatch")
+		}
+		if !strings.Contains(logs.all(), "does not match pinned id") {
+			t.Errorf("identity mismatch not logged: %q", logs.all())
+		}
+	})
+
+	t.Run("empty and whitespace handshake names are rejected", func(t *testing.T) {
+		for _, handshake := range []string{"", "   "} {
+			database := newTestDB(t)
+			dir := t.TempDir()
+			installEnabledExternal(t, database, dir, "acme")
+			host := &stubHost{caps: []string{"collection"}, infoName: ptr(handshake)}
+			hooks := managerHooks{
+				open: func(ctx context.Context, opts pluginhost.Options) (pluginhost.Host, error) {
+					return host, nil
+				},
+				executable: func() (string, error) { return "/host/mymediadb", nil },
+				logf:       func(string, ...any) {},
+			}
+			m := newTestManager(t, Config{DB: database, Dir: dir}, hooks)
+			detail, err := m.Get(ctx, "acme")
+			if err != nil {
+				t.Fatalf("Get acme: %v", err)
+			}
+			if detail.Status != statusError || !strings.Contains(detail.Error, "does not match pinned id") {
+				t.Errorf("handshake %q detail = %+v, want identity mismatch error", handshake, detail.Summary)
+			}
+			if host.closeCount() != 1 || len(m.Providers()) != 0 {
+				t.Errorf("handshake %q: close count %d, providers %d; want 1 and 0",
+					handshake, host.closeCount(), len(m.Providers()))
+			}
+		}
+	})
+
+	t.Run("duplicate handshake name fails for the other pinned id", func(t *testing.T) {
+		database := newTestDB(t)
+		dir := t.TempDir()
+		installEnabledExternal(t, database, dir, "alpha")
+		installEnabledExternal(t, database, dir, "beta")
+		alphaHost := &stubHost{name: "alpha", caps: []string{"collection"}, status: plugin.Status{State: plugin.StateRunning}}
+		betaHost := &stubHost{name: "alpha", caps: []string{"collection"}}
+		logs := &logRecorder{}
+		hooks := managerHooks{
+			open: func(ctx context.Context, opts pluginhost.Options) (pluginhost.Host, error) {
+				switch pluginIDFromOptionPath(dir, opts.Path) {
+				case "alpha":
+					return alphaHost, nil
+				case "beta":
+					return betaHost, nil
+				}
+				return nil, errors.New("unexpected path " + opts.Path)
+			},
+			executable: func() (string, error) { return "/host/mymediadb", nil },
+			logf:       logs.logf,
+		}
+		m := newTestManager(t, Config{DB: database, Dir: dir}, hooks)
+		alphaDetail, err := m.Get(ctx, "alpha")
+		if err != nil {
+			t.Fatalf("Get alpha: %v", err)
+		}
+		if alphaDetail.Status != statusRunning {
+			t.Errorf("alpha status = %q, want running", alphaDetail.Status)
+		}
+		betaDetail, err := m.Get(ctx, "beta")
+		if err != nil {
+			t.Fatalf("Get beta: %v", err)
+		}
+		if betaDetail.Status != statusError || !strings.Contains(betaDetail.Error, `initialize name "alpha" does not match pinned id "beta"`) {
+			t.Errorf("beta detail = %+v, want identity mismatch error", betaDetail.Summary)
+		}
+		if betaHost.closeCount() != 1 {
+			t.Errorf("beta host close count = %d, want 1", betaHost.closeCount())
+		}
+		providers := m.Providers()
+		if len(providers) != 1 || providers[0].Nome() != "alpha" {
+			t.Errorf("Providers = %v, want only alpha", providers)
+		}
+	})
+
+	t.Run("builtin handshake mismatch is rejected", func(t *testing.T) {
+		database := newTestDB(t)
+		dir := t.TempDir()
+		hooks1, _ := noOpenHooks(t)
+		m1 := newManagerForSetup(t, Config{DB: database, Dir: dir}, hooks1)
+		if _, err := m1.SetEnabled(ctx, "tmdb", true); err != nil {
+			t.Fatalf("SetEnabled tmdb: %v", err)
+		}
+		if err := m1.Close(); err != nil {
+			t.Fatalf("Close m1: %v", err)
+		}
+		host := &stubHost{name: "other", caps: tmdbplugin.Capabilities()}
+		logs := &logRecorder{}
+		hooks2 := managerHooks{
+			open: func(ctx context.Context, opts pluginhost.Options) (pluginhost.Host, error) {
+				return host, nil
+			},
+			executable: func() (string, error) { return "/host/mymediadb", nil },
+			logf:       logs.logf,
+		}
+		m2 := newTestManager(t, Config{DB: database, Dir: dir}, hooks2)
+		detail, err := m2.Get(ctx, "tmdb")
+		if err != nil {
+			t.Fatalf("Get tmdb: %v", err)
+		}
+		if detail.Status != statusError || !strings.Contains(detail.Error, `initialize name "other" does not match pinned id "tmdb"`) {
+			t.Errorf("tmdb detail = %+v, want identity mismatch error", detail.Summary)
+		}
+		if host.closeCount() != 1 {
+			t.Errorf("builtin host close count = %d, want 1", host.closeCount())
+		}
+		if len(m2.Providers()) != 0 {
+			t.Error("Providers not empty after builtin identity mismatch")
+		}
+		if !strings.Contains(logs.all(), "does not match pinned id") {
+			t.Errorf("builtin identity mismatch not logged: %q", logs.all())
+		}
+	})
+}
+
 func TestBootSecretPermissionFiltering(t *testing.T) {
 	database := newTestDB(t)
 	dir := t.TempDir()
