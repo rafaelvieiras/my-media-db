@@ -33,7 +33,7 @@ because the count in the database would still lie.
 ## Decision
 
 At the end of a COMPLETE scan, after the not-seen files of the source are marked `missing`,
-**a missing row whose SLOT already has a `present` row is deleted** (`ColapsarMissingSubstituidos`).
+**a missing row whose SLOT already has a `present` row is deleted** (`CollapseSupersededMissingMediaFiles`).
 
 1. **Slot of a linked file** (junction `media_file_entity`, e.g. `tv_episode` for an episode):
    the set of `(entity_id, kind)` links. A missing file collapses only when ONE present row

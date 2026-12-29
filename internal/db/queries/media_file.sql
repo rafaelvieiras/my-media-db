@@ -115,16 +115,17 @@ WHERE library_source_id = ?
   AND state = 'present'
   AND last_seen IS NOT ?;
 
--- name: ColapsarMissingSubstituidos :execrows
--- Substituicao (ADR-0060): a linha 'missing' cuja vaga TEM arquivo 'present' e
--- apagada -- o arquivo que chegou e o substituto do que sumiu (reencode, outro
--- release), nao um segundo item. A vaga e o vinculo da juncao (entity_id+kind,
--- para episodio e faixa) ou a entity direta (media_file.entity_id, para filme e
--- faixa); a identidade de versao e (version_label, part_no) normalizados: versoes
--- diferentes NAO se substituem, porque excluir uma versao e manter outra nao e
--- substituicao (ADR-0050). Um 'missing' com varios vinculos so colapsa quando
--- TODOS os vinculos dele estao num unico 'present' (arquivo de faixa/range).
--- Escopo: so as linhas 'missing' da fonte escaneada.
+-- name: CollapseSupersededMissingMediaFiles :execrows
+-- Substitution (ADR-0060): a 'missing' row whose SLOT already has a 'present'
+-- row is deleted -- the file that arrived replaces the one that vanished
+-- (re-encode, another release), it is not a second item. The slot of a linked
+-- file is its junction link set (entity_id + kind, episodes and tracks); the
+-- slot of a direct file is media_file.entity_id (movie, track). Version
+-- identity is (version_label, part_no) normalized: different versions NEVER
+-- substitute each other, because dropping one version and keeping another is
+-- not a substitution (ADR-0050). A missing row with several links collapses
+-- only when ONE present row covers ALL of them (a range file). Scoped to the
+-- 'missing' rows of the scanned source.
 DELETE FROM media_file
 WHERE media_file.state = 'missing'
   AND media_file.library_source_id = ?

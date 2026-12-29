@@ -642,14 +642,13 @@ func (r *scanRun) finalizarCicloVida(ctx context.Context) error {
 		}); err != nil {
 			return err
 		}
-		// Substituicao (ADR-0060): depois de carimbar o que nao foi visto como
-		// 'missing', a linha que ja tem um arquivo 'present' na MESMA vaga (mesmo
-		// vinculo/versao) some -- ela e historico, nao posse. Versao diferente nao
-		// colapsa (ADR-0050): excluir uma versao e manter outra nao e substituir.
-		if n, err := q.ColapsarMissingSubstituidos(ctx, nsOpt(r.source.ID)); err != nil {
+		// Substitution (ADR-0060): after stamping the files not seen in this walk as
+		// 'missing', a row whose SLOT already has a 'present' row is gone -- it is
+		// history, not ownership. A different version does not collapse (ADR-0050).
+		if n, err := q.CollapseSupersededMissingMediaFiles(ctx, nsOpt(r.source.ID)); err != nil {
 			return err
 		} else if n > 0 {
-			log.Printf("scanner: %d media_file 'missing' substituidos por um arquivo presente foram removidos", n)
+			log.Printf("scanner: %d superseded 'missing' media_file rows removed", n)
 		}
 	}
 	_, err := q.AtualizarLibrarySource(ctx, sqlcgen.AtualizarLibrarySourceParams{
