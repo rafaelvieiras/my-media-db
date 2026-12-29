@@ -411,6 +411,8 @@ type Querier interface {
 	// Idempotent removal: called whenever the entity gets a real identity (correct, confirm,
 	// candidate applied, import) -- the hint described a state that no longer exists.
 	DeletarMatchSuggestion(ctx context.Context, entityID string) error
+	DeletePlugin(ctx context.Context, id string) (int64, error)
+	DeletePluginConfig(ctx context.Context, pluginID string) error
 	// The owner ignored the hint. The row is KEPT with dismissed=1: it tells the next screen
 	// open that the question was already answered, so the sources are not queried again (and
 	// the warning does not come back).
@@ -473,6 +475,8 @@ type Querier interface {
 	// running -> success|error transition, at the END of processing (or when there
 	// is no Runner registered for the kind).
 	FinalizarQueueItem(ctx context.Context, arg FinalizarQueueItemParams) (QueueItem, error)
+	GetPlugin(ctx context.Context, id string) (Plugin, error)
+	GetPluginConfig(ctx context.Context, pluginID string) (PluginConfig, error)
 	// queued -> running transition, at the START of processing by the worker.
 	IniciarQueueItem(ctx context.Context, id string) (QueueItem, error)
 	// Clears the exported-NFO memory of ONE entity. Called when the IDENTITY changes: the .nfo
@@ -482,6 +486,12 @@ type Querier interface {
 	// puts it back in the missing-media sweep. The tree below a series does not need it: a
 	// changed identity DISCARDS the tree and imports a new one, whose rows are born without NFO.
 	LimparNfoDaEntity(ctx context.Context, id string) error
+	// Access to plugin management tables (ADR-0062). ASCII only (sqlc v1.31
+	// corrupts accents in query files). A plugin row holds the admin-approved
+	// metadata snapshot (manifest, pinned checksum, granted permissions); the
+	// runtime state is in memory and the config of an external plugin lives in
+	// plugin_config (the built-in TMDB keeps using integration_config).
+	ListPlugins(ctx context.Context) ([]Plugin, error)
 	// The files of ONE entity in a given role (episode detail: mediainfo,
 	// path, state). Filters by entity_id + kind and joins with media_file to
 	// bring the file row. Orders by ordinal and then by creation, stable.
@@ -1176,6 +1186,7 @@ type Querier interface {
 	// before recreating them. Preferred on the re-scan of a specific type (e.g. the
 	// TV scanner only touches the 'tv_episode' ones, without touching other kinds).
 	RemoverVinculosDoArquivoPorKind(ctx context.Context, arg RemoverVinculosDoArquivoPorKindParams) error
+	SetPluginEnabled(ctx context.Context, arg SetPluginEnabledParams) (Plugin, error)
 	SomarTamanhoMediaFilePorFonte(ctx context.Context, librarySourceID sql.NullString) (int64, error)
 	// Writes (or replaces) a config. A conflict on the PK (key) updates value_json and
 	// restamps updated_at -- it never creates a second row for the same key.
@@ -1252,6 +1263,8 @@ type Querier interface {
 	// the existing id -- so two credits of the same person point at ONE row. `id` is only
 	// used on the first insert (it stays stable on update).
 	UpsertPerson(ctx context.Context, arg UpsertPersonParams) (string, error)
+	UpsertPlugin(ctx context.Context, arg UpsertPluginParams) (Plugin, error)
+	UpsertPluginConfig(ctx context.Context, arg UpsertPluginConfigParams) (PluginConfig, error)
 	// Reads a value from the metadata table by key. It serves as the seed query that
 	// proves the sqlc wiring end to end; domain queries arrive in 0007.
 	// (Comment in ASCII: sqlc corrupts the generated SQL when the query .sql has
