@@ -47,9 +47,10 @@ var _ provider.SimilarProvider = (*pluginHostStub)(nil)
 
 // TestCodecProvidersReusesRegisteredInstances covers the phase-3 rule: the
 // codec registry (ADR-0024) reuses the SAME provider instance already registered
-// for search, so with MYMEDIADB_TMDB_PLUGIN=1 the cached-payload parse travels
+// for search, so with a plugin-backed TMDB the cached-payload parse travels
 // through the plugin host instead of a second in-process TMDB client. Names not
-// registered for search are still filled in-process (registry always populated).
+// registered for search are still filled in-process (registry always populated),
+// and registered external providers are appended after the fixed codecs.
 func TestCodecProvidersReusesRegisteredInstances(t *testing.T) {
 	tmdbStub := &stubProvider{}
 	tvdbStub := &stubProvider{name: "tvdb"}
@@ -57,13 +58,13 @@ func TestCodecProvidersReusesRegisteredInstances(t *testing.T) {
 	musicStub := &stubProvider{name: "musicbrainz"}
 
 	got := codecProviders([]provider.Provider{tmdbStub, tvdbStub, fanartStub, musicStub})
-	if len(got) != 3 {
-		t.Fatalf("len(codecProviders) = %d, want 3 (tmdb, tvdb, fanarttv)", len(got))
+	if len(got) != 4 {
+		t.Fatalf("len(codecProviders) = %d, want 4 (tmdb, tvdb, fanarttv, musicbrainz)", len(got))
 	}
-	if got[0] != tmdbStub || got[1] != tvdbStub || got[2] != fanartStub {
+	if got[0] != tmdbStub || got[1] != tvdbStub || got[2] != fanartStub || got[3] != musicStub {
 		t.Errorf("codecProviders did not reuse the registered instances: %v", got)
 	}
-	for i, want := range []string{"tmdb", "tvdb", "fanarttv"} {
+	for i, want := range []string{"tmdb", "tvdb", "fanarttv", "musicbrainz"} {
 		if got[i].Nome() != want {
 			t.Errorf("codecProviders[%d].Nome() = %q, want %q", i, got[i].Nome(), want)
 		}
@@ -118,6 +119,31 @@ func TestCodecProvidersFallsBackToInProcess(t *testing.T) {
 	}
 	if partial[1] == nil || partial[1].Nome() != "tvdb" || partial[2] == nil || partial[2].Nome() != "fanarttv" {
 		t.Errorf("missing fallback codecs: %v", partial)
+	}
+}
+
+// TestCodecProvidersAppendsExternalPluginWithoutParseFallback covers the
+// ADR-0062 rule: external plugin providers enter the codec registry (same
+// instance, appended after tmdb/tvdb/fanarttv) but are never wrapped in the
+// tmdb parseFallback.
+func TestCodecProvidersAppendsExternalPluginWithoutParseFallback(t *testing.T) {
+	tmdbStub := &stubProvider{}
+	extHost := &pluginHostStub{}
+	extHost.name = "extplugin"
+	other := &stubProvider{name: "other"}
+
+	got := codecProviders([]provider.Provider{tmdbStub, extHost, other})
+	if len(got) != 5 {
+		t.Fatalf("len(codecProviders) = %d, want 5 (3 fixed + 2 external)", len(got))
+	}
+	if got[3] != extHost {
+		t.Errorf("external codec = %v, want the registered extplugin host", got[3])
+	}
+	if _, wrapped := got[3].(*parseFallback); wrapped {
+		t.Error("external plugin provider must not be wrapped in parseFallback")
+	}
+	if got[4] != other {
+		t.Errorf("external codec[4] = %v, want the registered other provider", got[4])
 	}
 }
 
@@ -249,6 +275,7 @@ func TestMontarOpcoesServerCodecRegistryUsesRegisteredTMDB(t *testing.T) {
 // builder that opened a child and then failed must not leak it.
 func TestMontarOpcoesServerClosesCloserOnBuilderError(t *testing.T) {
 	t.Setenv("MYMEDIADB_FAKE_PROVIDER", "")
+	t.Setenv("MYMEDIADB_TMDB_PLUGIN", "")
 	database := setupBancoTeste(t)
 	stub := &stubProvider{}
 	builder := func(context.Context, *integration.Resolver) ([]provider.Provider, providerCloser, error) {
