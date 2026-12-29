@@ -1,7 +1,7 @@
 //go:build ignore
 
 // gen_facade.go generates facade_gen.go: one facade struct per subset of the
-// eight optional provider capabilities. Run with `go generate ./internal/provider/pluginhost`.
+// nine optional provider capabilities. Run with `go generate ./internal/provider/pluginhost`.
 package main
 
 import (
@@ -26,6 +26,7 @@ var specs = []capSpec{
 	{"similar", "provider.SimilarProvider", "similar"},
 	{"person", "provider.PessoaProvider", "person"},
 	{"id_resolver", "provider.ResolvedorDeID", "idResolver"},
+	{"artwork", "artworkCapability", "artwork"},
 }
 
 func main() {
@@ -50,7 +51,7 @@ func main() {
 	fmt.Fprintln(&buf, "// type embeds the host controller, provider.Provider and only the advertised")
 	fmt.Fprintln(&buf, "// optional interfaces, so type assertions succeed exactly for the declared")
 	fmt.Fprintln(&buf, "// capabilities and control methods remain available on the returned Host.")
-	fmt.Fprintln(&buf, "func newFacade(mask uint8, ctl *controller, a adapters) Host {")
+	fmt.Fprintln(&buf, "func newFacade(mask uint16, ctl *controller, a adapters) Host {")
 	fmt.Fprintln(&buf, "\tswitch mask {")
 	for mask := 0; mask < 1<<len(specs); mask++ {
 		fmt.Fprintf(&buf, "\tcase %d:\n\t\treturn &facade%03d{ctl, a.provider", mask, mask)

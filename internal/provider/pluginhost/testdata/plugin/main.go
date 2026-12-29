@@ -274,6 +274,40 @@ func main() {
 					Character: strp("Role"),
 				}}, nil
 
+			case pluginwire.MethodArtwork:
+				var p pluginwire.ArtworkParams
+				if err := json.Unmarshal(params, &p); err != nil {
+					return nil, err
+				}
+				lang := ""
+				if len(p.Langs) > 0 {
+					lang = p.Langs[0]
+				}
+				return []pluginwire.Artwork{
+					{
+						Kind:  "poster",
+						URL:   "https://img.example/" + p.Type + "/" + p.IDs.Tmdb + ":" + p.IDs.Imdb + ":" + p.IDs.Tvdb + ":" + p.IDs.Mbid,
+						Lang:  lang,
+						Likes: 10,
+					},
+					{
+						Kind:     "disc",
+						URL:      "https://img.example/disc",
+						Lang:     "en",
+						Likes:    6,
+						DiscType: "bluray",
+						Disc:     1,
+						Season:   "all",
+					},
+				}, nil
+
+			case pluginwire.MethodArtworkAvailable:
+				if token() == "err" {
+					data, _ := json.Marshal(pluginwire.ProviderErrorData{Code: "fixture_error", Message: "availability failed"})
+					return nil, &plugin.Error{Code: pluginwire.CodeProviderError, Message: "provider failed", Data: data}
+				}
+				return pluginwire.ArtworkAvailableResult{Available: token() != "none"}, nil
+
 			case pluginwire.MethodResolveID:
 				var p pluginwire.ResolveIDParams
 				if err := json.Unmarshal(params, &p); err != nil {

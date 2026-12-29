@@ -118,6 +118,22 @@ func fullCredit() provider.CreditoFilmografia {
 	}
 }
 
+func fullExternalIDs() provider.ExternalIDs {
+	return provider.ExternalIDs{Tmdb: "603", Imdb: "tt0133093", Tvdb: "81189", Mbid: "mbid-1"}
+}
+
+func fullArtwork() provider.Arte {
+	return provider.Arte{
+		Kind:     "disc",
+		URL:      "https://assets.fanart.tv/disc/bluray.png",
+		Lang:     "en",
+		Likes:    6,
+		DiscType: "bluray",
+		Disc:     1,
+		Season:   "all",
+	}
+}
+
 func fullSimilar() provider.Similar {
 	return provider.Similar{
 		SourceID:       "55",
@@ -142,6 +158,14 @@ func TestDTORoundTrip(t *testing.T) {
 		{"Collection", func(t *testing.T) {
 			checkRoundTrip(t, fullCollection(), CollectionFromProvider, Collection.ToProvider)
 			checkRoundTrip(t, provider.Colecao{}, CollectionFromProvider, Collection.ToProvider)
+		}},
+		{"ExternalIDs", func(t *testing.T) {
+			checkRoundTrip(t, fullExternalIDs(), ExternalIDsFromProvider, ExternalIDs.ToProvider)
+			checkRoundTrip(t, provider.ExternalIDs{}, ExternalIDsFromProvider, ExternalIDs.ToProvider)
+		}},
+		{"Artwork", func(t *testing.T) {
+			checkRoundTrip(t, fullArtwork(), ArtworkFromProvider, Artwork.ToProvider)
+			checkRoundTrip(t, provider.Arte{}, ArtworkFromProvider, Artwork.ToProvider)
 		}},
 		{"Similar", func(t *testing.T) {
 			checkRoundTrip(t, fullSimilar(), SimilarFromProvider, Similar.ToProvider)
@@ -191,6 +215,12 @@ func TestDTORoundTrip(t *testing.T) {
 			checkRoundTrip(t, in, CreditsFromProvider, CreditsToProvider)
 			checkRoundTrip(t, []provider.CreditoFilmografia(nil), CreditsFromProvider, CreditsToProvider)
 		}},
+		{"ArtworkSlices", func(t *testing.T) {
+			in := []provider.Arte{fullArtwork()}
+			checkRoundTrip(t, in, ArtworksFromProvider, ArtworksToProvider)
+			checkRoundTrip(t, []provider.Arte{}, ArtworksFromProvider, ArtworksToProvider)
+			checkRoundTrip(t, []provider.Arte(nil), ArtworksFromProvider, ArtworksToProvider)
+		}},
 		{"PayloadBoxes", func(t *testing.T) {
 			payload := json.RawMessage(`{"detail":true}`)
 			checkRoundTrip(t, payload,
@@ -224,6 +254,8 @@ func TestWireJSONFieldNames(t *testing.T) {
 	}{
 		{"Result", ResultFromProvider(fullResult()), []string{"source", "source_id", "type", "title", "original_title", "year", "overview", "poster_url", "saved"}},
 		{"Collection", collection, []string{"source", "source_id", "name", "overview", "poster_url", "backdrop_url", "parts"}},
+		{"ExternalIDs", ExternalIDsFromProvider(fullExternalIDs()), []string{"tmdb", "imdb", "tvdb", "mbid"}},
+		{"Artwork", ArtworkFromProvider(fullArtwork()), []string{"kind", "url", "lang", "likes", "disc_type", "disc", "season"}},
 		{"Similar", SimilarFromProvider(fullSimilar()), []string{"source_id", "type", "title", "original_title", "year", "poster_url"}},
 		{"Credit", CreditFromProvider(fullCredit()), []string{"source", "source_id", "type", "title", "original_title", "year", "poster_url", "kind", "character", "job"}},
 		{"IDReference", IDReference{Source: "tmdb", ID: "1", Type: "movie"}, []string{"source", "id", "type"}},
@@ -245,6 +277,8 @@ func TestWireJSONFieldNames(t *testing.T) {
 		{"TvdbIDResult", TvdbIDResult{TvdbID: "1", OK: true}, []string{"tvdb_id", "ok"}},
 		{"FilmographyParams", FilmographyParams{SourceID: "1", Lang: "en"}, []string{"source_id", "lang"}},
 		{"ResolveIDParams", ResolveIDParams{Reference: IDReference{Source: "tmdb", ID: "1"}, Lang: "en"}, []string{"reference", "lang"}},
+		{"ArtworkParams", ArtworkParams{IDs: ExternalIDsFromProvider(fullExternalIDs()), Type: "movie", Langs: []string{"en"}}, []string{"ids", "type", "langs"}},
+		{"ArtworkAvailableResult", ArtworkAvailableResult{Available: true}, []string{"available"}},
 		{"ProviderErrorData", ProviderErrorData{Code: "c", Message: "m"}, []string{"code", "message"}},
 	}
 	for _, tc := range tests {
@@ -288,6 +322,21 @@ func TestZeroOptionalFieldsAreOmitted(t *testing.T) {
 	}
 }
 
+func TestExternalIDsOmitEmptyFields(t *testing.T) {
+	t.Parallel()
+	raw, err := json.Marshal(ExternalIDsFromProvider(provider.ExternalIDs{Tmdb: "603"}))
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	var got map[string]any
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if len(got) != 1 || got["tmdb"] != "603" {
+		t.Errorf("external ids JSON = %s, want only tmdb", raw)
+	}
+}
+
 func TestProtocolAndCodeConstants(t *testing.T) {
 	t.Parallel()
 	if ProtocolVersion != 1 {
@@ -301,6 +350,7 @@ func TestProtocolAndCodeConstants(t *testing.T) {
 		MethodSearch, MethodDetail, MethodMapDetail, MethodCollection,
 		MethodAlternateTitles, MethodSeriesTree, MethodSeriesRich, MethodSimilar,
 		MethodTvdbIDFromDetail, MethodPersonFilmography, MethodResolveID,
+		MethodArtwork, MethodArtworkAvailable,
 	} {
 		if m == "" {
 			t.Error("empty method name")
@@ -309,7 +359,7 @@ func TestProtocolAndCodeConstants(t *testing.T) {
 	for _, c := range []string{
 		CapabilityCollection, CapabilityAlternativeTitles, CapabilitySeries,
 		CapabilitySeriesRich, CapabilityTvdbCross, CapabilitySimilar,
-		CapabilityPerson, CapabilityIDResolver,
+		CapabilityPerson, CapabilityIDResolver, CapabilityArtwork,
 	} {
 		if c == "" {
 			t.Error("empty capability name")
