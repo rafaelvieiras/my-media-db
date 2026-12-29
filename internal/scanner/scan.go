@@ -642,6 +642,14 @@ func (r *scanRun) finalizarCicloVida(ctx context.Context) error {
 		}); err != nil {
 			return err
 		}
+		// Substitution (ADR-0060): after stamping the files not seen in this walk as
+		// 'missing', a row whose SLOT already has a 'present' row is gone -- it is
+		// history, not ownership. A different version does not collapse (ADR-0050).
+		if n, err := q.CollapseSupersededMissingMediaFiles(ctx, nsOpt(r.source.ID)); err != nil {
+			return err
+		} else if n > 0 {
+			log.Printf("scanner: %d superseded 'missing' media_file rows removed", n)
+		}
 	}
 	_, err := q.AtualizarLibrarySource(ctx, sqlcgen.AtualizarLibrarySourceParams{
 		Type:     r.source.Type,

@@ -280,6 +280,57 @@ func (q *Queries) AtualizarMediaFileVisto(ctx context.Context, arg AtualizarMedi
 	return i, err
 }
 
+const collapseSupersededMissingMediaFiles = `-- name: CollapseSupersededMissingMediaFiles :execrows
+DELETE FROM media_file
+WHERE media_file.state = 'missing'
+  AND media_file.library_source_id = ?
+  AND EXISTS (
+      SELECT 1
+      FROM media_file p
+      WHERE p.state = 'present'
+        AND p.id <> media_file.id
+        AND coalesce(p.version_label, '') = coalesce(media_file.version_label, '')
+        AND coalesce(p.part_no, 0) = coalesce(media_file.part_no, 0)
+        AND (
+            (
+                EXISTS (SELECT 1 FROM media_file_entity l WHERE l.media_file_id = media_file.id)
+                AND NOT EXISTS (
+                    SELECT 1 FROM media_file_entity l
+                    WHERE l.media_file_id = media_file.id
+                      AND NOT EXISTS (
+                          SELECT 1 FROM media_file_entity q
+                          WHERE q.media_file_id = p.id
+                            AND q.entity_id = l.entity_id
+                            AND q.kind = l.kind
+                      )
+                )
+            )
+            OR (
+                NOT EXISTS (SELECT 1 FROM media_file_entity l WHERE l.media_file_id = media_file.id)
+                AND p.entity_id = media_file.entity_id
+            )
+        )
+  )
+`
+
+// Substitution (ADR-0060): a 'missing' row whose SLOT already has a 'present'
+// row is deleted -- the file that arrived replaces the one that vanished
+// (re-encode, another release), it is not a second item. The slot of a linked
+// file is its junction link set (entity_id + kind, episodes and tracks); the
+// slot of a direct file is media_file.entity_id (movie, track). Version
+// identity is (version_label, part_no) normalized: different versions NEVER
+// substitute each other, because dropping one version and keeping another is
+// not a substitution (ADR-0050). A missing row with several links collapses
+// only when ONE present row covers ALL of them (a range file). Scoped to the
+// 'missing' rows of the scanned source.
+func (q *Queries) CollapseSupersededMissingMediaFiles(ctx context.Context, librarySourceID sql.NullString) (int64, error) {
+	result, err := q.db.ExecContext(ctx, collapseSupersededMissingMediaFiles, librarySourceID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const contarArquivosDaSerie = `-- name: ContarArquivosDaSerie :one
 SELECT count(DISTINCT mf.id) AS total
 FROM media_file mf
