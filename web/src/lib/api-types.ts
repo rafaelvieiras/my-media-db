@@ -2600,11 +2600,11 @@ export interface components {
       type: 'movie' | 'tv' | 'collection' | 'season' | 'episode'
       title: string
     }
-    /** @description ONE item of the GET /integrations listing (briefing 0095). `configurada` is computed by the provider OWN rule (e.g. TMDB accepts `token` OR `api_key`) from the effective values of each field — it is not "all required fields filled". */
+    /** @description ONE item of the legacy GET /integrations listing (briefing 0095, ADR-0063). Today only TheTVDB and AcoustID remain here; TMDB and fanart.tv are plugins. `configurada` is computed by the provider OWN rule from the effective values of each field — it is not "all required fields filled". */
     IntegrationSummary: {
-      /** @description Stable URL/registry key (e.g. tmdb). */
+      /** @description Stable URL/registry key (e.g. tvdb). */
       slug: string
-      /** @description Friendly label (e.g. TMDB). */
+      /** @description Friendly label (e.g. TheTVDB). */
       nome: string
       /** @description Short supporting text. */
       descricao: string

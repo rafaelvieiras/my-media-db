@@ -1,6 +1,9 @@
 # ADR-0024 — External cache survives without a live provider (pure parse ≠ live fetch)
 
-- **Status:** Accepted
+- **Status:** Accepted (2026-08-12); amended in part by
+  [ADR-0063](0063-tmdb-and-fanart-tv-are-bundled-plugins.md): TMDB and
+  fanart.tv are bundled plugins with no in-process fallback, so parsing their
+  cached payloads requires the corresponding plugin child to be running.
 - **Date:** 2026-08-12
 - **Agenda:** new item PR1 (see [00](../00-decision-agenda.md)) · **Spec:** [03](../03-architecture.md), [04](../04-data-model.md), [07](../07-enrichment-and-providers.md)
 

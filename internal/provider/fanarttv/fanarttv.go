@@ -209,7 +209,7 @@ func (c *Client) BuscarArtes(ctx context.Context, ids provider.ExternalIDs, tipo
 	if !ok {
 		return nil, nil // no usable id for this source
 	}
-	body, ok, err := c.getArtes(ctx, path)
+	body, ok, err := c.getArtes(ctx, path, cred.APIKey)
 	if err != nil {
 		return nil, err
 	}
@@ -251,13 +251,13 @@ func (c *Client) rotaETabela(ids provider.ExternalIDs, tipo string) (string, map
 // getArtes performs the authenticated GET (api_key) to `path` and returns the
 // body. ok=false on a 404 (item without art -- not an error). Status != 200/404
 // and I/O errors propagate as an error.
-func (c *Client) getArtes(ctx context.Context, path string) ([]byte, bool, error) {
+func (c *Client) getArtes(ctx context.Context, path, apiKey string) ([]byte, bool, error) {
 	u, err := url.Parse(c.baseURL + path)
 	if err != nil {
 		return nil, false, err
 	}
 	q := u.Query()
-	q.Set("api_key", c.credencialAtual().APIKey)
+	q.Set("api_key", apiKey)
 	u.RawQuery = q.Encode()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)

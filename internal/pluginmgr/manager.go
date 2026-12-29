@@ -142,17 +142,27 @@ func (m *Manager) listRows(ctx context.Context) ([]sqlcgen.Plugin, error) {
 // default) and refreshes its stored metadata to the current built-in manifest
 // when it already exists. The refresh preserves the persisted enabled flag,
 // installed_at (the upsert conflict path never touches it) and the
-// integration config (ADR-0063).
+// integration config. One-time upgrade rule (ADR-0063): when the fanart.tv row
+// does not exist yet, the database predates the two-builtin layout, so a
+// pre-existing tmdb row left disabled by the v0.36 default seed is enabled
+// once instead of silently losing TMDB after the in-process fallback is gone.
 func (m *Manager) seedBuiltin(ctx context.Context) error {
-	for _, spec := range builtinPluginSpecs() {
-		if err := m.seedOneBuiltin(ctx, spec); err != nil {
-			return err
+	return m.withWriteTx(ctx, func(q *sqlcgen.Queries) error {
+		_, err := q.GetPlugin(ctx, builtinFanartID)
+		upgrading := errors.Is(err, sql.ErrNoRows)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("pluginmgr: reading built-in %s plugin: %w", builtinFanartID, err)
 		}
-	}
-	return nil
+		for _, spec := range builtinPluginSpecs() {
+			if err := m.seedOneBuiltin(ctx, q, spec, upgrading); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
-func (m *Manager) seedOneBuiltin(ctx context.Context, spec builtinPluginSpec) error {
+func (m *Manager) seedOneBuiltin(ctx context.Context, q *sqlcgen.Queries, spec builtinPluginSpec, upgrading bool) error {
 	manifest, err := builtinManifest(spec.id, m.cfg.Version)
 	if err != nil {
 		return err
@@ -182,38 +192,40 @@ func (m *Manager) seedOneBuiltin(ctx context.Context, spec builtinPluginSpec) er
 		PermissionsJson:  string(permissionsJSON),
 		Builtin:          1,
 	}
-	return m.withWriteTx(ctx, func(q *sqlcgen.Queries) error {
-		existing, err := q.GetPlugin(ctx, spec.id)
-		switch {
-		case err == nil:
-			if existing.Name == desired.Name &&
-				existing.Description == desired.Description &&
-				existing.Version == desired.Version &&
-				existing.Protocol == desired.Protocol &&
-				existing.ManifestJson == desired.ManifestJson &&
-				existing.BinaryPath == desired.BinaryPath &&
-				existing.BinarySha256 == desired.BinarySha256 &&
-				existing.CapabilitiesJson == desired.CapabilitiesJson &&
-				existing.PermissionsJson == desired.PermissionsJson &&
-				existing.Builtin == desired.Builtin {
-				return nil
-			}
-			desired.Enabled = existing.Enabled
-			if _, err := q.UpsertPlugin(ctx, desired); err != nil {
-				return fmt.Errorf("pluginmgr: refreshing built-in %s plugin: %w", spec.id, err)
-			}
-			return nil
-		case !errors.Is(err, sql.ErrNoRows):
-			return fmt.Errorf("pluginmgr: reading built-in %s plugin: %w", spec.id, err)
+	existing, err := q.GetPlugin(ctx, spec.id)
+	switch {
+	case err == nil:
+		desired.Enabled = existing.Enabled
+		if upgrading && spec.id == builtinTMDBID && existing.Enabled == 0 {
+			desired.Enabled = 1
 		}
-		// Built-in providers are enabled by default on a fresh database; after
-		// the row exists the database is the only lifecycle authority.
-		desired.Enabled = 1
+		if existing.Name == desired.Name &&
+			existing.Description == desired.Description &&
+			existing.Version == desired.Version &&
+			existing.Protocol == desired.Protocol &&
+			existing.ManifestJson == desired.ManifestJson &&
+			existing.BinaryPath == desired.BinaryPath &&
+			existing.BinarySha256 == desired.BinarySha256 &&
+			existing.CapabilitiesJson == desired.CapabilitiesJson &&
+			existing.PermissionsJson == desired.PermissionsJson &&
+			existing.Enabled == desired.Enabled &&
+			existing.Builtin == desired.Builtin {
+			return nil
+		}
 		if _, err := q.UpsertPlugin(ctx, desired); err != nil {
-			return fmt.Errorf("pluginmgr: seeding built-in %s plugin: %w", spec.id, err)
+			return fmt.Errorf("pluginmgr: refreshing built-in %s plugin: %w", spec.id, err)
 		}
 		return nil
-	})
+	case !errors.Is(err, sql.ErrNoRows):
+		return fmt.Errorf("pluginmgr: reading built-in %s plugin: %w", spec.id, err)
+	}
+	// Built-in providers are enabled by default on a fresh database; after
+	// the rows exist the database is the only lifecycle authority.
+	desired.Enabled = 1
+	if _, err := q.UpsertPlugin(ctx, desired); err != nil {
+		return fmt.Errorf("pluginmgr: seeding built-in %s plugin: %w", spec.id, err)
+	}
+	return nil
 }
 
 // rowFingerprint captures the fields whose change requires a restart: enabled

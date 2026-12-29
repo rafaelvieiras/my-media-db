@@ -25,6 +25,7 @@ import (
 	"errors"
 	"io"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 
@@ -174,10 +175,15 @@ func decodeParams(params json.RawMessage, dst any) error {
 // sent over the wire.
 const redactionMarker = "***"
 
+// apiKeyQueryPattern catches api_key values in transport error URLs even when
+// the credential changed while the request was in flight.
+var apiKeyQueryPattern = regexp.MustCompile(`(?i)(api_key=)[^&"\s]+`)
+
 // redactCredentials removes the configured credential values (and their
 // URL-encoded forms, since the v3 api_key travels in the query string and
 // transport errors embed the full URL) from a message before it crosses the
-// plugin boundary. Empty values are ignored.
+// plugin boundary. Empty values are ignored; any remaining api_key query
+// parameter is masked structurally.
 func redactCredentials(message string, secrets ...string) string {
 	for _, secret := range secrets {
 		if secret == "" {
@@ -188,7 +194,7 @@ func redactCredentials(message string, secrets ...string) string {
 			message = strings.ReplaceAll(message, escaped, redactionMarker)
 		}
 	}
-	return message
+	return apiKeyQueryPattern.ReplaceAllString(message, "${1}"+redactionMarker)
 }
 
 // redactCredentials scrubs the handler's currently configured credential from

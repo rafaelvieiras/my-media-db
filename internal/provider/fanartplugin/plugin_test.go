@@ -445,26 +445,74 @@ func TestHandlerRedactsCredentialFromProviderError(t *testing.T) {
 	}
 }
 
-func TestHandlerPreservesContextErrors(t *testing.T) {
-	for _, want := range []error{context.Canceled, context.DeadlineExceeded} {
-		t.Run(want.Error(), func(t *testing.T) {
+func TestHandlerMapsContextErrorsWithoutLeakingSecret(t *testing.T) {
+	for _, tc := range []struct {
+		want error
+		code string
+	}{
+		{context.Canceled, "canceled"},
+		{context.DeadlineExceeded, "timeout"},
+	} {
+		t.Run(tc.want.Error(), func(t *testing.T) {
 			client := fanarttv.New(fanarttv.Credencial{}, &http.Client{
-				Transport: failingTransport{fail: func(*http.Request) error { return want }},
+				Transport: failingTransport{fail: func(*http.Request) error {
+					return &url.Error{Op: "Get", URL: "https://webservice.fanart.tv/v3/movies/603?api_key=old-secret-key", Err: tc.want}
+				}},
 			}, "https://webservice.fanart.tv/v3")
 			h := NewHandler(client)
-			if err := h.Configure(json.RawMessage(`{"api_key":"key","tipos":""}`)); err != nil {
+			if err := h.Configure(json.RawMessage(`{"api_key":"new-secret-key","tipos":""}`)); err != nil {
 				t.Fatalf("Configure: %v", err)
 			}
 			_, err := h.Handle(context.Background(), pluginwire.MethodArtwork,
 				mustParams(t, artworkParams(pluginwire.ExternalIDs{Tmdb: "603"}, "movie", nil)))
-			if !errors.Is(err, want) {
-				t.Fatalf("err = %v, want %v preserved", err, want)
+			pe := wireError(t, err, pluginwire.CodeProviderError)
+			var data pluginwire.ProviderErrorData
+			if err := json.Unmarshal(pe.Data, &data); err != nil {
+				t.Fatalf("provider error data: %v", err)
 			}
-			var pe *plugin.Error
-			if errors.As(err, &pe) {
-				t.Errorf("context error was wrapped as plugin.Error: %+v", pe)
+			if data.Code != tc.code {
+				t.Errorf("provider error code = %q, want %q", data.Code, tc.code)
+			}
+			for _, secret := range []string{"old-secret-key", "new-secret-key"} {
+				if strings.Contains(data.Message, secret) || strings.Contains(pe.Message, secret) {
+					t.Errorf("error leaked %q: message=%q outer=%q", secret, data.Message, pe.Message)
+				}
+			}
+			if !strings.Contains(data.Message, "api_key="+redactionMarker) {
+				t.Errorf("message = %q, want masked api_key query", data.Message)
 			}
 		})
+	}
+}
+
+func TestHandlerClientTimeoutRedactsSecretFromURLError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(80 * time.Millisecond)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{}`)
+	}))
+	t.Cleanup(srv.Close)
+	secret := "real-timeout-secret-key"
+	client := fanarttv.New(fanarttv.Credencial{}, &http.Client{Timeout: 10 * time.Millisecond}, srv.URL)
+	h := NewHandler(client)
+	if err := h.Configure(json.RawMessage(`{"api_key":"` + secret + `","tipos":""}`)); err != nil {
+		t.Fatalf("Configure: %v", err)
+	}
+	_, err := h.Handle(context.Background(), pluginwire.MethodArtwork,
+		mustParams(t, artworkParams(pluginwire.ExternalIDs{Tmdb: "603"}, "movie", nil)))
+	pe := wireError(t, err, pluginwire.CodeProviderError)
+	var data pluginwire.ProviderErrorData
+	if err := json.Unmarshal(pe.Data, &data); err != nil {
+		t.Fatalf("provider error data: %v", err)
+	}
+	if data.Code != "timeout" {
+		t.Errorf("provider error code = %q, want timeout", data.Code)
+	}
+	if strings.Contains(data.Message, secret) || strings.Contains(data.Message, url.QueryEscape(secret)) {
+		t.Errorf("timeout message leaked API key: %q", data.Message)
+	}
+	if !strings.Contains(data.Message, "api_key="+redactionMarker) {
+		t.Errorf("timeout message = %q, want structural api_key mask", data.Message)
 	}
 }
 

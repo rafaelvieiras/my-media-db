@@ -464,6 +464,29 @@ func TestBuiltinEnvPrecedence(t *testing.T) {
 	if supplierConfig.Token != "env-token" || supplierConfig.APIKey != "db-key" {
 		t.Errorf("builtin supplier config = %+v", supplierConfig)
 	}
+
+	if _, err := m.PutConfig(ctx, "fanarttv", map[string]*string{
+		"api_key": ptr("db-fanart"),
+		"tipos":   ptr("movie,tv"),
+	}); err != nil {
+		t.Fatalf("PutConfig fanarttv: %v", err)
+	}
+	t.Setenv("MYMEDIADB_FANARTTV_API_KEY", "env-fanart")
+	fanartDetail, err := m.Get(ctx, "fanarttv")
+	if err != nil {
+		t.Fatalf("Get fanarttv: %v", err)
+	}
+	fanartKey := configFieldByName(t, fanartDetail.ConfigFields, "api_key")
+	if !fanartKey.Defined || fanartKey.Source != "env" || !fanartKey.OverriddenByEnv || fanartKey.Value != nil {
+		t.Errorf("fanarttv api_key with env override = %+v", fanartKey)
+	}
+	var fanartSupplier map[string]string
+	if err := json.Unmarshal(m.builtinConfigSupplier("fanarttv")(), &fanartSupplier); err != nil {
+		t.Fatalf("fanarttv supplier JSON: %v", err)
+	}
+	if fanartSupplier["api_key"] != "env-fanart" || fanartSupplier["tipos"] != "movie,tv" {
+		t.Errorf("fanarttv supplier config = %+v", fanartSupplier)
+	}
 }
 
 func TestBuiltinSeedsEnabledAndDatabaseIsAuthoritative(t *testing.T) {
@@ -531,8 +554,69 @@ func TestBuiltinSeedsEnabledAndDatabaseIsAuthoritative(t *testing.T) {
 		}
 	})
 
-	t.Run("existing row keeps disabled flag and refreshes metadata", func(t *testing.T) {
+	t.Run("v0.36 default-disabled tmdb row is enabled once on upgrade", func(t *testing.T) {
 		database := newEmptyTestDB(t)
+		dir := t.TempDir()
+		ctx := context.Background()
+		if _, err := sqlcgen.New(database.Write).UpsertPlugin(ctx, sqlcgen.UpsertPluginParams{
+			ID:               "tmdb",
+			Name:             "Custom",
+			Description:      "custom description",
+			Version:          "custom-version",
+			Protocol:         1,
+			ManifestJson:     "{}",
+			BinaryPath:       "",
+			BinarySha256:     "",
+			CapabilitiesJson: "[]",
+			PermissionsJson:  "[]",
+			Enabled:          0,
+			Builtin:          1,
+		}); err != nil {
+			t.Fatalf("pre-insert tmdb row: %v", err)
+		}
+		if _, err := sqlcgen.New(database.Write).UpsertIntegrationConfig(ctx, sqlcgen.UpsertIntegrationConfigParams{
+			Slug:       "tmdb",
+			ValuesJson: `{"token":"keep-token"}`,
+		}); err != nil {
+			t.Fatalf("pre-insert integration config: %v", err)
+		}
+		hooks := managerHooks{
+			open: func(ctx context.Context, opts pluginhost.Options) (pluginhost.Host, error) {
+				id := opts.Args[1]
+				caps := tmdbplugin.Capabilities()
+				if id == "fanarttv" {
+					caps = fanartplugin.Capabilities()
+				}
+				return &stubHost{name: id, caps: caps, status: plugin.Status{State: plugin.StateRunning}}, nil
+			},
+			executable: func() (string, error) { return "/host/mymediadb", nil },
+			logf:       func(string, ...any) {},
+		}
+		m := newTestManager(t, Config{DB: database, Dir: dir, Version: "1.0.0"}, hooks)
+		for _, id := range []string{"tmdb", "fanarttv"} {
+			row, err := m.readQ().GetPlugin(ctx, id)
+			if err != nil {
+				t.Fatalf("GetPlugin %s: %v", id, err)
+			}
+			if row.Enabled != 1 {
+				t.Errorf("%s enabled = %d, want 1 after upgrade", id, row.Enabled)
+			}
+		}
+		tmdbRow, err := m.readQ().GetPlugin(ctx, "tmdb")
+		if err != nil {
+			t.Fatalf("GetPlugin tmdb: %v", err)
+		}
+		if tmdbRow.Name != "TMDB" || tmdbRow.Version != "1.0.0" {
+			t.Errorf("stale builtin metadata not refreshed: %+v", tmdbRow)
+		}
+		configRow, err := m.readQ().ObterIntegrationConfig(ctx, "tmdb")
+		if err != nil || !strings.Contains(configRow.ValuesJson, "keep-token") {
+			t.Errorf("tmdb config changed on upgrade: err=%v json=%s", err, configRow.ValuesJson)
+		}
+	})
+
+	t.Run("post-upgrade disabled tmdb row stays disabled", func(t *testing.T) {
+		database := newTestDB(t) // pre-seeds both builtin rows disabled
 		dir := t.TempDir()
 		ctx := context.Background()
 		if _, err := sqlcgen.New(database.Write).UpsertPlugin(ctx, sqlcgen.UpsertPluginParams{

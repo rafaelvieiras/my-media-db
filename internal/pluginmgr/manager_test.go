@@ -352,16 +352,18 @@ func TestInstallRepinConfigAndUninstall(t *testing.T) {
 		t.Errorf("secret config not preserved/redacted after re-pin: %+v", tokenField)
 	}
 
-	// Built-in idempotent operations.
-	tmdbDetail, err := m.Install(ctx, "tmdb")
-	if err != nil {
-		t.Fatalf("Install tmdb: %v", err)
-	}
-	if !tmdbDetail.Builtin || !tmdbDetail.Installed {
-		t.Errorf("Install tmdb detail = %+v", tmdbDetail.Summary)
-	}
-	if err := m.Uninstall(ctx, "tmdb"); !errors.Is(err, pluginapi.ErrConflict) {
-		t.Errorf("Uninstall tmdb = %v, want ErrConflict", err)
+	// Built-in idempotent operations (both bundled plugins).
+	for _, id := range []string{"tmdb", "fanarttv"} {
+		builtinDetail, err := m.Install(ctx, id)
+		if err != nil {
+			t.Fatalf("Install %s: %v", id, err)
+		}
+		if !builtinDetail.Builtin || !builtinDetail.Installed {
+			t.Errorf("Install %s detail = %+v", id, builtinDetail.Summary)
+		}
+		if err := m.Uninstall(ctx, id); !errors.Is(err, pluginapi.ErrConflict) {
+			t.Errorf("Uninstall %s = %v, want ErrConflict", id, err)
+		}
 	}
 
 	if _, err := m.Install(ctx, "missing"); !errors.Is(err, pluginapi.ErrNotFound) {
@@ -396,7 +398,7 @@ func TestInstallRepinConfigAndUninstall(t *testing.T) {
 	if afterUninstall.Installed || afterUninstall.Status != "discovered" {
 		t.Errorf("alpha after uninstall = %+v", afterUninstall.Summary)
 	}
-	// Net topology equals boot (only tmdb): no restart required.
+	// Net topology equals boot (only the two bundled rows): no restart required.
 	if afterUninstall.RestartRequired {
 		t.Error("RestartRequired after install+uninstall in same boot = true, want false")
 	}

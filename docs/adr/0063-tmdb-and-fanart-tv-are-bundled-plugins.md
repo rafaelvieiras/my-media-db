@@ -28,9 +28,13 @@ plugins and for the legacy code to go away.
    The plugin manager seeds two built-in rows (`tmdb`, `fanarttv`), both enabled
    on a fresh database; an existing row keeps its admin-managed enabled state
    and config while its manifest metadata is refreshed on boot (ADR-0062 rule).
-   `MYMEDIADB_TMDB_PLUGIN` is removed: the database is the only lifecycle
-   authority. Both built-ins declare `network` and `secrets` permissions and are
-   visible/controllable on the Plugins page.
+   Because v0.36 seeded `tmdb` disabled by default, the first boot from a
+   database without a `fanarttv` row enables a pre-existing disabled `tmdb`
+   row once, so upgrading does not silently remove TMDB after the in-process
+   fallback is gone; after both rows exist the database is the only lifecycle
+   authority. `MYMEDIADB_TMDB_PLUGIN` is removed. Both built-ins declare
+   `network` and `secrets` permissions and are visible/controllable on the
+   Plugins page.
 2. **Artwork crosses the wire.** Protocol 1 gains the `artwork` capability with
    two methods: `artwork` (`{ids, type, langs}` -> list of artwork items with
    `kind`, `url`, `lang`, `likes`, `disc_type`, `disc`, `season`) and
@@ -79,15 +83,18 @@ plugins and for the legacy code to go away.
   from wire errors.
 - A broken or disabled bundled plugin makes its provider unavailable instead of
   silently falling back in-process. The admin sees the failure on the Plugins
-  page and in `/api/v1/health`/plugin status; restoring the child requires no
-  container recreate.
+  page and in `GET /api/v1/plugins`; restoring the child requires no container
+  recreate.
 - Two child processes run by default (~10–15 MB RSS each including the Go
   runtime), plus one more per enabled external plugin.
 - Supersedes/amends: ADR-0061 decision items 4–6 (flag default, in-process codec
-  fallback, parse fallback); ADR-0062 decision items 1, 2, 6 and 8 where they
-  assumed a single built-in (`tmdb`) and legacy fanart.tv integration. The
-  security posture, manifest schema, checksum pin, permissions and in-app
-  restart of ADR-0062 are unchanged.
+  fallback, parse fallback); ADR-0062 decision items 1, 2, 6, 7 and 8 where
+  they assumed a single built-in (`tmdb`), the `MYMEDIADB_TMDB_PLUGIN`
+  bootstrap seed, and legacy fanart.tv integration; ADR-0024 where
+  `tmdb`/`fanarttv` were parser-only providers always registered in-process
+  (now their plugin children must be running for cached payload parsing and
+  artwork, respectively). The security posture, manifest schema, checksum pin,
+  permissions and in-app restart of ADR-0062 are unchanged.
 - Out of scope: migrating TheTVDB/MusicBrainz/AcoustID to plugins, OS-level
   sandboxing, signatures/catalog, hot-swap without restart, and changing the
   fanart.tv artwork API behavior.

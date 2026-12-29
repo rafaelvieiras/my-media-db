@@ -22,21 +22,27 @@ async function settlePluginEnabled(
       // server is restarting: keep polling
     }
     if (state) {
+      if (state.enabled && !state.restart_required) return;
       if (!state.enabled) {
         try {
           const put = await request.put(`/api/v1/plugins/${id}/enabled`, {
             data: { enabled: true },
           });
-          if (put.ok()) state = { ...state, enabled: true };
+          // A changed flag requires a restart even if the stale GET reported
+          // restart_required:false; loop and re-check after restarting.
+          if (put.ok()) {
+            state = { enabled: true, restart_required: true };
+          }
         } catch {
           // server went down between GET and PUT: the next loop retries
         }
       }
-      if (!state.restart_required) return;
-      try {
-        await request.post("/api/v1/system/restart");
-      } catch {
-        // restarting: keep polling
+      if (state.restart_required) {
+        try {
+          await request.post("/api/v1/system/restart");
+        } catch {
+          // restarting: keep polling
+        }
       }
     }
     await new Promise((resolve) => setTimeout(resolve, 250));
@@ -85,6 +91,13 @@ test.describe("Plugins page", () => {
     await expect(fanartCard).toBeVisible();
     await expect(fanartCard).toContainText("fanart.tv");
     await expect(fanartCard.getByText("Built-in")).toBeVisible();
+    // Both bundled plugin children are running on a fresh database.
+    await expect(
+      tmdbCard.getByTestId("plugin-status-running"),
+    ).toBeVisible();
+    await expect(
+      fanartCard.getByTestId("plugin-status-running"),
+    ).toBeVisible();
 
     // Legacy link navigates to the legacy integrations screen with its banner.
     await page.getByRole("link", { name: "Legacy integrations" }).click();

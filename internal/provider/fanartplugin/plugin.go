@@ -16,6 +16,7 @@ import (
 	"errors"
 	"io"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 
@@ -149,10 +150,16 @@ func decodeParams(params json.RawMessage, dst any) error {
 // sent over the wire.
 const redactionMarker = "***"
 
+// apiKeyQueryPattern catches api_key values in transport error URLs even when
+// the credential changed while the request was in flight (so the literal
+// current secret no longer matches the URL).
+var apiKeyQueryPattern = regexp.MustCompile(`(?i)(api_key=)[^&"\s]+`)
+
 // redactCredentials removes the configured credential values (and their
 // URL-encoded forms, since the fanart.tv api_key travels in the query string
 // and transport errors embed the full URL) from a message before it crosses
-// the plugin boundary. Empty values are ignored.
+// the plugin boundary. Empty values are ignored; any remaining api_key query
+// parameter is masked structurally.
 func redactCredentials(message string, secrets ...string) string {
 	for _, secret := range secrets {
 		if secret == "" {
@@ -163,7 +170,7 @@ func redactCredentials(message string, secrets ...string) string {
 			message = strings.ReplaceAll(message, escaped, redactionMarker)
 		}
 	}
-	return message
+	return apiKeyQueryPattern.ReplaceAllString(message, "${1}"+redactionMarker)
 }
 
 // redactCredentials scrubs the handler's currently configured api_key from
@@ -175,22 +182,30 @@ func (h *Handler) redactCredentials(message string) string {
 	return redactCredentials(message, cred.APIKey)
 }
 
-// mapProviderError translates a fanarttv.Client error into the wire error
-// codes: context cancellation and deadlines are preserved unchanged, and every
-// other failure becomes CodeProviderError with the stable "fanarttv_error"
-// code in Data. The configured api_key is redacted from the message before it
-// is sent to the host, because transport errors can embed the request URL
-// (with api_key in the query).
+// providerErrorCode maps context and provider failures to stable wire codes.
+func providerErrorCode(err error) string {
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return "timeout"
+	case errors.Is(err, context.Canceled):
+		return "canceled"
+	default:
+		return "fanarttv_error"
+	}
+}
+
+// mapProviderError translates a fanarttv.Client error into CodeProviderError
+// with a stable code in Data. Every error message, including transport
+// timeouts and cancellations that embed the request URL, is redacted before
+// it is sent to the host so the API key never crosses the wire or reaches a
+// log.
 func (h *Handler) mapProviderError(err error) error {
 	if err == nil {
 		return nil
 	}
-	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-		return err
-	}
 	message := h.redactCredentials(err.Error())
 	data, _ := json.Marshal(pluginwire.ProviderErrorData{
-		Code:    "fanarttv_error",
+		Code:    providerErrorCode(err),
 		Message: message,
 	})
 	return &plugin.Error{
