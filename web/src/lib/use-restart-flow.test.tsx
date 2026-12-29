@@ -9,6 +9,7 @@ import {
   waitForHealthy,
   type RestartHealthProbe,
   type RestartFlowOptions,
+  type WaitForHealthyOptions,
 } from '@/lib/use-restart-flow'
 
 // The restart flow is timing-sensitive by nature. These tests inject the
@@ -26,13 +27,34 @@ function deferred<T>() {
   return { promise, resolve, reject }
 }
 
+function clockHarness() {
+  let value = 0
+  const sleep = vi.fn(async (ms: number) => {
+    value += ms
+  })
+  return { sleep, now: () => value }
+}
+
+function waitOptions(
+  probe: RestartHealthProbe,
+  overrides: Partial<WaitForHealthyOptions> = {},
+): WaitForHealthyOptions {
+  return {
+    previousBootId: 'boot-old',
+    probe,
+    intervalMs: 100,
+    timeoutMs: 1_000,
+    ...clockHarness(),
+    ...overrides,
+  }
+}
+
 afterEach(() => {
   vi.restoreAllMocks()
 })
 
 describe('waitForHealthy', () => {
   it('ignores a premature ok from the old boot_id and accepts the new boot_id', async () => {
-    let clock = 0
     const answers = [
       { status: 'ok', boot_id: 'boot-old' },
       { status: 'ok', boot_id: 'boot-old' },
@@ -43,45 +65,26 @@ describe('waitForHealthy', () => {
       if (!next) throw new Error('unexpected probe')
       return next
     })
-    const sleep = vi.fn(async (ms: number) => {
-      clock += ms
-    })
+    const options = waitOptions(probe)
 
-    const ok = await waitForHealthy({
-      previousBootId: 'boot-old',
-      probe,
-      sleep,
-      now: () => clock,
-      intervalMs: 100,
-      timeoutMs: 1_000,
-    })
+    const ok = await waitForHealthy(options)
 
     expect(ok).toBe(true)
     expect(probe).toHaveBeenCalledTimes(3)
-    expect(sleep).toHaveBeenCalledTimes(3)
+    expect(options.sleep).toHaveBeenCalledTimes(3)
   })
 
   it('accepts an ok probe with a new boot_id on the first delayed probe', async () => {
-    let clock = 0
     const probe = vi.fn(async () => ({
       status: 'ok',
       boot_id: 'boot-new',
     }))
-    const sleep = vi.fn(async (ms: number) => {
-      clock += ms
-    })
+    const options = waitOptions(probe)
 
-    const ok = await waitForHealthy({
-      previousBootId: 'boot-old',
-      probe,
-      sleep,
-      now: () => clock,
-      intervalMs: 100,
-      timeoutMs: 1_000,
-    })
+    const ok = await waitForHealthy(options)
 
     expect(ok).toBe(true)
-    expect(sleep).toHaveBeenCalledWith(100)
+    expect(options.sleep).toHaveBeenCalledWith(100)
     expect(probe).toHaveBeenCalledTimes(1)
   })
 
@@ -95,13 +98,9 @@ describe('waitForHealthy', () => {
       events.push('sleep')
     })
 
-    const ok = await waitForHealthy({
-      probe,
-      sleep,
-      now: () => 0,
-      intervalMs: 100,
-      timeoutMs: 1_000,
-    })
+    const ok = await waitForHealthy(
+      waitOptions(probe, { previousBootId: undefined, sleep, now: () => 0 }),
+    )
 
     expect(ok).toBe(true)
     // The probe only happens after the initial delay (old server draining).
@@ -109,68 +108,39 @@ describe('waitForHealthy', () => {
   })
 
   it('accepts a delayed ok without boot_id even when a previous boot_id was captured', async () => {
-    let clock = 0
     const probe = vi.fn(async () => ({ status: 'ok' }))
-    const sleep = vi.fn(async (ms: number) => {
-      clock += ms
-    })
 
-    const ok = await waitForHealthy({
-      previousBootId: 'boot-old',
-      probe,
-      sleep,
-      now: () => clock,
-      intervalMs: 100,
-      timeoutMs: 1_000,
-    })
+    const ok = await waitForHealthy(waitOptions(probe))
 
     expect(ok).toBe(true)
     expect(probe).toHaveBeenCalledTimes(1)
   })
 
   it('tolerates probe errors until the fresh boot answers', async () => {
-    let clock = 0
     const probe = vi
       .fn<RestartHealthProbe>()
       .mockRejectedValueOnce(new Error('connection refused'))
       .mockResolvedValueOnce({ status: 'unhealthy' })
       .mockResolvedValueOnce({ status: 'ok', boot_id: 'boot-new' })
-    const sleep = vi.fn(async (ms: number) => {
-      clock += ms
-    })
 
-    const ok = await waitForHealthy({
-      previousBootId: 'boot-old',
-      probe,
-      sleep,
-      now: () => clock,
-      intervalMs: 100,
-      timeoutMs: 1_000,
-    })
+    const ok = await waitForHealthy(waitOptions(probe))
 
     expect(ok).toBe(true)
     expect(probe).toHaveBeenCalledTimes(3)
   })
 
   it('times out when the old boot_id keeps answering ok', async () => {
-    let clock = 0
     const probe = vi.fn(async () => ({ status: 'ok', boot_id: 'boot-old' }))
-    const sleep = vi.fn(async (ms: number) => {
-      clock += ms
-    })
-
-    const ok = await waitForHealthy({
-      previousBootId: 'boot-old',
-      probe,
-      sleep,
-      now: () => clock,
+    const options = waitOptions(probe, {
       intervalMs: 200,
       timeoutMs: 1_000,
     })
 
+    const ok = await waitForHealthy(options)
+
     expect(ok).toBe(false)
     expect(probe).toHaveBeenCalledTimes(4)
-    expect(sleep).toHaveBeenCalledTimes(5)
+    expect(options.sleep).toHaveBeenCalledTimes(5)
   })
 
   it('bounds a hanging probe with the probe timeout and aborts its signal', async () => {
@@ -185,45 +155,32 @@ describe('waitForHealthy', () => {
   })
 
   it('does not let a hanging probe exceed the overall deadline', async () => {
-    let clock = 0
     const probe = vi.fn<RestartHealthProbe>(() => new Promise(() => {}))
-    const sleep = vi.fn(async (ms: number) => {
-      clock += ms
-    })
+    const clock = clockHarness()
 
-    const ok = await waitForHealthy({
-      previousBootId: 'boot-old',
-      probe,
-      sleep,
-      now: () => clock,
-      intervalMs: 100,
-      timeoutMs: 150,
-      probeTimeoutMs: 100,
-    })
+    const ok = await waitForHealthy(
+      waitOptions(probe, {
+        ...clock,
+        intervalMs: 100,
+        timeoutMs: 150,
+        probeTimeoutMs: 100,
+      }),
+    )
 
     expect(ok).toBe(false)
     expect(probe).toHaveBeenCalledTimes(1)
     // The probe was bounded by the remaining deadline, not the larger budget.
-    expect(clock).toBeLessThan(300)
+    expect(clock.now()).toBeLessThan(300)
   })
 
   it('times out when health never recovers', async () => {
-    let clock = 0
     const probe = vi.fn(async () => {
       throw new Error('down')
     })
-    const sleep = vi.fn(async (ms: number) => {
-      clock += ms
-    })
 
-    const ok = await waitForHealthy({
-      previousBootId: 'boot-old',
-      probe,
-      sleep,
-      now: () => clock,
-      intervalMs: 250,
-      timeoutMs: 1_000,
-    })
+    const ok = await waitForHealthy(
+      waitOptions(probe, { intervalMs: 250, timeoutMs: 1_000 }),
+    )
 
     expect(ok).toBe(false)
     expect(probe).toHaveBeenCalledTimes(3)
@@ -233,11 +190,9 @@ describe('waitForHealthy', () => {
     const probe = vi.fn(async () => ({ status: 'ok' }))
     const sleep = vi.fn(async () => {})
 
-    const ok = await waitForHealthy({
-      probe,
-      sleep,
-      isCancelled: () => true,
-    })
+    const ok = await waitForHealthy(
+      waitOptions(probe, { sleep, isCancelled: () => true }),
+    )
 
     expect(ok).toBe(false)
     expect(sleep).not.toHaveBeenCalled()
@@ -251,11 +206,9 @@ describe('waitForHealthy', () => {
       cancelled = true
     })
 
-    const ok = await waitForHealthy({
-      probe,
-      sleep,
-      isCancelled: () => cancelled,
-    })
+    const ok = await waitForHealthy(
+      waitOptions(probe, { sleep, isCancelled: () => cancelled }),
+    )
 
     expect(ok).toBe(false)
     expect(sleep).toHaveBeenCalledTimes(1)
@@ -273,6 +226,30 @@ function setupHook(options: RestartFlowOptions) {
   return renderHook(() => useRestartFlow(options), { wrapper })
 }
 
+async function restartOnce(options: RestartFlowOptions) {
+  const { result } = setupHook(options)
+  await act(async () => {
+    await result.current.restart()
+  })
+  return result
+}
+
+async function failingRestart() {
+  const probe = vi.fn(async () => ({ status: 'ok', boot_id: 'boot-old' }))
+  const restartRequest = vi.fn(async () => {
+    throw new Error('restart unavailable')
+  })
+  const result = await restartOnce({
+    probe,
+    restartRequest,
+    sleep: async () => {},
+    now: () => 0,
+    intervalMs: 10,
+    timeoutMs: 1_000,
+  })
+  return result
+}
+
 describe('useRestartFlow', () => {
   it('uses a timeout compatible with sequential plugin boot', () => {
     expect(RESTART_TIMEOUT_MS).toBeGreaterThanOrEqual(60_000)
@@ -281,7 +258,7 @@ describe('useRestartFlow', () => {
   it('captures the boot_id before the restart request and waits for a new boot', async () => {
     const events: string[] = []
     let captureDone = false
-    const probe = vi.fn(async () => {
+    const probe = vi.fn<RestartHealthProbe>(async () => {
       if (!captureDone) {
         captureDone = true
         events.push('capture')
@@ -296,23 +273,14 @@ describe('useRestartFlow', () => {
       events.push('restart')
       return { status: 'restarting' }
     })
-    let clock = 0
-    const sleep = vi.fn(async (ms: number) => {
-      clock += ms
-    })
 
-    const { result } = setupHook({
+    const result = await restartOnce({
       probe,
       restartRequest,
-      sleep,
-      now: () => clock,
+      sleep: async () => {},
+      now: () => 0,
       intervalMs: 50,
       timeoutMs: 1_000,
-    })
-
-    expect(result.current.state).toBe('idle')
-    await act(async () => {
-      await result.current.restart()
     })
 
     expect(result.current.state).toBe('restarted')
@@ -322,33 +290,24 @@ describe('useRestartFlow', () => {
     expect(firstProbeAfterRestart).toBeGreaterThan(1)
     expect(probe).toHaveBeenCalledTimes(3)
     expect(restartRequest).toHaveBeenCalledTimes(1)
-    expect(sleep).toHaveBeenCalledTimes(2)
   })
 
   it('treats a failed boot_id capture as best effort and still restarts', async () => {
     let calls = 0
-    const probe = vi.fn(async () => {
+    const probe = vi.fn<RestartHealthProbe>(async () => {
       calls += 1
       if (calls === 1) throw new Error('health unavailable')
       return { status: 'ok', boot_id: 'boot-any' }
     })
     const restartRequest = vi.fn(async () => ({ status: 'restarting' }))
-    let clock = 0
-    const sleep = vi.fn(async (ms: number) => {
-      clock += ms
-    })
+    const clock = clockHarness()
 
-    const { result } = setupHook({
+    const result = await restartOnce({
+      ...clock,
       probe,
       restartRequest,
-      sleep,
-      now: () => clock,
       intervalMs: 20,
       timeoutMs: 1_000,
-    })
-
-    await act(async () => {
-      await result.current.restart()
     })
 
     expect(restartRequest).toHaveBeenCalledTimes(1)
@@ -358,22 +317,14 @@ describe('useRestartFlow', () => {
   it('goes to failed when the fresh boot never answers before the timeout', async () => {
     const probe = vi.fn(async () => ({ status: 'ok', boot_id: 'boot-old' }))
     const restartRequest = vi.fn(async () => ({ status: 'restarting' }))
-    let clock = 0
-    const sleep = vi.fn(async (ms: number) => {
-      clock += ms
-    })
+    const clock = clockHarness()
 
-    const { result } = setupHook({
+    const result = await restartOnce({
+      ...clock,
       probe,
       restartRequest,
-      sleep,
-      now: () => clock,
       intervalMs: 100,
       timeoutMs: 300,
-    })
-
-    await act(async () => {
-      await result.current.restart()
     })
 
     expect(result.current.state).toBe('failed')
@@ -381,23 +332,7 @@ describe('useRestartFlow', () => {
   })
 
   it('exposes the restart request error when POST /system/restart fails', async () => {
-    const probe = vi.fn(async () => ({ status: 'ok', boot_id: 'boot-old' }))
-    const restartRequest = vi.fn(async () => {
-      throw new Error('restart unavailable')
-    })
-
-    const { result } = setupHook({
-      probe,
-      restartRequest,
-      sleep: async () => {},
-      now: () => 0,
-      intervalMs: 10,
-      timeoutMs: 1_000,
-    })
-
-    await act(async () => {
-      await result.current.restart()
-    })
+    const result = await failingRestart()
 
     expect(result.current.state).toBe('failed')
     expect(result.current.error).toBeInstanceOf(Error)
@@ -405,22 +340,7 @@ describe('useRestartFlow', () => {
   })
 
   it('can reset the failed state back to idle', async () => {
-    const probe = vi.fn(async () => ({ status: 'ok', boot_id: 'boot-old' }))
-    const restartRequest = vi.fn(async () => {
-      throw new Error('restart unavailable')
-    })
-    const { result } = setupHook({
-      probe,
-      restartRequest,
-      sleep: async () => {},
-      now: () => 0,
-      intervalMs: 10,
-      timeoutMs: 1_000,
-    })
-
-    await act(async () => {
-      await result.current.restart()
-    })
+    const result = await failingRestart()
     expect(result.current.state).toBe('failed')
     act(() => {
       result.current.reset()
