@@ -39,6 +39,21 @@ the `Entity`/`extension_data`. Providers are pluggable and declared by
 - **Vision (multi-vertical):** TVDB, IMVDB (music videos), MusicBrainz (music),
   ScreenScraper (games), fanart.tv (art) and others — each one as a provider.
 
+### Provider plugins (opt-in)
+
+A provider can also run outside the process as a JSON-RPC 2.0 stdio plugin: the
+binary bundles the TMDB plugin as the subcommand `mymediadb plugin tmdb` and the
+flag `MYMEDIADB_TMDB_PLUGIN=1` selects it. The default stays the in-process
+client; the fake-provider mode is untouched. With the flag on, the same plugin
+host serves the search registry **and** the codec registry of ADR-0024, so parse
+of cached payloads (`MapearDetalhe`, `Similares`, `TvdbIDDoDetalheSerie`) travels
+through the plugin too; if the child cannot answer, the pure parse methods fall
+back to the in-process client so cached data stays readable (ADR-0024). The
+capability manifest is exchanged at `initialize`, the credential is pushed with
+`configure` on every change (secrets only over the pipe, never argv/env/logs),
+and the child is closed on every boot exit path. See
+[ADR-0061](adr/0061-a-provider-can-run-as-a-bundled-stdio-plugin.md).
+
 ## The search term
 
 What the app sends to the provider is not the raw title of the item: it is a list of

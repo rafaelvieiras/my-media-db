@@ -19,18 +19,32 @@ import (
 )
 
 type stubProvider struct {
-	closed   int
-	closeErr error
+	closed    int
+	closeErr  error
+	name      string
+	mapCalls  int
+	mapResult map[string]any
 }
 
-func (*stubProvider) Nome() string { return "tmdb" }
+func (s *stubProvider) Nome() string {
+	if s.name != "" {
+		return s.name
+	}
+	return "tmdb"
+}
 func (*stubProvider) Buscar(context.Context, string, string, string) ([]provider.ResultadoExterno, error) {
 	return nil, nil
 }
 func (*stubProvider) BuscarDetalhe(context.Context, string, string, []string) (json.RawMessage, error) {
 	return nil, nil
 }
-func (*stubProvider) MapearDetalhe(json.RawMessage) (map[string]any, error) { return nil, nil }
+func (s *stubProvider) MapearDetalhe(json.RawMessage) (map[string]any, error) {
+	s.mapCalls++
+	if s.mapResult != nil {
+		return s.mapResult, nil
+	}
+	return nil, nil
+}
 func (s *stubProvider) Close() error {
 	s.closed++
 	return s.closeErr
