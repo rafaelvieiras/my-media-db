@@ -285,15 +285,17 @@ func opcoesServer(database *db.DB) ([]server.Option, providerCloser, error) {
 // caller owns the child lifecycle, and closes it itself when a later boot step
 // fails after the provider was created.
 func montarOpcoesServer(database *db.DB, provedores provedoresBuilder) ([]server.Option, providerCloser, error) {
-	searchOpts, pluginCloser, err := opcoesBusca(database, provedores)
+	search, err := buildSearchOptions(database, provedores)
 	if err != nil {
+		closeProviderCloser(search.closer)
 		return nil, nil, err
 	}
+	pluginCloser := search.closer
 	fail := func(err error) ([]server.Option, providerCloser, error) {
 		closeProviderCloser(pluginCloser)
 		return nil, nil, err
 	}
-	opts := searchOpts
+	opts := search.options
 
 	// Foundation of integrations configurable through the UI/database
 	// (ADR-0023): registers the field schema of every provider that takes a
@@ -314,12 +316,15 @@ func montarOpcoesServer(database *db.DB, provedores provedoresBuilder) ([]server
 	// CODEC registry (ADR-0024): always populated, regardless of credential, it
 	// only enables the capability of INTERPRETING an already cached payload
 	// (never a live search), so that cataloged data survives the absence or
-	// revocation of a key. OUTSIDE fake mode (E2E): there the search registry
+	// revocation of a key. It REUSES the instances already registered for
+	// search: with MYMEDIADB_TMDB_PLUGIN=1 the parse path then travels through
+	// the same plugin host (one child, one live config) instead of a second
+	// TMDB implementation. OUTSIDE fake mode (E2E): there the search registry
 	// (fake.New, in opcoesBusca) already answers for "tmdb" on its own --
 	// registering the real tmdb codec here as well would make codecPara
 	// prioritize it over the fake and break the parsing of the fixtures.
 	if os.Getenv("MYMEDIADB_FAKE_PROVIDER") != "1" {
-		opts = append(opts, server.WithCodecRegistry(provedoresConhecidos()...))
+		opts = append(opts, server.WithCodecRegistry(codecProviders(search.providers)...))
 	}
 
 	dir, err := resolveAssetsDir()
@@ -380,8 +385,9 @@ func montarOpcoesServer(database *db.DB, provedores provedoresBuilder) ([]server
 // - TMDB: MYMEDIADB_TMDB_TOKEN (Read Access Token v4, preferred) or MYMEDIADB_TMDB_API_KEY (v3).
 // - TheTVDB: MYMEDIADB_TTDB_API_KEY (project apikey, v4 login).
 //
-// With NO credential at all, it registers no provider (external search off — not an error;
-// enrich/import are off too). It NEVER logs the credential value, only on/off.
+// Providers are registered UNCONDITIONALLY since ADR-0056 (a missing credential makes
+// them answer "nothing", it does not remove them), so the empty-registry branch here
+// only protects a custom builder. It NEVER logs the credential value, only on/off.
 //
 // MYMEDIADB_TMDB_PLUGIN=1 swaps only the TMDB implementation for the bundled plugin
 // subprocess; the name "tmdb", the priority order, the integration descriptor and the
@@ -391,27 +397,33 @@ func montarOpcoesServer(database *db.DB, provedores provedoresBuilder) ([]server
 // provider, EXCLUSIVELY: the binary runs the whole flow with no real source and no
 // secret, for the E2E tests (Layer 2) and manual inspection. The images come from
 // MYMEDIADB_FAKE_IMAGE_BASE (a fixtures server); empty => no poster.
-func opcoesBusca(database *db.DB, provedores provedoresBuilder) ([]server.Option, providerCloser, error) {
+func buildSearchOptions(database *db.DB, provedores provedoresBuilder) (searchOptions, error) {
 	if os.Getenv("MYMEDIADB_FAKE_PROVIDER") == "1" {
 		log.Printf("mymediadb: PROVIDER FAKE de fixtures habilitado (E2E; sem fonte real)")
 		// The music fake runs alongside the movie/series fake under
 		// Nome()="musicbrainz" — the same fixed data source that
 		// internal/e2e uses in Layer 1, now also reachable from the real
 		// binary that Layer 2 (Playwright) drives.
-		return []server.Option{server.WithSearchProvider(
+		return searchOptions{options: []server.Option{server.WithSearchProvider(
 			fake.New(os.Getenv("MYMEDIADB_FAKE_IMAGE_BASE")),
 			fake.NewMusicbrainz(),
-		)}, nil, nil
+		)}}, nil
 	}
 	provs, pluginCloser, err := provedores(context.Background(), integration.NovoResolver(database))
 	if err != nil {
-		return nil, nil, err
+		// The builder may have opened a child before failing: hand the closer
+		// back so the caller reaps it.
+		return searchOptions{closer: pluginCloser}, err
 	}
 	if len(provs) == 0 {
 		log.Printf("mymediadb: busca externa desabilitada (sem credencial)")
-		return nil, pluginCloser, nil
+		return searchOptions{closer: pluginCloser}, nil
 	}
-	return []server.Option{server.WithSearchProvider(provs...)}, pluginCloser, nil
+	return searchOptions{
+		providers: provs,
+		options:   []server.Option{server.WithSearchProvider(provs...)},
+		closer:    pluginCloser,
+	}, nil
 }
 
 // tmdbPluginEnabled reports whether TMDB is served by the bundled plugin
@@ -494,6 +506,15 @@ type providerCloser interface {
 // provedoresBuilder builds the real providers and returns the optional closer
 // for any child process they own.
 type provedoresBuilder func(context.Context, *integration.Resolver) ([]provider.Provider, providerCloser, error)
+
+// searchOptions is the assembled external-source setup: the providers created, the
+// server option that registers them for search, and the optional closer of a plugin
+// child (nil in-process).
+type searchOptions struct {
+	providers []provider.Provider
+	options   []server.Option
+	closer    providerCloser
+}
 
 // closeProviderCloser closes the plugin child when one was opened, logging a
 // failure without overriding the caller's outcome. nil is a no-op and
@@ -619,18 +640,48 @@ func provedoresReais(ctx context.Context, resolver *integration.Resolver) ([]pro
 	return provs, pluginCloser, nil
 }
 
-// provedoresConhecidos builds ALL the providers the binary knows how to
-// interpret (tmdb/tvdb/fanarttv), with an EMPTY credential, INDEPENDENT of any
-// configured key -- used only for the PARSE capability of an already cached
-// payload (MapearDetalhe/Similares/TvdbCruzadoProvider), never for a live
-// search. Registering them always guarantees that already cataloged data
-// survives the absence or revocation of a credential (ADR-0024).
-func provedoresConhecidos() []provider.Provider {
-	return []provider.Provider{
-		tmdb.New(tmdb.Credencial{}, nil, ""),
-		tvdb.New(tvdb.Credencial{}, nil, ""),
-		fanarttv.New(fanarttv.Credencial{}, nil, ""),
+// codecProviders builds the codec registry (ADR-0024): the providers used ONLY
+// for the PARSE capability of an already cached payload
+// (MapearDetalhe/Similares/TvdbCruzadoProvider), never for a live search. A
+// provider ALREADY registered for search is reused as the same instance, so with
+// MYMEDIADB_TMDB_PLUGIN=1 the parse path travels through the same plugin host as
+// every other TMDB call (one child, one live config); with the default
+// in-process client nothing changes. A plugin-backed TMDB is wrapped in
+// parseFallback so a dead child never makes cached data unreadable (ADR-0061).
+// Any name still missing gets an in-process instance with an EMPTY credential, so
+// the registry is always populated regardless of configured keys and already
+// cataloged data survives the absence or revocation of a credential.
+func codecProviders(registered []provider.Provider) []provider.Provider {
+	// Last registration wins, matching provider.Registry.Registrar.
+	byName := make(map[string]provider.Provider, len(registered))
+	for _, p := range registered {
+		if p == nil {
+			continue
+		}
+		byName[p.Nome()] = p
 	}
+	known := []struct {
+		name  string
+		build func() provider.Provider
+	}{
+		{"tmdb", func() provider.Provider { return tmdb.New(tmdb.Credencial{}, nil, "") }},
+		{"tvdb", func() provider.Provider { return tvdb.New(tvdb.Credencial{}, nil, "") }},
+		{"fanarttv", func() provider.Provider { return fanarttv.New(fanarttv.Credencial{}, nil, "") }},
+	}
+	out := make([]provider.Provider, 0, len(known))
+	for _, k := range known {
+		if p, ok := byName[k.name]; ok {
+			if k.name == "tmdb" {
+				if _, isPlugin := p.(pluginhost.Host); isPlugin {
+					p = newParseFallback(p, k.build())
+				}
+			}
+			out = append(out, p)
+			continue
+		}
+		out = append(out, k.build())
+	}
+	return out
 }
 
 // resolveAssetsDir determines the image cache directory: the env
