@@ -24,6 +24,8 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net/url"
+	"strings"
 	"sync"
 
 	"github.com/rafaelvieiras/my-media-db/internal/plugin"
@@ -142,6 +144,18 @@ func parseConfig(raw json.RawMessage) (tmdb.Credencial, error) {
 	if !hasToken && !hasAPIKey {
 		return tmdb.Credencial{}, configError("missing credential in configuration")
 	}
+	// JSON null unmarshals into a string as "" without an error; reject it so
+	// {"token":null} is a config_error instead of being mistaken for an
+	// explicit empty credential (which ADR-0056 accepts as unconfigured).
+	for _, field := range []string{"token", "api_key"} {
+		value, ok := fields[field]
+		if !ok {
+			continue
+		}
+		if string(bytes.TrimSpace(value)) == "null" {
+			return tmdb.Credencial{}, configError("invalid configuration: " + field + " must be a string")
+		}
+	}
 	var cfg Config
 	if err := json.Unmarshal(raw, &cfg); err != nil {
 		return tmdb.Credencial{}, configError("invalid configuration: " + err.Error())
@@ -156,20 +170,53 @@ func decodeParams(params json.RawMessage, dst any) error {
 	return nil
 }
 
+// redactionMarker replaces configured credential values leaked into messages
+// sent over the wire.
+const redactionMarker = "***"
+
+// redactCredentials removes the configured credential values (and their
+// URL-encoded forms, since the v3 api_key travels in the query string and
+// transport errors embed the full URL) from a message before it crosses the
+// plugin boundary. Empty values are ignored.
+func redactCredentials(message string, secrets ...string) string {
+	for _, secret := range secrets {
+		if secret == "" {
+			continue
+		}
+		message = strings.ReplaceAll(message, secret, redactionMarker)
+		if escaped := url.QueryEscape(secret); escaped != secret {
+			message = strings.ReplaceAll(message, escaped, redactionMarker)
+		}
+	}
+	return message
+}
+
+// redactCredentials scrubs the handler's currently configured credential from
+// message. The credential is guarded by credMu like every other read.
+func (h *Handler) redactCredentials(message string) string {
+	h.credMu.RLock()
+	cred := h.cred
+	h.credMu.RUnlock()
+	return redactCredentials(message, cred.Token, cred.APIKey)
+}
+
 // mapProviderError translates a tmdb.Client error into the wire error codes:
 // provider.ErrNaoEncontrado becomes CodeNotFound (the host turns it back into
 // provider.ErrNaoEncontrado) and every other failure becomes CodeProviderError
-// with a stable machine-readable code in Data.
-func mapProviderError(err error) error {
+// with a stable machine-readable code in Data. The configured credential
+// values are redacted from the message before it is sent to the host, because
+// transport errors can embed the request URL (with api_key in the query).
+func (h *Handler) mapProviderError(err error) error {
 	if err == nil {
 		return nil
 	}
+	message := h.redactCredentials(err.Error())
 	if errors.Is(err, provider.ErrNaoEncontrado) {
-		return &plugin.Error{Code: pluginwire.CodeNotFound, Message: err.Error()}
+		return &plugin.Error{Code: pluginwire.CodeNotFound, Message: message}
 	}
 	data, _ := json.Marshal(pluginwire.ProviderErrorData{
 		Code:    providerErrorCode(err),
-		Message: err.Error(),
+		Message: message,
 	})
 	return &plugin.Error{
 		Code:    pluginwire.CodeProviderError,
@@ -200,7 +247,7 @@ func (h *Handler) Handle(ctx context.Context, method string, params json.RawMess
 		}
 		out, err := h.client.Buscar(ctx, p.Query, p.Type, p.Lang)
 		if err != nil {
-			return nil, mapProviderError(err)
+			return nil, h.mapProviderError(err)
 		}
 		return pluginwire.ResultsFromProvider(out), nil
 
@@ -211,7 +258,7 @@ func (h *Handler) Handle(ctx context.Context, method string, params json.RawMess
 		}
 		payload, err := h.client.BuscarDetalhe(ctx, p.SourceID, p.Type, p.Langs)
 		if err != nil {
-			return nil, mapProviderError(err)
+			return nil, h.mapProviderError(err)
 		}
 		return pluginwire.DetailPayload{Payload: payload}, nil
 
@@ -231,7 +278,7 @@ func (h *Handler) Handle(ctx context.Context, method string, params json.RawMess
 		}
 		out, err := h.client.BuscarColecao(ctx, p.ID, p.Lang)
 		if err != nil {
-			return nil, mapProviderError(err)
+			return nil, h.mapProviderError(err)
 		}
 		return pluginwire.CollectionFromProvider(out), nil
 
@@ -242,7 +289,7 @@ func (h *Handler) Handle(ctx context.Context, method string, params json.RawMess
 		}
 		out, err := h.client.BuscarTitulosAlternativos(ctx, p.Type, p.SourceID)
 		if err != nil {
-			return nil, mapProviderError(err)
+			return nil, h.mapProviderError(err)
 		}
 		return out, nil
 
@@ -253,7 +300,7 @@ func (h *Handler) Handle(ctx context.Context, method string, params json.RawMess
 		}
 		out, err := h.client.BuscarSerieArvore(ctx, p.SourceID, p.Langs)
 		if err != nil {
-			return nil, mapProviderError(err)
+			return nil, h.mapProviderError(err)
 		}
 		return pluginwire.SeriesTreeFromProvider(out), nil
 
@@ -264,7 +311,7 @@ func (h *Handler) Handle(ctx context.Context, method string, params json.RawMess
 		}
 		out, ok, err := h.client.BuscarSerieDetalheRico(ctx, p.TvdbID, p.Langs)
 		if err != nil {
-			return nil, mapProviderError(err)
+			return nil, h.mapProviderError(err)
 		}
 		return pluginwire.SeriesRichResult{Canonical: out, OK: ok}, nil
 
@@ -298,7 +345,7 @@ func (h *Handler) Handle(ctx context.Context, method string, params json.RawMess
 		}
 		out, err := h.client.BuscarFilmografia(ctx, p.SourceID, p.Lang)
 		if err != nil {
-			return nil, mapProviderError(err)
+			return nil, h.mapProviderError(err)
 		}
 		return pluginwire.CreditsFromProvider(out), nil
 
@@ -309,7 +356,7 @@ func (h *Handler) Handle(ctx context.Context, method string, params json.RawMess
 		}
 		out, err := h.client.ResolverID(ctx, p.Reference.ToProvider(), p.Lang)
 		if err != nil {
-			return nil, mapProviderError(err)
+			return nil, h.mapProviderError(err)
 		}
 		return pluginwire.ResultsFromProvider(out), nil
 
@@ -328,7 +375,7 @@ func (h *Handler) cached(method string, payload json.RawMessage, compute func() 
 	}
 	value, err := compute()
 	if err != nil {
-		return nil, mapProviderError(err)
+		return nil, h.mapProviderError(err)
 	}
 	h.cache.put(key, value)
 	return value, nil

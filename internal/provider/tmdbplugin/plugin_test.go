@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -435,9 +436,25 @@ func TestHandlerErrorMapping(t *testing.T) {
 
 func TestConfigureRejectsMissingCredential(t *testing.T) {
 	h := NewHandler(nil)
-	for _, raw := range []string{``, `{}`, `null`, `{"other":"value"}`, `not-json`, `{"token":123}`, `[]`} {
+	for _, raw := range []string{``, `{}`, `null`, `{"other":"value"}`, `not-json`, `{"token":123}`, `[]`, `"token"`, `42`} {
 		err := h.Configure(json.RawMessage(raw))
 		wireError(t, err, pluginwire.CodeConfigError)
+	}
+}
+
+func TestConfigureRejectsNullCredentialFields(t *testing.T) {
+	for _, raw := range []string{
+		`{"token":null,"api_key":null}`,
+		`{"token":null,"api_key":""}`,
+		`{"token":"tok","api_key":null}`,
+		`{"token":null}`,
+		`{"api_key": null}`,
+	} {
+		t.Run(raw, func(t *testing.T) {
+			h := NewHandler(nil)
+			err := h.Configure(json.RawMessage(raw))
+			wireError(t, err, pluginwire.CodeConfigError)
+		})
 	}
 }
 
@@ -544,4 +561,96 @@ func TestHandlerCachesPurePayloadsByMethodAndPayload(t *testing.T) {
 	if h.cache.len() != 3 {
 		t.Errorf("cache len = %d, want 3 (one entry per method+payload)", h.cache.len())
 	}
+}
+
+type failingTransport struct {
+	fail func(*http.Request) error
+}
+
+func (t failingTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	return nil, t.fail(r)
+}
+
+func TestHandlerRedactsCredentialFromProviderError(t *testing.T) {
+	t.Run("api_key embedded in the request URL", func(t *testing.T) {
+		const apiKey = "v3-super-secret-api-key"
+		client := tmdb.New(tmdb.Credencial{}, &http.Client{
+			Transport: failingTransport{fail: func(r *http.Request) error {
+				return fmt.Errorf("Get %q: dial tcp 127.0.0.1:1: connect: connection refused", r.URL.String())
+			}},
+		}, "https://api.themoviedb.org/3")
+		h := NewHandler(client)
+		if err := h.Configure(json.RawMessage(`{"token":"","api_key":"` + apiKey + `"}`)); err != nil {
+			t.Fatalf("Configure: %v", err)
+		}
+
+		_, err := h.Handle(context.Background(), pluginwire.MethodSearch, mustParams(t, pluginwire.SearchParams{Query: "Matrix"}))
+		pe := wireError(t, err, pluginwire.CodeProviderError)
+		var data pluginwire.ProviderErrorData
+		if err := json.Unmarshal(pe.Data, &data); err != nil {
+			t.Fatalf("provider error data: %v", err)
+		}
+		if data.Code != "tmdb_error" {
+			t.Errorf("provider error code = %q, want tmdb_error", data.Code)
+		}
+		if strings.Contains(data.Message, apiKey) {
+			t.Errorf("provider error message leaked the api_key: %q", data.Message)
+		}
+		if !strings.Contains(data.Message, redactionMarker) {
+			t.Errorf("provider error message = %q, want %q marker", data.Message, redactionMarker)
+		}
+	})
+
+	t.Run("token embedded in the transport error", func(t *testing.T) {
+		const token = "v4-super-secret-token"
+		client := tmdb.New(tmdb.Credencial{}, &http.Client{
+			Transport: failingTransport{fail: func(r *http.Request) error {
+				return fmt.Errorf("transport failed with Authorization %s: connection reset", r.Header.Get("Authorization"))
+			}},
+		}, "https://api.themoviedb.org/3")
+		h := NewHandler(client)
+		if err := h.Configure(json.RawMessage(`{"token":"` + token + `","api_key":""}`)); err != nil {
+			t.Fatalf("Configure: %v", err)
+		}
+
+		_, err := h.Handle(context.Background(), pluginwire.MethodSearch, mustParams(t, pluginwire.SearchParams{Query: "Matrix"}))
+		pe := wireError(t, err, pluginwire.CodeProviderError)
+		var data pluginwire.ProviderErrorData
+		if err := json.Unmarshal(pe.Data, &data); err != nil {
+			t.Fatalf("provider error data: %v", err)
+		}
+		if data.Code != "tmdb_error" {
+			t.Errorf("provider error code = %q, want tmdb_error", data.Code)
+		}
+		if strings.Contains(data.Message, token) || strings.Contains(pe.Message, token) {
+			t.Errorf("provider error leaked the token: message=%q outer=%q", data.Message, pe.Message)
+		}
+		if !strings.Contains(data.Message, redactionMarker) {
+			t.Errorf("provider error message = %q, want %q marker", data.Message, redactionMarker)
+		}
+	})
+
+	t.Run("URL-encoded api_key in the request URL", func(t *testing.T) {
+		const apiKey = "v3/key+with special"
+		client := tmdb.New(tmdb.Credencial{}, &http.Client{
+			Transport: failingTransport{fail: func(r *http.Request) error {
+				return fmt.Errorf("Get %q: dial tcp: refused", r.URL.String())
+			}},
+		}, "https://api.themoviedb.org/3")
+		h := NewHandler(client)
+		if err := h.Configure(json.RawMessage(`{"token":"","api_key":"v3/key+with special"}`)); err != nil {
+			t.Fatalf("Configure: %v", err)
+		}
+
+		_, err := h.Handle(context.Background(), pluginwire.MethodSearch, mustParams(t, pluginwire.SearchParams{Query: "Matrix"}))
+		pe := wireError(t, err, pluginwire.CodeProviderError)
+		var data pluginwire.ProviderErrorData
+		if err := json.Unmarshal(pe.Data, &data); err != nil {
+			t.Fatalf("provider error data: %v", err)
+		}
+		if strings.Contains(strings.ReplaceAll(data.Message, " ", ""), strings.ReplaceAll(apiKey, " ", "")) ||
+			strings.Contains(data.Message, "v3%2Fkey%2Bwith+special") {
+			t.Errorf("provider error message leaked the encoded api_key: %q", data.Message)
+		}
+	})
 }
