@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { Link, useParams } from '@tanstack/react-router'
+import { Link, Navigate, useParams } from '@tanstack/react-router'
 import { ArrowLeft } from 'lucide-react'
 import { ErrorState, LoadingState } from '@/components/query-states'
 import { IntegrationForm } from '@/components/integration-form'
@@ -12,8 +12,20 @@ import { ScreenHeader } from '@/components/screen-header'
 // slug) lands on the same `ErrorState` as any other failure — the
 // pt-BR message comes from the backend envelope ("integração desconhecida").
 export function IntegrationDetailScreen() {
-  const t = useT()
   const { slug } = useParams({ from: '/dashboard/integrations/$slug' })
+  // ADR-0062: the bundled TMDB provider is now a plugin; its config lives at
+  // `/dashboard/plugins/tmdb` (same fields and storage). Old links redirect
+  // there instead of rendering the legacy form.
+  if (slug === 'tmdb') {
+    return (
+      <Navigate to="/dashboard/plugins/$id" params={{ id: 'tmdb' }} replace />
+    )
+  }
+  return <IntegrationDetail slug={slug} />
+}
+
+function IntegrationDetail({ slug }: { slug: string }) {
+  const t = useT()
   const { data, isPending, isError, error, refetch } = useQuery(
     integrationDetailQueryOptions(slug),
   )

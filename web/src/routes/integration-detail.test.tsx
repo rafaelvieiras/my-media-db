@@ -18,18 +18,39 @@ vi.mock('@/lib/use-unsaved-guard', () => ({ useUnsavedGuard: vi.fn() }))
 const spies = vi.hoisted(() => ({
   navigate: vi.fn(),
   back: vi.fn(),
-  params: { slug: 'tmdb' } as Record<string, string>,
+  params: { slug: 'tvdb' } as Record<string, string>,
 }))
 
 vi.mock('@tanstack/react-router', async () => {
   const { routerMock } = await import('@/test/detail-harness')
-  return routerMock(spies)
+  const base = await routerMock(spies)
+  return {
+    ...base,
+    // The TMDB slug redirects to the Plugins detail screen (ADR-0062): the
+    // mock records the destination and the replace flag.
+    Navigate: ({
+      to,
+      params,
+      replace,
+    }: {
+      to?: string
+      params?: Record<string, string>
+      replace?: boolean
+    }) => (
+      <div
+        data-testid="navigate-redirect"
+        data-to={to}
+        data-params={JSON.stringify(params)}
+        data-replace={String(Boolean(replace))}
+      />
+    ),
+  }
 })
 
 function detalhe(over: Partial<IntegrationDetail> = {}): IntegrationDetail {
   return {
-    slug: 'tmdb',
-    nome: 'TMDB',
+    slug: 'tvdb',
+    nome: 'TVDB',
     descricao: 'The Movie Database.',
     campos: [
       {
@@ -64,7 +85,7 @@ function fetchRouter(opts: {
   return vi.fn(async (url: string, init?: RequestInit) => {
     const u = String(url)
     const method = init?.method ?? 'GET'
-    if (u === '/api/v1/integrations/tmdb' && method === 'GET') {
+    if (u === '/api/v1/integrations/tvdb' && method === 'GET') {
       if (opts.getErro) {
         return erroJson(
           opts.getErro.status,
@@ -74,7 +95,7 @@ function fetchRouter(opts: {
       }
       return okJson(atual)
     }
-    if (u === '/api/v1/integrations/tmdb' && method === 'PUT') {
+    if (u === '/api/v1/integrations/tvdb' && method === 'PUT') {
       const body = JSON.parse(String(init?.body))
       if (opts.putResposta) {
         return opts.putResposta(body)
@@ -103,20 +124,34 @@ const BOTAO_SALVAR = /^(Save|Salvar)$/
 afterEach(() => {
   vi.restoreAllMocks()
   spies.navigate.mockReset()
-  spies.params = { slug: 'tmdb' }
+  spies.params = { slug: 'tvdb' }
 })
 
 describe('IntegrationDetailScreen', () => {
-  it('shows the heading/description and the 2 TMDB fields', async () => {
+  it('shows the heading/description and the 2 fields', async () => {
     vi.stubGlobal('fetch', fetchRouter({}))
     renderWithClient(<IntegrationDetailScreen />)
 
     expect(
-      await screen.findByRole('heading', { level: 1, name: 'TMDB' }),
+      await screen.findByRole('heading', { level: 1, name: 'TVDB' }),
     ).toBeInTheDocument()
     expect(screen.getByText('The Movie Database.')).toBeInTheDocument()
     expect(screen.getByLabelText('Read Access Token (v4)')).toBeInTheDocument()
     expect(screen.getByLabelText('API Key (v3)')).toBeInTheDocument()
+  })
+
+  it('slug tmdb redirects to /dashboard/plugins/tmdb with replace', async () => {
+    spies.params = { slug: 'tmdb' }
+    vi.stubGlobal('fetch', fetchRouter({}))
+    renderWithClient(<IntegrationDetailScreen />)
+
+    const redirect = await screen.findByTestId('navigate-redirect')
+    expect(redirect).toHaveAttribute('data-to', '/dashboard/plugins/$id')
+    expect(redirect).toHaveAttribute(
+      'data-params',
+      JSON.stringify({ id: 'tmdb' }),
+    )
+    expect(redirect).toHaveAttribute('data-replace', 'true')
   })
 
   it('loading state before the response', () => {

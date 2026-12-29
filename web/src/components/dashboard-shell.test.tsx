@@ -12,8 +12,8 @@ import {
 import { DashboardShell } from '@/components/dashboard-shell'
 
 // DashboardShell (later extended with the Webhook, Events without an
-// item and Integrations sections): sidebar of the administrative
-// area (Bibliotecas/Revisão/Órfãs/Jobs/Configurações/Integrações/
+// item and Plugins sections, ADR-0062): sidebar of the administrative
+// area (Bibliotecas/Revisão/Órfãs/Jobs/Configurações/Plugins/
 // Webhook/Eventos sem item/Saúde) + `<Outlet/>` for the active section. The highlight
 // of the active section (`aria-current="page"`) comes from the `activeProps` of the
 // `<Link>` of TanStack Router itself (the same mechanism as `AppHeader`) — it is not
@@ -29,7 +29,7 @@ const SECOES = [
   'orphans',
   'jobs',
   'settings',
-  'integrations',
+  'plugins',
   'webhook',
   'historico-orfaos',
   'health',
@@ -65,7 +65,7 @@ const ROTULOS = [
   'Orphans',
   'Jobs',
   'Settings',
-  'Integrations',
+  'Plugins',
   'Webhook',
   'Events without item',
   'Health',

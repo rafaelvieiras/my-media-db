@@ -213,6 +213,8 @@ export function CorpoComCarga<T>({
 export function ListaScreen<T>({
   title,
   subtitle,
+  actions,
+  banner,
   isPending,
   isError,
   error,
@@ -224,6 +226,8 @@ export function ListaScreen<T>({
 }: {
   title: string
   subtitle: string
+  actions?: ReactNode
+  banner?: ReactNode
   isPending: boolean
   isError: boolean
   error: unknown
@@ -240,7 +244,8 @@ export function ListaScreen<T>({
 }) {
   return (
     <main className="mx-auto max-w-4xl px-4 py-6">
-      <ScreenHeader title={title} subtitle={subtitle} />
+      <ScreenHeader title={title} subtitle={subtitle} actions={actions} />
+      {banner}
 
       {isPending ? (
         <LoadingState label={textos.loading} />

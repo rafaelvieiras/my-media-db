@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { queryOptions } from '@tanstack/react-query'
+import { queryOptions, type QueryClient } from '@tanstack/react-query'
 import {
   browseLibraryPath,
   getCollectionDetail,
@@ -23,6 +23,7 @@ import {
   listHistoricoOrfaos,
   getIntegration,
   getJellyfinWebhookToken,
+  getPlugin,
   getLanguageSettings,
   getRetroactiveEnrichmentSettings,
   getAutoMaterializeArtworkSettings,
@@ -45,6 +46,7 @@ import {
   listEntityTypes,
   listIntegrations,
   listLibrary,
+  listPlugins,
   searchMedia,
   type EntityListParams,
   type HistoricoOrfaoListParams,
@@ -227,6 +229,36 @@ export function integrationDetailQueryOptions(slug: string) {
     queryKey: ['integrations', slug],
     queryFn: () => getIntegration(slug),
   })
+}
+
+// Plugins management (ADR-0062): inventory of installed/discovered plugins for
+// `/dashboard/plugins`. Key `['plugins']` — the prefix also covers each detail
+// key, so one invalidation refreshes both the list and the open detail.
+export const pluginsQueryOptions = queryOptions({
+  queryKey: ['plugins'],
+  queryFn: listPlugins,
+})
+
+// Summary + config schema + effective values of ONE plugin. Key
+// `['plugins', id]` — under the list prefix above.
+export function pluginDetailQueryOptions(id: string) {
+  return queryOptions({
+    queryKey: ['plugins', id],
+    queryFn: () => getPlugin(id),
+  })
+}
+
+// Invalidation helpers of the plugin domain: `invalidatePlugins` drops the
+// list AND every detail (prefix match); `invalidatePlugin` drops one detail.
+export function invalidatePlugins(queryClient: QueryClient): Promise<void> {
+  return queryClient.invalidateQueries({ queryKey: ['plugins'] })
+}
+
+export function invalidatePlugin(
+  queryClient: QueryClient,
+  id: string,
+): Promise<void> {
+  return queryClient.invalidateQueries({ queryKey: ['plugins', id] })
 }
 
 // Config of CATALOGING completeness: single source for the admin

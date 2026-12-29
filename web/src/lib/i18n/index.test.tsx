@@ -17,6 +17,7 @@ import { jobs } from '@/lib/i18n/catalog/jobs'
 import { library } from '@/lib/i18n/catalog/library'
 import { media } from '@/lib/i18n/catalog/media'
 import { nav } from '@/lib/i18n/catalog/nav'
+import { plugins } from '@/lib/i18n/catalog/plugins'
 import { review } from '@/lib/i18n/catalog/review'
 import { settings } from '@/lib/i18n/catalog/settings'
 
@@ -27,6 +28,7 @@ import { settings } from '@/lib/i18n/catalog/settings'
 const DOMAINS = [
   ['common', common],
   ['nav', nav],
+  ['plugins', plugins],
   ['library', library],
   ['entity', entity],
   ['review', review],

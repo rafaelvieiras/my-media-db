@@ -7,6 +7,8 @@ import type { components } from '@/lib/api-types'
 // at runtime, the type check is the real value.
 type ResolvedEntity = components['schemas']['ResolvedEntity']
 type EntityList = components['schemas']['EntityList']
+type PluginDetail = components['schemas']['PluginDetail']
+type PluginListResult = components['schemas']['PluginListResult']
 
 describe('api-types gerado', () => {
   it('modela a entidade resolvida com o shape final', () => {
@@ -70,5 +72,41 @@ describe('api-types gerado', () => {
     }
     expect(page.items).toHaveLength(1)
     expect(page.total).toBe(1)
+  })
+
+  it('modela o contrato de plugins (ADR-0062)', () => {
+    const detail: PluginDetail = {
+      id: 'tmdb',
+      name: 'TMDB',
+      description: 'The Movie Database plugin.',
+      version: '2.0.0',
+      protocol: 1,
+      builtin: true,
+      installed: true,
+      enabled: true,
+      status: 'running',
+      configured: false,
+      restarts: 0,
+      capabilities: ['search'],
+      permissions: [{ name: 'secrets', description: 'Secrets', granted: true }],
+      config_fields: [
+        {
+          name: 'token',
+          label: 'Token',
+          type: 'secret',
+          required: false,
+          defined: true,
+          source: 'database',
+        },
+      ],
+      restart_required: false,
+    }
+    const list: PluginListResult = {
+      plugins: [detail],
+      restart_required: false,
+      plugins_dir: '/data/plugins',
+    }
+    expect(detail.status).toBe('running')
+    expect(list.plugins).toHaveLength(1)
   })
 })

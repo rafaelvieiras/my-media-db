@@ -31,6 +31,8 @@ import { PersonDetailScreen } from '@/routes/person-detail'
 import { SettingsScreen } from '@/routes/settings'
 import { IntegrationsListScreen } from '@/routes/integrations'
 import { IntegrationDetailScreen } from '@/routes/integration-detail'
+import { PluginsScreen } from '@/routes/plugins'
+import { PluginDetailScreen } from '@/routes/plugin-detail'
 import { WebhookScreen } from '@/routes/webhook'
 import { HistoricoOrfaosScreen } from '@/routes/historico-orfaos'
 import { JobsScreen } from '@/routes/jobs'
@@ -238,6 +240,21 @@ const dashboardIntegrationDetailRoute = createRoute({
   component: IntegrationDetailScreen,
 })
 
+// Plugins management (ADR-0062): `/dashboard/plugins` replaces integrations
+// as the home for plugin config; the legacy integrations screen remains for
+// the remaining in-process integrations.
+const dashboardPluginsRoute = createRoute({
+  getParentRoute: () => dashboardRoute,
+  path: '/plugins',
+  component: PluginsScreen,
+})
+
+const dashboardPluginDetailRoute = createRoute({
+  getParentRoute: () => dashboardRoute,
+  path: '/plugins/$id',
+  component: PluginDetailScreen,
+})
+
 // Jellyfin inbound webhook: generate/copy the webhook token.
 const dashboardWebhookRoute = createRoute({
   getParentRoute: () => dashboardRoute,
@@ -297,6 +314,8 @@ const routeTree = rootRoute.addChildren([
     dashboardSettingsRoute,
     dashboardIntegrationsRoute,
     dashboardIntegrationDetailRoute,
+    dashboardPluginsRoute,
+    dashboardPluginDetailRoute,
     dashboardWebhookRoute,
     dashboardHistoricoOrfaosRoute,
     dashboardJobsRoute,
