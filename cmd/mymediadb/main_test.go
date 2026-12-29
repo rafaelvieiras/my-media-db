@@ -34,7 +34,10 @@ func TestProvedoresReaisSempreRegistrados(t *testing.T) {
 	database := setupBancoTeste(t)
 	resolver := integration.NovoResolver(database)
 
-	provs := provedoresReais(context.Background(), resolver)
+	provs, err := provedoresReais(context.Background(), resolver)
+	if err != nil {
+		t.Fatalf("provedoresReais: %v", err)
+	}
 	nomes := map[string]bool{}
 	for _, p := range provs {
 		nomes[p.Nome()] = true
@@ -65,7 +68,10 @@ func TestProvedoresReaisUsaCredencialDoBanco(t *testing.T) {
 	}
 
 	resolver := integration.NovoResolver(database)
-	provs := provedoresReais(ctx, resolver)
+	provs, err := provedoresReais(ctx, resolver)
+	if err != nil {
+		t.Fatalf("provedoresReais: %v", err)
+	}
 
 	nomes := map[string]bool{}
 	for _, p := range provs {
@@ -94,7 +100,10 @@ func TestProvedoresReaisBancoTemPrecedenciaSobreEnv(t *testing.T) {
 	}
 
 	resolver := integration.NovoResolver(database)
-	provs := provedoresReais(ctx, resolver)
+	provs, err := provedoresReais(ctx, resolver)
+	if err != nil {
+		t.Fatalf("provedoresReais: %v", err)
+	}
 	nomes := map[string]bool{}
 	for _, p := range provs {
 		nomes[p.Nome()] = true
