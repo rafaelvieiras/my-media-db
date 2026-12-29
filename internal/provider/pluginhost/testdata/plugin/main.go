@@ -22,6 +22,18 @@ import (
 func strp(s string) *string { return &s }
 
 func main() {
+	if waitFile := os.Getenv("FIXTURE_INIT_WAIT_FILE"); waitFile != "" {
+		deadline := time.Now().Add(10 * time.Second)
+		for {
+			if _, err := os.Stat(waitFile); err == nil {
+				break
+			}
+			if time.Now().After(deadline) {
+				break
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
 	name := os.Getenv("FIXTURE_NAME")
 	if name == "" {
 		name = "fixture"

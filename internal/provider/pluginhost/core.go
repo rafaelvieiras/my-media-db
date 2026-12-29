@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -20,10 +21,14 @@ type core struct {
 	cfg         func() json.RawMessage
 	callTimeout time.Duration
 
-	cfgMu      sync.Mutex // guards the applied digest and config supplier calls
+	// cfgMu serializes taking a config snapshot, pushing configure and
+	// updating applied, in both onStart (fresh session under the client's
+	// startMu) and syncConfig. Lock order is always startMu -> cfgMu;
+	// syncConfig releases cfgMu before EnsureStarted and uses CallCurrent so it
+	// never waits on startMu while holding cfgMu.
+	cfgMu      sync.Mutex
 	applied    [32]byte
 	hasApplied bool
-	cfgCallMu  sync.Mutex // serializes configure requests across goroutines
 }
 
 // desiredConfig returns the current effective config as JSON, normalizing
@@ -47,63 +52,72 @@ func (c *core) desiredConfig() (json.RawMessage, error) {
 // the fresh child.
 func (c *core) onStart(ctx context.Context, call plugin.CallFunc) error {
 	c.cfgMu.Lock()
+	defer c.cfgMu.Unlock()
 	raw, err := c.desiredConfig()
 	if err != nil {
-		c.cfgMu.Unlock()
 		return err
 	}
 	digest := sha256.Sum256(raw)
-	c.cfgMu.Unlock()
 	var res struct{}
 	if err := call(ctx, pluginwire.MethodConfigure, pluginwire.ConfigureParams{Config: raw}, &res); err != nil {
 		return err
 	}
-	c.cfgMu.Lock()
 	c.applied = digest
 	c.hasApplied = true
-	c.cfgMu.Unlock()
 	return nil
 }
 
 // syncConfig compares the digest of the current effective config with the
-// last applied one and pushes configure when they differ.
+// last applied one and pushes configure when they differ. The push is
+// serialized by cfgMu and targets the current session through CallCurrent,
+// never a stale snapshot captured before a concurrent restart. After each
+// successful push the supplier is re-read while cfgMu is still held, so the
+// last observed configuration wins even if it changed in flight.
 func (c *core) syncConfig(ctx context.Context) error {
-	c.cfgMu.Lock()
-	raw, err := c.desiredConfig()
-	if err != nil {
-		c.cfgMu.Unlock()
-		return err
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := c.client.EnsureStarted(ctx); err != nil {
+			return err
+		}
+		retry, err := c.syncConfigCurrent(ctx)
+		if err != nil {
+			return err
+		}
+		if !retry {
+			return nil
+		}
 	}
-	digest := sha256.Sum256(raw)
-	if c.hasApplied && c.applied == digest {
-		c.cfgMu.Unlock()
-		return nil
-	}
-	c.cfgMu.Unlock()
+}
 
-	c.cfgCallMu.Lock()
-	defer c.cfgCallMu.Unlock()
+// syncConfigCurrent performs one serialized snapshot/push cycle on the live
+// session. It reports retry=true when a concurrent Restart replaced the
+// session before configure could be sent; the caller then waits for the new
+// session (and its onStart configure) and re-checks the digest.
+func (c *core) syncConfigCurrent(ctx context.Context) (retry bool, err error) {
 	c.cfgMu.Lock()
-	raw, err = c.desiredConfig()
-	if err != nil {
-		c.cfgMu.Unlock()
-		return err
+	defer c.cfgMu.Unlock()
+	for {
+		raw, err := c.desiredConfig()
+		if err != nil {
+			return false, err
+		}
+		digest := sha256.Sum256(raw)
+		if c.hasApplied && c.applied == digest {
+			return false, nil
+		}
+		var res struct{}
+		err = c.client.CallCurrent(ctx, pluginwire.MethodConfigure, pluginwire.ConfigureParams{Config: raw}, &res)
+		if errors.Is(err, plugin.ErrNoSession) {
+			return true, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		c.applied = digest
+		c.hasApplied = true
 	}
-	digest = sha256.Sum256(raw)
-	if c.hasApplied && c.applied == digest {
-		c.cfgMu.Unlock()
-		return nil
-	}
-	c.cfgMu.Unlock()
-	var res struct{}
-	if err := c.client.Call(ctx, pluginwire.MethodConfigure, pluginwire.ConfigureParams{Config: raw}, &res); err != nil {
-		return err
-	}
-	c.cfgMu.Lock()
-	c.applied = digest
-	c.hasApplied = true
-	c.cfgMu.Unlock()
-	return nil
 }
 
 // call pushes a changed configuration (if any) and then sends one request.

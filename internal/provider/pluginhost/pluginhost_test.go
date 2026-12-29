@@ -477,6 +477,103 @@ func TestConfigureAppliedOnChange(t *testing.T) {
 	_ = assertProviderError(t, err, "plugin_error")
 }
 
+func TestConfigureRacesWithRestart(t *testing.T) {
+	t.Parallel()
+	waitFile := filepath.Join(t.TempDir(), "init-allow")
+	if err := os.WriteFile(waitFile, []byte("go"), 0o600); err != nil {
+		t.Fatalf("write wait file: %v", err)
+	}
+	var mu sync.Mutex
+	current := `{"token":"one"}`
+	calls := 0
+	supplier := func() json.RawMessage {
+		mu.Lock()
+		raw := current
+		calls++
+		mu.Unlock()
+		return json.RawMessage(raw)
+	}
+	set := func(raw string) {
+		mu.Lock()
+		current = raw
+		mu.Unlock()
+	}
+	h, _ := openHost(t, fixtureConfig{
+		caps:   allCaps,
+		config: supplier,
+		env:    []string{"FIXTURE_INIT_WAIT_FILE=" + waitFile},
+	})
+	p := h
+	ctx := context.Background()
+	res, err := p.Buscar(ctx, "q", "movie", "en")
+	if err != nil || res[0].SourceID != "one:1" {
+		t.Fatalf("initial = %+v, %v; want one:1", res, err)
+	}
+	if err := os.Remove(waitFile); err != nil {
+		t.Fatalf("remove wait file: %v", err)
+	}
+	set(`{"token":"two"}`)
+
+	restartDone := make(chan error, 1)
+	go func() { restartDone <- h.Restart(ctx) }()
+	// Wait until Restart has cleared the current session; it then blocks
+	// spawning the fresh child on waitFile while still holding startMu.
+	poll(t, "restart to clear session", func() bool {
+		return h.Status().State != plugin.StateRunning
+	})
+
+	mu.Lock()
+	baseline := calls
+	mu.Unlock()
+	type buscarResult struct {
+		sourceID string
+		err      error
+	}
+	aDone := make(chan buscarResult, 1)
+	go func() {
+		res, err := p.Buscar(ctx, "race", "movie", "en")
+		if err != nil {
+			aDone <- buscarResult{err: err}
+			return
+		}
+		aDone <- buscarResult{sourceID: res[0].SourceID}
+	}()
+	// On the old code path the racing syncConfig snapshots twice before it
+	// blocks on startMu; on the fixed path it blocks on startMu before reading
+	// the supplier. Wait for the stale snapshot when it happens.
+	deadline := time.Now().Add(400 * time.Millisecond)
+	for time.Now().Before(deadline) {
+		mu.Lock()
+		n := calls - baseline
+		mu.Unlock()
+		if n >= 2 {
+			break
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	set(`{"token":"three"}`)
+	if err := os.WriteFile(waitFile, []byte("go"), 0o600); err != nil {
+		t.Fatalf("recreate wait file: %v", err)
+	}
+	if err := <-restartDone; err != nil {
+		t.Fatalf("Restart: %v", err)
+	}
+	ares := <-aDone
+	if ares.err != nil {
+		t.Fatalf("racing Buscar: %v", ares.err)
+	}
+	if !strings.HasPrefix(ares.sourceID, "three:") {
+		t.Errorf("racing call observed stale config: %q, want three:*", ares.sourceID)
+	}
+	res, err = p.Buscar(ctx, "after", "movie", "en")
+	if err != nil {
+		t.Fatalf("Buscar after race: %v", err)
+	}
+	if !strings.HasPrefix(res[0].SourceID, "three:") {
+		t.Errorf("child regressed to stale config: %q, want three:*", res[0].SourceID)
+	}
+}
+
 func TestOpenErrors(t *testing.T) {
 	t.Parallel()
 	if _, err := Open(context.Background(), Options{}); err == nil {
