@@ -115,6 +115,47 @@ WHERE library_source_id = ?
   AND state = 'present'
   AND last_seen IS NOT ?;
 
+-- name: ColapsarMissingSubstituidos :execrows
+-- Substituicao (ADR-0060): a linha 'missing' cuja vaga TEM arquivo 'present' e
+-- apagada -- o arquivo que chegou e o substituto do que sumiu (reencode, outro
+-- release), nao um segundo item. A vaga e o vinculo da juncao (entity_id+kind,
+-- para episodio e faixa) ou a entity direta (media_file.entity_id, para filme e
+-- faixa); a identidade de versao e (version_label, part_no) normalizados: versoes
+-- diferentes NAO se substituem, porque excluir uma versao e manter outra nao e
+-- substituicao (ADR-0050). Um 'missing' com varios vinculos so colapsa quando
+-- TODOS os vinculos dele estao num unico 'present' (arquivo de faixa/range).
+-- Escopo: so as linhas 'missing' da fonte escaneada.
+DELETE FROM media_file
+WHERE media_file.state = 'missing'
+  AND media_file.library_source_id = ?
+  AND EXISTS (
+      SELECT 1
+      FROM media_file p
+      WHERE p.state = 'present'
+        AND p.id <> media_file.id
+        AND coalesce(p.version_label, '') = coalesce(media_file.version_label, '')
+        AND coalesce(p.part_no, 0) = coalesce(media_file.part_no, 0)
+        AND (
+            (
+                EXISTS (SELECT 1 FROM media_file_entity l WHERE l.media_file_id = media_file.id)
+                AND NOT EXISTS (
+                    SELECT 1 FROM media_file_entity l
+                    WHERE l.media_file_id = media_file.id
+                      AND NOT EXISTS (
+                          SELECT 1 FROM media_file_entity q
+                          WHERE q.media_file_id = p.id
+                            AND q.entity_id = l.entity_id
+                            AND q.kind = l.kind
+                      )
+                )
+            )
+            OR (
+                NOT EXISTS (SELECT 1 FROM media_file_entity l WHERE l.media_file_id = media_file.id)
+                AND p.entity_id = media_file.entity_id
+            )
+        )
+  );
+
 -- name: ListarMediaFilePathsPorFonte :many
 -- Datasource path rebase: only the two columns the rename
 -- needs (the rest of the row does not change). The caller swaps the PREFIX in

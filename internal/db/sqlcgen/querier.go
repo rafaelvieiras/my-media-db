@@ -204,6 +204,16 @@ type Querier interface {
 	// condition (title == sourceID), never over an already readable title.
 	AtualizarTitulo(ctx context.Context, arg AtualizarTituloParams) error
 	BuscarHistoricoEventoPorID(ctx context.Context, id string) (BuscarHistoricoEventoPorIDRow, error)
+	// Substituicao (ADR-0060): a linha 'missing' cuja vaga TEM arquivo 'present' e
+	// apagada -- o arquivo que chegou e o substituto do que sumiu (reencode, outro
+	// release), nao um segundo item. A vaga e o vinculo da juncao (entity_id+kind,
+	// para episodio e faixa) ou a entity direta (media_file.entity_id, para filme e
+	// faixa); a identidade de versao e (version_label, part_no) normalizados: versoes
+	// diferentes NAO se substituem, porque excluir uma versao e manter outra nao e
+	// substituicao (ADR-0050). Um 'missing' com varios vinculos so colapsa quando
+	// TODOS os vinculos dele estao num unico 'present' (arquivo de faixa/range).
+	// Escopo: so as linhas 'missing' da fonte escaneada.
+	ColapsarMissingSubstituidos(ctx context.Context, librarySourceID sql.NullString) (int64, error)
 	// How many PRESENT video files belong to a SERIES: the ones linked to an episode that hangs on
 	// the series, or on one of its seasons (series -> season -> episode, ADR-0021), plus a file linked
 	// straight to the series through the legacy column. It is the "size of the folder" the identity

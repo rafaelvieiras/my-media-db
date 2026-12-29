@@ -642,6 +642,15 @@ func (r *scanRun) finalizarCicloVida(ctx context.Context) error {
 		}); err != nil {
 			return err
 		}
+		// Substituicao (ADR-0060): depois de carimbar o que nao foi visto como
+		// 'missing', a linha que ja tem um arquivo 'present' na MESMA vaga (mesmo
+		// vinculo/versao) some -- ela e historico, nao posse. Versao diferente nao
+		// colapsa (ADR-0050): excluir uma versao e manter outra nao e substituir.
+		if n, err := q.ColapsarMissingSubstituidos(ctx, nsOpt(r.source.ID)); err != nil {
+			return err
+		} else if n > 0 {
+			log.Printf("scanner: %d media_file 'missing' substituidos por um arquivo presente foram removidos", n)
+		}
 	}
 	_, err := q.AtualizarLibrarySource(ctx, sqlcgen.AtualizarLibrarySourceParams{
 		Type:     r.source.Type,
