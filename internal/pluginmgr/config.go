@@ -10,17 +10,54 @@ import (
 	"github.com/rafaelvieiras/my-media-db/internal/db/sqlcgen"
 	"github.com/rafaelvieiras/my-media-db/internal/integration"
 	"github.com/rafaelvieiras/my-media-db/internal/pluginapi"
+	"github.com/rafaelvieiras/my-media-db/internal/provider/fanartplugin"
+	"github.com/rafaelvieiras/my-media-db/internal/provider/fanarttv"
 	"github.com/rafaelvieiras/my-media-db/internal/provider/tmdb"
 	"github.com/rafaelvieiras/my-media-db/internal/provider/tmdbplugin"
 )
 
-// builtinManifestPermissions is the permission set declared by the built-in
-// TMDB plugin: it makes outbound network requests and needs its credential.
+// builtinPluginSpec describes one bundled plugin: its pinned id, the
+// integration descriptor that provides its config schema, and the optional
+// capabilities it advertises.
+type builtinPluginSpec struct {
+	id           string
+	descriptor   integration.Descriptor
+	capabilities []string
+}
+
+// builtinPluginSpecs returns the bundled plugins in canonical priority order:
+// TMDB first, fanart.tv second (ADR-0063).
+func builtinPluginSpecs() []builtinPluginSpec {
+	return []builtinPluginSpec{
+		{
+			id:           builtinTMDBID,
+			descriptor:   tmdb.NovoDescriptorIntegracao(),
+			capabilities: append([]string{}, tmdbplugin.Capabilities()...),
+		},
+		{
+			id:           builtinFanartID,
+			descriptor:   fanarttv.NovoDescriptorIntegracao(),
+			capabilities: append([]string{}, fanartplugin.Capabilities()...),
+		},
+	}
+}
+
+func builtinSpecFor(id string) (builtinPluginSpec, bool) {
+	for _, spec := range builtinPluginSpecs() {
+		if spec.id == id {
+			return spec, true
+		}
+	}
+	return builtinPluginSpec{}, false
+}
+
+// builtinManifestPermissions is the permission set declared by every built-in
+// plugin: it makes outbound network requests and needs its credential.
 func builtinManifestPermissions() []manifestPermission {
 	return []manifestPermission{
 		{
 			Name:        permissionNetwork,
-			Description: "Makes outbound network requests to the TMDB API.",
+			Description: "Makes outbound network requests to the provider API.",
 		},
 		{
 			Name:        permissionSecrets,
@@ -29,14 +66,16 @@ func builtinManifestPermissions() []manifestPermission {
 	}
 }
 
-// builtinManifest derives the manifest snapshot of the built-in TMDB plugin
-// from the TMDB integration descriptor, so its config schema and labels stay
-// identical to the legacy Integrations screen.
-func builtinManifest(version string) manifest {
-	descriptor := tmdb.NovoDescriptorIntegracao()
-	campos := descriptor.Campos()
-	fields := make([]manifestConfig, 0, len(campos))
-	for _, campo := range campos {
+// builtinManifest derives the manifest snapshot of a built-in plugin from its
+// integration descriptor, so its config schema and labels stay identical to
+// the descriptor-backed config form.
+func builtinManifest(id, version string) (manifest, error) {
+	spec, ok := builtinSpecFor(id)
+	if !ok {
+		return manifest{}, fmt.Errorf("pluginmgr: unknown built-in plugin %q", id)
+	}
+	fields := make([]manifestConfig, 0)
+	for _, campo := range spec.descriptor.Campos() {
 		field := manifestConfig{
 			Name:        campo.Nome,
 			Label:       campo.Label,
@@ -52,29 +91,32 @@ func builtinManifest(version string) manifest {
 	}
 	manifest := manifest{
 		Schema:       manifestSchemaVersion,
-		ID:           builtinTMDBID,
-		Name:         descriptor.Nome(),
-		Description:  descriptor.Descricao(),
+		ID:           spec.id,
+		Name:         spec.descriptor.Nome(),
+		Description:  spec.descriptor.Descricao(),
 		Version:      version,
 		Protocol:     manifestProtocolVersion,
 		Binary:       "",
-		Capabilities: append([]string{}, tmdbplugin.Capabilities()...),
+		Capabilities: spec.capabilities,
 		Permissions:  builtinManifestPermissions(),
 		Config:       fields,
 	}
 	manifest.normalize()
-	return manifest
+	return manifest, nil
 }
 
-// builtinConfigFields maps the TMDB descriptor fields through the integration
-// resolver (environment wins over integration_config, ADR-0056). Secrets never
-// carry Value.
-func (m *Manager) builtinConfigFields(ctx context.Context) []pluginapi.ConfigField {
-	descriptor := tmdb.NovoDescriptorIntegracao()
-	campos := descriptor.Campos()
+// builtinConfigFields maps a built-in descriptor's fields through the
+// integration resolver (environment wins over integration_config, ADR-0056).
+// Secrets never carry Value.
+func (m *Manager) builtinConfigFields(ctx context.Context, id string) ([]pluginapi.ConfigField, error) {
+	spec, ok := builtinSpecFor(id)
+	if !ok {
+		return nil, fmt.Errorf("pluginmgr: unknown built-in plugin %q", id)
+	}
+	campos := spec.descriptor.Campos()
 	out := make([]pluginapi.ConfigField, 0, len(campos))
 	for _, campo := range campos {
-		situacao := m.resolver.Situacao(ctx, descriptor.Slug(), campo)
+		situacao := m.resolver.Situacao(ctx, spec.descriptor.Slug(), campo)
 		field := pluginapi.ConfigField{
 			Name:            campo.Nome,
 			Label:           campo.Label,
@@ -102,16 +144,20 @@ func (m *Manager) builtinConfigFields(ctx context.Context) []pluginapi.ConfigFie
 		}
 		out = append(out, field)
 	}
-	return out
+	return out, nil
 }
 
 // putBuiltinConfig applies a partial update to integration_config under the
-// TMDB slug with the same merge semantics as the Integrations PUT handler
-// (nil removes a key; absent keys stay untouched), validating keys against the
-// TMDB descriptor. The read-merge-write runs in one transaction so concurrent
-// partial updates cannot lose each other's keys.
+// built-in plugin's descriptor slug with the same merge semantics as the
+// Integrations PUT handler (nil removes a key; absent keys stay untouched),
+// validating keys against the descriptor. The read-merge-write runs in one
+// transaction so concurrent partial updates cannot lose each other's keys.
 func (m *Manager) putBuiltinConfig(ctx context.Context, row sqlcgen.Plugin, values map[string]*string) error {
-	descriptor := tmdb.NovoDescriptorIntegracao()
+	spec, ok := builtinSpecFor(row.ID)
+	if !ok {
+		return fmt.Errorf("pluginmgr: unknown built-in plugin %q", row.ID)
+	}
+	descriptor := spec.descriptor
 	valid := make(map[string]bool)
 	for _, campo := range descriptor.Campos() {
 		valid[campo.Nome] = true
@@ -200,18 +246,35 @@ func (m *Manager) putExternalConfig(ctx context.Context, row sqlcgen.Plugin, man
 	})
 }
 
-// builtinConfigSupplier returns the live config supplier of the built-in TMDB
-// plugin. It resolves the credential on every call through the integration
-// resolver (environment first, integration_config second) and emits the exact
-// tmdbplugin.Config JSON shape (both keys always present).
-func (m *Manager) builtinConfigSupplier() func() json.RawMessage {
-	descriptor := tmdb.NovoDescriptorIntegracao()
+// builtinConfigSupplier returns the live config supplier of one built-in
+// plugin. It resolves the effective values on every call through the
+// integration resolver (environment first, integration_config second) and
+// emits the plugin-specific Config JSON shape with every declared field
+// present, so explicit empty values mean "unconfigured" (ADR-0056).
+func (m *Manager) builtinConfigSupplier(id string) func() json.RawMessage {
+	spec, ok := builtinSpecFor(id)
+	if !ok {
+		return func() json.RawMessage { return nil }
+	}
+	descriptor := spec.descriptor
 	return func() json.RawMessage {
 		effective := m.resolver.Valores(context.Background(), descriptor.Slug(), descriptor.Campos())
-		raw, err := json.Marshal(tmdbplugin.Config{
-			Token:  effective["token"],
-			APIKey: effective["api_key"],
-		})
+		var payload any
+		switch id {
+		case builtinTMDBID:
+			payload = tmdbplugin.Config{
+				Token:  effective["token"],
+				APIKey: effective["api_key"],
+			}
+		case builtinFanartID:
+			payload = fanartplugin.Config{
+				APIKey: effective["api_key"],
+				Tipos:  effective["tipos"],
+			}
+		default:
+			return nil
+		}
+		raw, err := json.Marshal(payload)
 		if err != nil {
 			return nil
 		}

@@ -1,6 +1,8 @@
 # ADR-0062 — Plugin management, declared permissions, and third-party plugins
 
-- **Status:** accepted (2026-12-29)
+- **Status:** accepted (2026-12-29); extended in part by
+  [ADR-0063](0063-tmdb-and-fanart-tv-are-bundled-plugins.md) (two bundled
+  plugins, artwork capability, legacy fanart.tv removed)
 - **Date:** 2026-12-29
 - **Agenda:** plugin management, third-party plugins
 - **Spec:** [07-enrichment-and-providers](../07-enrichment-and-providers.md), [10-users-and-permissions](../10-users-and-permissions.md)

@@ -42,9 +42,10 @@ the `Entity`/`extension_data`. Providers are pluggable and declared by
 ### Provider plugins
 
 A provider can run outside the process as a JSON-RPC 2.0 stdio plugin: the
-binary bundles the TMDB plugin as the subcommand `mymediadb plugin tmdb`, and
-third-party plugins are directories under `<data>/plugins/<id>/` with a
-`manifest.json` and a binary. The **Plugins** page
+binary bundles the TMDB and fanart.tv plugins as the subcommands
+`mymediadb plugin tmdb` and `mymediadb plugin fanarttv`, and third-party plugins
+are directories under `<data>/plugins/<id>/` with a `manifest.json` and a binary.
+The **Plugins** page
 (`/dashboard/plugins`, [ADR-0062](adr/0062-plugin-management-permissions-and-third-party-plugins.md))
 lists discovered, installed, enabled and failed plugins, shows declared
 permissions, configuration and runtime status, and installs/uninstalls/pins the
@@ -52,22 +53,25 @@ binary checksum. One process serves each plugin, isolated from the server: a
 crash fails only that plugin. Installing, uninstalling, enabling or disabling a
 plugin takes effect after an in-app restart (`POST /api/v1/system/restart`); a
 config save applies live through `configure` (secrets only over the pipe, never
-argv/env/logs). `MYMEDIADB_TMDB_PLUGIN=1` is only the bootstrap value for the
-built-in TMDB plugin row on first upgrade; the database is authoritative after
-that.
+argv/env/logs). Both built-in rows start enabled on a fresh database; after
+that the database is the only lifecycle authority (ADR-0063).
 
 The same plugin host serves the search registry **and** the codec registry of
 ADR-0024, so parse of cached payloads (`MapearDetalhe`, `Similares`,
-`TvdbIDDoDetalheSerie`) travels through the plugin too; if the child cannot
-answer, the pure parse methods of TMDB fall back to the in-process client so
-cached data stays readable (ADR-0024). Plugin manifests declare `capabilities`
-and `permissions` (`network`, `secrets`); `secrets` gates secret config fields
-and capabilities cap the provider interfaces exposed. Plugins run with the
-application's OS user; the host does not sandbox the filesystem or network in
-this phase. See [ADR-0061](adr/0061-a-provider-can-run-as-a-bundled-stdio-plugin.md)
-and [ADR-0062](adr/0062-plugin-management-permissions-and-third-party-plugins.md).
-Legacy integrations (`/dashboard/integrations`) remain for the providers not
-yet migrated to plugins and accept no new integrations.
+`TvdbIDDoDetalheSerie`) travels through the plugin too. There is no in-process
+TMDB or fanart.tv implementation in the server: if a built-in child cannot
+answer, its provider is absent and cached TMDB parsing is unavailable until the
+child recovers. Plugin manifests declare `capabilities` and `permissions`
+(`network`, `secrets`); `secrets` gates secret config fields and capabilities cap
+the provider interfaces exposed. The `artwork` capability carries
+`provider.ArteProvider` and `provider.ArteProviderAtivo` over the wire
+(`artwork` and `artwork_available`). Plugins run with the application's OS user;
+the host does not sandbox the filesystem or network in this phase. See
+[ADR-0061](adr/0061-a-provider-can-run-as-a-bundled-stdio-plugin.md),
+[ADR-0062](adr/0062-plugin-management-permissions-and-third-party-plugins.md) and
+[ADR-0063](adr/0063-tmdb-and-fanart-tv-are-bundled-plugins.md).
+Legacy integrations (`/dashboard/integrations`) remain for TheTVDB and AcoustID
+and accept no new integrations.
 
 ## The search term
 
@@ -196,18 +200,18 @@ environment variable is empty, through the `internal/integration` package
 The ENVIRONMENT WINS over the screen (ADR-0056, which inverted ADR-0023 on this point),
 and the screen warns when a value saved there is being ignored.
 
-Every provider that takes a credential is registered there — TMDB, TheTVDB,
-fanart.tv and AcoustID — so none of them needs the container environment to be
-edited. The credential is **live** (ADR-0056): every provider is registered
-unconditionally and resolves its key on each call, so a value saved in the screen
-applies on the next request without a restart, and a provider without a key answers
-"nothing" instead of disappearing from the registry.
+Every provider that takes a credential has a UI: TMDB and fanart.tv are
+configured from their pages under `/dashboard/plugins` (ADR-0063), while TheTVDB
+and AcoustID remain on `/dashboard/integrations`. The environment wins over the
+database everywhere (ADR-0056). The credential is **live**: providers resolve
+their key on each call, and plugin configuration is pushed through `configure`,
+so a saved value applies on the next request without a restart.
 
 ### Which types an artwork provider is asked about
 
 fanart.tv serves **movies** (`/movies/{imdb|tmdb}`), **series** (`/tv/{tvdb}`) and **music
 artists** (`/music/{musicbrainz}`). It has no episode and no track resource, and the season
-and album artwork arrives INSIDE the series/artist answer. So the Integrations field `tipos`
+and album artwork arrives INSIDE the series/artist answer. So the fanart.tv plugin field `tipos`
 offers exactly those three, and the season/album art is routed to the child entities by the
 existing import — no extra request ([ADR-0057](adr/0057-ask-the-provider-only-about-the-types-it-serves.md)).
 The gate is checked by the client (`Credencial.Habilita`) before any request leaves the

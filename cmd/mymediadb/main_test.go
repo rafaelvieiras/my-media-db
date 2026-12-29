@@ -26,96 +26,59 @@ func setupBancoTeste(t *testing.T) *db.DB {
 	if err := database.Migrate(context.Background()); err != nil {
 		t.Fatalf("Migrate: %v", err)
 	}
+	// Unit-test binaries cannot serve the `plugin tmdb`/`plugin fanarttv`
+	// subcommands (os.Executable is the test binary). Pre-seed both built-in
+	// rows disabled so the plugin manager refreshes their metadata but never
+	// spawns a child; runtime boot is covered by pluginmgr and plugin packages.
+	q := sqlcgen.New(database.Write)
+	for _, id := range []string{"tmdb", "fanarttv"} {
+		if _, err := q.UpsertPlugin(context.Background(), sqlcgen.UpsertPluginParams{
+			ID:               id,
+			Name:             id,
+			Version:          "test",
+			Protocol:         1,
+			ManifestJson:     "{}",
+			CapabilitiesJson: "[]",
+			PermissionsJson:  "[]",
+			Enabled:          0,
+			Builtin:          1,
+		}); err != nil {
+			t.Fatalf("pre-seed %s plugin row: %v", id, err)
+		}
+	}
 	return database
 }
 
-// TestProvedoresReaisSempreRegistrados covers the rule of ADR-0056: the providers are
-// registered UNCONDITIONALLY, even with no credential anywhere, because the credential is
-// resolved per call — a provider that disappears from the registry when the key is missing
-// could never come back without a restart. Without a key it answers "nothing" instead.
-func TestProvedoresReaisSempreRegistrados(t *testing.T) {
-	t.Setenv("MYMEDIADB_TMDB_PLUGIN", "")
+// TestProvedoresReaisLeavesBundledProvidersToPlugins covers ADR-0063: the
+// in-process builder registers only the legacy providers (TheTVDB,
+// MusicBrainz, AcoustID when configured); TMDB and fanart.tv come exclusively
+// from the plugin manager, even when their environment credentials are set.
+func TestProvedoresReaisLeavesBundledProvidersToPlugins(t *testing.T) {
+	t.Setenv("MYMEDIADB_TMDB_TOKEN", "env-token")
+	t.Setenv("MYMEDIADB_FANARTTV_API_KEY", "env-key")
 	database := setupBancoTeste(t)
 	resolver := integration.NovoResolver(database)
 
-	provs, _, err := provedoresReais(context.Background(), resolver)
+	provs, closer, err := provedoresReais(context.Background(), resolver)
 	if err != nil {
 		t.Fatalf("provedoresReais: %v", err)
+	}
+	if closer != nil {
+		t.Errorf("provedoresReais closer = %v, want nil", closer)
 	}
 	nomes := map[string]bool{}
 	for _, p := range provs {
 		nomes[p.Nome()] = true
 	}
-	for _, quer := range []string{"tmdb", "tvdb", "fanarttv"} {
+	for _, quer := range []string{"tvdb", "musicbrainz"} {
 		if !nomes[quer] {
-			t.Errorf("%q precisa estar registrado mesmo sem credencial (ADR-0056)", quer)
+			t.Errorf("%q must stay registered as a legacy in-process provider", quer)
 		}
 	}
-}
-
-// TestProvedoresReaisUsaCredencialDoBanco covers the central acceptance criterion
-// of ADR-0023: a value stored in integration_config (through
-// UpsertIntegrationConfig, the same path that PUT /integrations/tmdb uses)
-// makes provedoresReais register the TMDB provider -- WITHOUT depending on any
-// env var being set. It is the "integration test building the
-// provedoresReais()-equivalent against a database with integration_config
-// populated" that the ADR called for.
-func TestProvedoresReaisUsaCredencialDoBanco(t *testing.T) {
-	t.Setenv("MYMEDIADB_TMDB_PLUGIN", "")
-	database := setupBancoTeste(t)
-	ctx := context.Background()
-
-	if _, err := sqlcgen.New(database.Write).UpsertIntegrationConfig(ctx, sqlcgen.UpsertIntegrationConfigParams{
-		Slug:       "tmdb",
-		ValuesJson: `{"token":"do-banco"}`,
-	}); err != nil {
-		t.Fatalf("UpsertIntegrationConfig: %v", err)
-	}
-
-	resolver := integration.NovoResolver(database)
-	provs, _, err := provedoresReais(ctx, resolver)
-	if err != nil {
-		t.Fatalf("provedoresReais: %v", err)
-	}
-
-	nomes := map[string]bool{}
-	for _, p := range provs {
-		nomes[p.Nome()] = true
-	}
-	if !nomes["tmdb"] {
-		t.Error("tmdb deveria estar habilitado com o token gravado em integration_config, sem nenhuma env var")
-	}
-}
-
-// TestProvedoresReaisBancoTemPrecedenciaSobreEnv covers the database > env var
-// precedence (ADR-0023): even with the env var ALSO set, the provider stays
-// enabled through the database (the central test above already proves that it
-// works WITHOUT an env var; this one proves that the presence of the env var
-// changes neither the result nor the database read).
-func TestProvedoresReaisBancoTemPrecedenciaSobreEnv(t *testing.T) {
-	database := setupBancoTeste(t)
-	ctx := context.Background()
-	t.Setenv("MYMEDIADB_TMDB_PLUGIN", "")
-	t.Setenv("MYMEDIADB_TMDB_TOKEN", "do-ambiente")
-
-	if _, err := sqlcgen.New(database.Write).UpsertIntegrationConfig(ctx, sqlcgen.UpsertIntegrationConfigParams{
-		Slug:       "tmdb",
-		ValuesJson: `{"token":"do-banco"}`,
-	}); err != nil {
-		t.Fatalf("UpsertIntegrationConfig: %v", err)
-	}
-
-	resolver := integration.NovoResolver(database)
-	provs, _, err := provedoresReais(ctx, resolver)
-	if err != nil {
-		t.Fatalf("provedoresReais: %v", err)
-	}
-	nomes := map[string]bool{}
-	for _, p := range provs {
-		nomes[p.Nome()] = true
-	}
-	if !nomes["tmdb"] {
-		t.Error("tmdb deveria estar habilitado (banco presente, env var também setada)")
+	for _, proibido := range []string{"tmdb", "fanarttv"} {
+		if nomes[proibido] {
+			t.Errorf("%q must not be built in-process anymore (ADR-0063)", proibido)
+		}
 	}
 }
 

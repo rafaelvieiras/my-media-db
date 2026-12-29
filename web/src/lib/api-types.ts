@@ -264,8 +264,8 @@ export interface paths {
       cookie?: never
     }
     /**
-     * Lists the registered configurable integrations (briefing 0095, ADR-0023).
-     * @description Foundation of integration config writable to the database, with precedence over the environment variable — today only `tmdb` is registered (TVDB and fanart.tv still go via env var directly, out of scope). For each integration, it resolves the EFFECTIVE value (database → env var → absent) of each field and computes `configurada` via the provider's own rule (e.g. TMDB accepts `token` OR `api_key`). No dedicated UI in this delivery — consumed by briefing 0096.
+     * Lists the legacy in-process integrations (TheTVDB, AcoustID; ADR-0023, ADR-0063).
+     * @description Legacy integration config registry (ADR-0023, ADR-0062, ADR-0063): today it holds only the in-process providers not yet migrated to plugins (`tvdb`, `acoustid`); `tmdb` and `fanarttv` live in the Plugins API and page. For each integration it resolves the EFFECTIVE value (database → env var → absent) of each field and computes `configurada` via the provider's own rule.
      */
     get: operations['listIntegrations']
     put?: never
@@ -285,12 +285,12 @@ export interface paths {
     }
     /**
      * Field schema + effective value of ONE integration (briefing 0095).
-     * @description Returns the integration field schema (`token`/`api_key` for TMDB) along with the EFFECTIVE value of each one (database → env var → absent). A field with `tipo:"secret"` NEVER returns the raw `valor` — only `definido` (whether there is any effective value) and `origem` (`"banco"`, `"env"` or `"nenhum"`). 404 if the slug is not registered.
+     * @description Returns the integration field schema (e.g. `api_key` for TheTVDB) along with the EFFECTIVE value of each one (database → env var → absent). A field with `tipo:"secret"` NEVER returns the raw `valor` — only `definido` (whether there is any effective value) and `origem` (`"banco"`, `"env"` or `"nenhum"`). 404 if the slug is not registered.
      */
     get: operations['getIntegration']
     /**
      * Stores (partially) the values of ONE integration (briefing 0095).
-     * @description PARTIAL upsert into `integration_config`: only the keys present in `valores` change; a `null` value REMOVES the key (the field goes back to inheriting the bootstrap/fallback env var, or stays `origem:"nenhum"` if that one is also empty). It does not block on missing required fields — the owner can save partially (it only reflects in `configurada:false` in the listing). No hot-reload: a provider already built at boot (e.g. the external search TMDB) only starts to use the new value after restarting the process (ADR-0023). 404 if the slug is not registered; 422 if `valores` comes empty or names a key that is not a field of the schema of this integration.
+     * @description PARTIAL upsert into `integration_config`: only the keys present in `valores` change; a `null` value REMOVES the key (the field goes back to inheriting the bootstrap/fallback env var, or stays `origem:"nenhum"` if that one is also empty). It does not block on missing required fields — the owner can save partially (it only reflects in `configurada:false` in the listing). The legacy in-process providers resolve their credential on each call, so a saved value applies to the next request (ADR-0056). 404 if the slug is not registered; 422 if `valores` comes empty or names a key that is not a field of the schema of this integration.
      */
     put: operations['putIntegration']
     post?: never
@@ -329,7 +329,7 @@ export interface paths {
     }
     /**
      * One plugin summary plus config schema and effective values (ADR-0062).
-     * @description Returns the summary (metadata, status, permissions, capabilities, checksum), the config field schema with effective values (secrets never return `value`, only `defined`/`source`) and the global `restart_required` flag. 404 when no installed row and no discovered directory with that id exist.
+     * @description Returns the summary (metadata, status, permissions, capabilities, checksum), the config field schema with effective values (secrets never return `value`, only `defined`/`source`) and the global `restart_required` flag. Built-in plugins are `tmdb` and `fanarttv` (ADR-0063); `tmdb` and `fanarttv` store config in `integration_config` under their own slug. 404 when no installed row and no discovered directory with that id exist.
      */
     get: operations['getPlugin']
     put?: never
@@ -3373,9 +3373,9 @@ export interface components {
     HistoricoEventoId: string
     /** @description Requested language (BCP-47/TMDB code, e.g. `pt-BR`). Absent = primary language from settings. Outside the allowed set → 400. In the list, it validates the contract; the cards serve the neutral title (per-language resolution belongs to the detail page). */
     LangQuery: string
-    /** @description Stable integration slug (URL and registry key in `integration_config`, e.g. `"tmdb"` — briefing 0095). */
+    /** @description Stable legacy integration slug (URL and registry key in `integration_config`, e.g. `"tvdb"` — briefing 0095). */
     IntegrationSlug: string
-    /** @description Plugin id: lowercase slug (built-in id or directory name under the plugins directory, e.g. `tmdb`). */
+    /** @description Plugin id: lowercase slug (built-in ids `tmdb`/`fanarttv` or directory name under the plugins directory). */
     PluginId: string
   }
   requestBodies: never
@@ -3856,7 +3856,7 @@ export interface operations {
       query?: never
       header?: never
       path: {
-        /** @description Stable integration slug (URL and registry key in `integration_config`, e.g. `"tmdb"` — briefing 0095). */
+        /** @description Stable legacy integration slug (URL and registry key in `integration_config`, e.g. `"tvdb"` — briefing 0095). */
         slug: components['parameters']['IntegrationSlug']
       }
       cookie?: never
@@ -3880,7 +3880,7 @@ export interface operations {
       query?: never
       header?: never
       path: {
-        /** @description Stable integration slug (URL and registry key in `integration_config`, e.g. `"tmdb"` — briefing 0095). */
+        /** @description Stable legacy integration slug (URL and registry key in `integration_config`, e.g. `"tvdb"` — briefing 0095). */
         slug: components['parameters']['IntegrationSlug']
       }
       cookie?: never
@@ -3932,7 +3932,7 @@ export interface operations {
       query?: never
       header?: never
       path: {
-        /** @description Plugin id: lowercase slug (built-in id or directory name under the plugins directory, e.g. `tmdb`). */
+        /** @description Plugin id: lowercase slug (built-in ids `tmdb`/`fanarttv` or directory name under the plugins directory). */
         id: components['parameters']['PluginId']
       }
       cookie?: never
@@ -3958,7 +3958,7 @@ export interface operations {
       query?: never
       header?: never
       path: {
-        /** @description Plugin id: lowercase slug (built-in id or directory name under the plugins directory, e.g. `tmdb`). */
+        /** @description Plugin id: lowercase slug (built-in ids `tmdb`/`fanarttv` or directory name under the plugins directory). */
         id: components['parameters']['PluginId']
       }
       cookie?: never
@@ -3983,7 +3983,7 @@ export interface operations {
       query?: never
       header?: never
       path: {
-        /** @description Plugin id: lowercase slug (built-in id or directory name under the plugins directory, e.g. `tmdb`). */
+        /** @description Plugin id: lowercase slug (built-in ids `tmdb`/`fanarttv` or directory name under the plugins directory). */
         id: components['parameters']['PluginId']
       }
       cookie?: never
@@ -4011,7 +4011,7 @@ export interface operations {
       query?: never
       header?: never
       path: {
-        /** @description Plugin id: lowercase slug (built-in id or directory name under the plugins directory, e.g. `tmdb`). */
+        /** @description Plugin id: lowercase slug (built-in ids `tmdb`/`fanarttv` or directory name under the plugins directory). */
         id: components['parameters']['PluginId']
       }
       cookie?: never
@@ -4042,7 +4042,7 @@ export interface operations {
       query?: never
       header?: never
       path: {
-        /** @description Plugin id: lowercase slug (built-in id or directory name under the plugins directory, e.g. `tmdb`). */
+        /** @description Plugin id: lowercase slug (built-in ids `tmdb`/`fanarttv` or directory name under the plugins directory). */
         id: components['parameters']['PluginId']
       }
       cookie?: never

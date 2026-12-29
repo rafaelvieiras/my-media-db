@@ -4,8 +4,9 @@
 // implements the core provider.Provider with only NO-OP
 // Buscar/BuscarDetalhe/MapearDetalhe (to enter the Registry and be discovered by
 // type-assert), and the real capability is provider.ArteProvider (BuscarArtes).
-// The credential (personal key) is read at boot (main) and injected here --
-// NEVER hardcoded, never logged.
+// The credential (personal key) is read live by the bundled plugin handler
+// (internal/provider/fanartplugin) or by a legacy in-process caller -- NEVER
+// hardcoded, never logged.
 package fanarttv
 
 import (

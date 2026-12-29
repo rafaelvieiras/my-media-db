@@ -9,8 +9,9 @@ import "github.com/rafaelvieiras/my-media-db/internal/integration"
 // today (token OR api_key) -- it does not duplicate the logic.
 type descriptorIntegracao struct{}
 
-// NovoDescriptorIntegracao creates the TMDB integration.Descriptor. Registered in
-// cmd/mymediadb/main.go through server.WithIntegrations.
+// NovoDescriptorIntegracao creates the TMDB descriptor. Since ADR-0062/ADR-0063
+// the plugin manager derives the built-in TMDB plugin manifest and config schema
+// from it; the legacy /api/v1/integrations registry no longer lists it.
 func NovoDescriptorIntegracao() integration.Descriptor {
 	return descriptorIntegracao{}
 }

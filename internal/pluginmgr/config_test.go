@@ -11,6 +11,8 @@ import (
 	"github.com/rafaelvieiras/my-media-db/internal/db/sqlcgen"
 	"github.com/rafaelvieiras/my-media-db/internal/plugin"
 	"github.com/rafaelvieiras/my-media-db/internal/pluginapi"
+	"github.com/rafaelvieiras/my-media-db/internal/provider/fanartplugin"
+	"github.com/rafaelvieiras/my-media-db/internal/provider/fanarttv"
 	"github.com/rafaelvieiras/my-media-db/internal/provider/pluginhost"
 	"github.com/rafaelvieiras/my-media-db/internal/provider/tmdb"
 	"github.com/rafaelvieiras/my-media-db/internal/provider/tmdbplugin"
@@ -256,7 +258,7 @@ func TestExternalConfigSupplier(t *testing.T) {
 }
 
 func TestBuiltinSeedingAndConfig(t *testing.T) {
-	database := newTestDB(t)
+	database := newEmptyTestDB(t)
 	dir := t.TempDir()
 	hooks, _ := noOpenHooks(t)
 	ctx := context.Background()
@@ -271,7 +273,7 @@ func TestBuiltinSeedingAndConfig(t *testing.T) {
 	if row.ID != "tmdb" || row.Name != "TMDB" || row.Description != descriptor.Descricao() {
 		t.Errorf("tmdb row metadata = %+v", row)
 	}
-	if row.Version != "1.2.3" || row.Protocol != 1 || row.Builtin != 1 || row.Enabled != 0 {
+	if row.Version != "1.2.3" || row.Protocol != 1 || row.Builtin != 1 || row.Enabled != 1 {
 		t.Errorf("tmdb row fields = %+v", row)
 	}
 	if row.BinaryPath != "" || row.BinarySha256 != "" {
@@ -314,7 +316,7 @@ func TestBuiltinSeedingAndConfig(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Get tmdb: %v", err)
 	}
-	if !detail.Builtin || !detail.Installed || detail.Enabled || detail.Status != "disabled" {
+	if !detail.Builtin || !detail.Installed || !detail.Enabled || detail.Status != "error" {
 		t.Errorf("tmdb detail summary = %+v", detail.Summary)
 	}
 	if detail.Configured {
@@ -367,7 +369,7 @@ func TestBuiltinSeedingAndConfig(t *testing.T) {
 	}
 
 	// Live supplier returns the tmdbplugin.Config shape on each call.
-	supplier := m.builtinConfigSupplier()
+	supplier := m.builtinConfigSupplier("tmdb")
 	var supplierConfig map[string]string
 	if err := json.Unmarshal(supplier(), &supplierConfig); err != nil {
 		t.Fatalf("builtin supplier JSON: %v", err)
@@ -426,7 +428,7 @@ func TestBuiltinSeedingAndConfig(t *testing.T) {
 }
 
 func TestBuiltinEnvPrecedence(t *testing.T) {
-	database := newTestDB(t)
+	database := newEmptyTestDB(t)
 	dir := t.TempDir()
 	hooks, _ := noOpenHooks(t)
 	ctx := context.Background()
@@ -456,7 +458,7 @@ func TestBuiltinEnvPrecedence(t *testing.T) {
 		t.Errorf("api_key field = %+v", apiKeyField)
 	}
 	var supplierConfig tmdbplugin.Config
-	if err := json.Unmarshal(m.builtinConfigSupplier()(), &supplierConfig); err != nil {
+	if err := json.Unmarshal(m.builtinConfigSupplier("tmdb")(), &supplierConfig); err != nil {
 		t.Fatalf("builtin supplier JSON: %v", err)
 	}
 	if supplierConfig.Token != "env-token" || supplierConfig.APIKey != "db-key" {
@@ -464,47 +466,62 @@ func TestBuiltinEnvPrecedence(t *testing.T) {
 	}
 }
 
-func TestBuiltinLegacyFlagAndAuthoritativeRow(t *testing.T) {
-	t.Run("legacy flag seeds enabled only when absent", func(t *testing.T) {
-		database := newTestDB(t)
+func TestBuiltinSeedsEnabledAndDatabaseIsAuthoritative(t *testing.T) {
+	t.Run("fresh database enables both builtins and boots one host each", func(t *testing.T) {
+		database := newEmptyTestDB(t)
 		dir := t.TempDir()
 		ctx := context.Background()
-		host := &stubHost{name: "tmdb", caps: tmdbplugin.Capabilities(), status: plugin.Status{State: plugin.StateRunning}}
-		openCalls := 0
+		var opened []string
 		hooks := managerHooks{
 			open: func(ctx context.Context, opts pluginhost.Options) (pluginhost.Host, error) {
-				openCalls++
 				if opts.Path != "/host/mymediadb" {
 					t.Errorf("builtin open path = %q, want /host/mymediadb", opts.Path)
 				}
-				if len(opts.Args) != 2 || opts.Args[0] != "plugin" || opts.Args[1] != "tmdb" {
-					t.Errorf("builtin open args = %v, want [plugin tmdb]", opts.Args)
+				if len(opts.Args) != 2 || opts.Args[0] != "plugin" {
+					t.Errorf("builtin open args = %v, want [plugin id]", opts.Args)
 				}
+				id := opts.Args[1]
+				opened = append(opened, id)
 				if opts.CallTimeout != pluginCallTimeout {
 					t.Errorf("builtin call timeout = %v, want %v", opts.CallTimeout, pluginCallTimeout)
 				}
-				return host, nil
+				var caps []string
+				switch id {
+				case "tmdb":
+					caps = tmdbplugin.Capabilities()
+				case "fanarttv":
+					caps = fanartplugin.Capabilities()
+				default:
+					t.Fatalf("unexpected builtin id %q", id)
+				}
+				return &stubHost{name: id, caps: caps, status: plugin.Status{State: plugin.StateRunning}}, nil
 			},
 			executable: func() (string, error) { return "/host/mymediadb", nil },
 			logf:       func(string, ...any) {},
 		}
-		m := newTestManager(t, Config{DB: database, Dir: dir, Version: "1.0.0", LegacyTMDBPlugin: true}, hooks)
-		if openCalls != 1 {
-			t.Fatalf("builtin open calls = %d, want 1", openCalls)
+		m := newTestManager(t, Config{DB: database, Dir: dir, Version: "1.0.0"}, hooks)
+		if strings.Join(opened, ",") != "tmdb,fanarttv" {
+			t.Fatalf("builtin open order = %v, want [tmdb fanarttv]", opened)
 		}
-		row, err := m.readQ().GetPlugin(ctx, "tmdb")
-		if err != nil {
-			t.Fatalf("GetPlugin tmdb: %v", err)
+		for _, id := range []string{"tmdb", "fanarttv"} {
+			row, err := m.readQ().GetPlugin(ctx, id)
+			if err != nil {
+				t.Fatalf("GetPlugin %s: %v", id, err)
+			}
+			if row.Enabled != 1 || row.Builtin != 1 {
+				t.Errorf("seeded %s row = %+v", id, row)
+			}
+			detail, err := m.Get(ctx, id)
+			if err != nil {
+				t.Fatalf("Get %s: %v", id, err)
+			}
+			if !detail.Enabled || detail.Status != "running" {
+				t.Errorf("%s detail = %+v", id, detail.Summary)
+			}
 		}
-		if row.Enabled != 1 || row.Builtin != 1 {
-			t.Errorf("seeded tmdb row = %+v", row)
-		}
-		detail, err := m.Get(ctx, "tmdb")
-		if err != nil {
-			t.Fatalf("Get tmdb: %v", err)
-		}
-		if !detail.Enabled || detail.Status != "running" {
-			t.Errorf("tmdb detail = %+v", detail.Summary)
+		providers := m.Providers()
+		if len(providers) != 2 || providers[0].Nome() != "tmdb" || providers[1].Nome() != "fanarttv" {
+			t.Errorf("Providers order = %v, want [tmdb fanarttv]", providers)
 		}
 		if _, err := m.SetEnabled(ctx, "tmdb", false); err != nil {
 			t.Fatalf("SetEnabled tmdb false: %v", err)
@@ -512,27 +529,10 @@ func TestBuiltinLegacyFlagAndAuthoritativeRow(t *testing.T) {
 		if err := m.Close(); err != nil {
 			t.Fatalf("Close: %v", err)
 		}
-
-		hooksNoOpen := managerHooks{
-			open: func(ctx context.Context, opts pluginhost.Options) (pluginhost.Host, error) {
-				t.Errorf("unexpected open after existing row disabled: %s", opts.Path)
-				return nil, errors.New("unexpected open")
-			},
-			executable: func() (string, error) { return "/host/mymediadb", nil },
-			logf:       func(string, ...any) {},
-		}
-		m2 := newTestManager(t, Config{DB: database, Dir: dir, Version: "1.0.0", LegacyTMDBPlugin: true}, hooksNoOpen)
-		row, err = m2.readQ().GetPlugin(ctx, "tmdb")
-		if err != nil {
-			t.Fatalf("GetPlugin tmdb after re-boot: %v", err)
-		}
-		if row.Enabled != 0 {
-			t.Errorf("LegacyTMDBPlugin overwrote existing enabled state: %+v", row)
-		}
 	})
 
-	t.Run("existing row keeps enabled flag and refreshes metadata", func(t *testing.T) {
-		database := newTestDB(t)
+	t.Run("existing row keeps disabled flag and refreshes metadata", func(t *testing.T) {
+		database := newEmptyTestDB(t)
 		dir := t.TempDir()
 		ctx := context.Background()
 		if _, err := sqlcgen.New(database.Write).UpsertPlugin(ctx, sqlcgen.UpsertPluginParams{
@@ -558,21 +558,102 @@ func TestBuiltinLegacyFlagAndAuthoritativeRow(t *testing.T) {
 			t.Fatalf("pre-insert integration config: %v", err)
 		}
 		hooks, logs := noOpenHooks(t)
-		m := newTestManager(t, Config{DB: database, Dir: dir, Version: "1.0.0", LegacyTMDBPlugin: true}, hooks)
+		m := newTestManager(t, Config{DB: database, Dir: dir, Version: "1.0.0"}, hooks)
 		row, err := m.readQ().GetPlugin(ctx, "tmdb")
 		if err != nil {
 			t.Fatalf("GetPlugin tmdb: %v", err)
 		}
 		if row.Enabled != 0 {
-			t.Errorf("LegacyTMDBPlugin overwrote existing disabled state: %+v", row)
+			t.Errorf("existing disabled state overwritten: %+v", row)
 		}
 		if row.Name != "TMDB" || row.Version != "1.0.0" {
 			t.Errorf("stale builtin metadata not refreshed: %+v", row)
 		}
-		if strings.Contains(logs.all(), "failed to start") {
-			t.Errorf("disabled builtin row should not boot: %s", logs.all())
+		if strings.Contains(logs.all(), `plugin "tmdb"`) {
+			t.Errorf("disabled builtin tmdb should not boot: %s", logs.all())
 		}
 	})
+}
+
+func TestBuiltinFanartSeedingAndConfig(t *testing.T) {
+	database := newEmptyTestDB(t)
+	dir := t.TempDir()
+	hooks, _ := noOpenHooks(t)
+	ctx := context.Background()
+	descriptor := fanarttv.NovoDescriptorIntegracao()
+	m := newTestManager(t, Config{DB: database, Dir: dir, Version: "1.2.3"}, hooks)
+
+	row, err := m.readQ().GetPlugin(ctx, "fanarttv")
+	if err != nil {
+		t.Fatalf("GetPlugin fanarttv: %v", err)
+	}
+	if row.ID != "fanarttv" || row.Name != descriptor.Nome() || row.Enabled != 1 || row.Builtin != 1 {
+		t.Errorf("fanarttv row = %+v", row)
+	}
+	wantCaps := fanartplugin.Capabilities()
+	if got := decodeCapabilities(row.CapabilitiesJson); strings.Join(got, ",") != strings.Join(wantCaps, ",") {
+		t.Errorf("fanarttv capabilities = %v, want %v", got, wantCaps)
+	}
+	var embedded manifest
+	if err := json.Unmarshal([]byte(row.ManifestJson), &embedded); err != nil {
+		t.Fatalf("manifest_json decode: %v", err)
+	}
+	if len(embedded.Config) != 2 || embedded.Config[0].Name != "api_key" ||
+		embedded.Config[0].Type != "secret" || embedded.Config[1].Name != "tipos" ||
+		embedded.Config[1].Type != "multi" || len(embedded.Config[1].Options) != 3 {
+		t.Errorf("embedded fanarttv config = %+v", embedded.Config)
+	}
+
+	detail, err := m.Get(ctx, "fanarttv")
+	if err != nil {
+		t.Fatalf("Get fanarttv: %v", err)
+	}
+	if detail.Configured {
+		t.Error("fanarttv configured = true with no credential")
+	}
+	if len(detail.ConfigFields) != 2 {
+		t.Fatalf("fanarttv config fields = %+v", detail.ConfigFields)
+	}
+
+	saved, err := m.PutConfig(ctx, "fanarttv", map[string]*string{
+		"api_key": ptr("fanart-key"),
+		"tipos":   ptr("movie,tv"),
+	})
+	if err != nil {
+		t.Fatalf("PutConfig fanarttv: %v", err)
+	}
+	if !saved.Configured {
+		t.Error("fanarttv configured = false after saving api_key")
+	}
+	keyField := configFieldByName(t, saved.ConfigFields, "api_key")
+	if !keyField.Defined || keyField.Source != "database" || keyField.Value != nil {
+		t.Errorf("fanarttv api_key field = %+v", keyField)
+	}
+	tiposField := configFieldByName(t, saved.ConfigFields, "tipos")
+	if !tiposField.Defined || tiposField.Value == nil || *tiposField.Value != "movie,tv" || len(tiposField.Options) != 3 {
+		t.Errorf("fanarttv tipos field = %+v", tiposField)
+	}
+	integrationRow, err := m.readQ().ObterIntegrationConfig(ctx, "fanarttv")
+	if err != nil {
+		t.Fatalf("ObterIntegrationConfig fanarttv: %v", err)
+	}
+	var values map[string]string
+	if err := json.Unmarshal([]byte(integrationRow.ValuesJson), &values); err != nil {
+		t.Fatalf("fanarttv integration values: %v", err)
+	}
+	if values["api_key"] != "fanart-key" || values["tipos"] != "movie,tv" {
+		t.Errorf("fanarttv integration values = %+v", values)
+	}
+	var supplierConfig map[string]string
+	if err := json.Unmarshal(m.builtinConfigSupplier("fanarttv")(), &supplierConfig); err != nil {
+		t.Fatalf("fanarttv supplier JSON: %v", err)
+	}
+	if len(supplierConfig) != 2 || supplierConfig["api_key"] != "fanart-key" || supplierConfig["tipos"] != "movie,tv" {
+		t.Errorf("fanarttv supplier = %+v", supplierConfig)
+	}
+	if _, err := m.PutConfig(ctx, "fanarttv", map[string]*string{"bogus": ptr("x")}); !errors.Is(err, pluginapi.ErrInvalid) {
+		t.Errorf("PutConfig fanarttv unknown field = %v, want ErrInvalid", err)
+	}
 }
 
 func TestBuiltinMetadataRefreshPreservesEnabledAndConfig(t *testing.T) {
@@ -618,6 +699,10 @@ func TestBuiltinMetadataRefreshPreservesEnabledAndConfig(t *testing.T) {
 			}
 			hooks := managerHooks{
 				open: func(ctx context.Context, opts pluginhost.Options) (pluginhost.Host, error) {
+					id := opts.Args[1]
+					if id == "fanarttv" {
+						return &stubHost{name: "fanarttv", caps: fanartplugin.Capabilities(), status: plugin.Status{State: plugin.StateRunning}}, nil
+					}
 					if host == nil {
 						return nil, errors.New("unexpected host open for disabled builtin")
 					}
@@ -626,7 +711,7 @@ func TestBuiltinMetadataRefreshPreservesEnabledAndConfig(t *testing.T) {
 				executable: func() (string, error) { return "/host/mymediadb", nil },
 				logf:       func(string, ...any) {},
 			}
-			m := newTestManager(t, Config{DB: database, Dir: dir, Version: "2.5.0", LegacyTMDBPlugin: true}, hooks)
+			m := newTestManager(t, Config{DB: database, Dir: dir, Version: "2.5.0"}, hooks)
 			row, err := m.readQ().GetPlugin(ctx, "tmdb")
 			if err != nil {
 				t.Fatalf("GetPlugin tmdb: %v", err)
@@ -635,7 +720,11 @@ func TestBuiltinMetadataRefreshPreservesEnabledAndConfig(t *testing.T) {
 			if row.Name != descriptor.Nome() || row.Description != descriptor.Descricao() || row.Version != "2.5.0" {
 				t.Errorf("refreshed metadata = %+v", row)
 			}
-			wantManifest, err := builtinManifest("2.5.0").canonicalJSON()
+			wantBuiltinManifest, err := builtinManifest("tmdb", "2.5.0")
+			if err != nil {
+				t.Fatalf("builtinManifest: %v", err)
+			}
+			wantManifest, err := wantBuiltinManifest.canonicalJSON()
 			if err != nil {
 				t.Fatalf("canonical manifest: %v", err)
 			}
@@ -676,7 +765,7 @@ func TestBuiltinMetadataRefreshPreservesEnabledAndConfig(t *testing.T) {
 	}
 
 	t.Run("identical metadata skips the write", func(t *testing.T) {
-		database := newTestDB(t)
+		database := newEmptyTestDB(t)
 		dir := t.TempDir()
 		ctx := context.Background()
 		hooks, _ := noOpenHooks(t)

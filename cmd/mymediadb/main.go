@@ -29,10 +29,8 @@ import (
 	"github.com/rafaelvieiras/my-media-db/internal/provider"
 	"github.com/rafaelvieiras/my-media-db/internal/provider/acoustid"
 	"github.com/rafaelvieiras/my-media-db/internal/provider/fake"
-	"github.com/rafaelvieiras/my-media-db/internal/provider/fanarttv"
+	"github.com/rafaelvieiras/my-media-db/internal/provider/fanartplugin"
 	"github.com/rafaelvieiras/my-media-db/internal/provider/musicbrainz"
-	"github.com/rafaelvieiras/my-media-db/internal/provider/pluginhost"
-	"github.com/rafaelvieiras/my-media-db/internal/provider/tmdb"
 	"github.com/rafaelvieiras/my-media-db/internal/provider/tmdbplugin"
 	"github.com/rafaelvieiras/my-media-db/internal/provider/tvdb"
 	"github.com/rafaelvieiras/my-media-db/internal/server"
@@ -64,11 +62,18 @@ func main() {
 	if err != nil {
 		log.Fatalf("mymediadb: erro fatal: %v", err)
 	}
-	if subcommand == tmdbplugin.Name {
+	switch subcommand {
+	case tmdbplugin.Name:
 		// `mymediadb plugin tmdb`: serve the plugin over stdio. This branch
 		// runs before the server boot: it reads no server env, opens no
 		// database and binds no port.
 		if err := tmdbplugin.Serve(context.Background(), tmdbplugin.ServeConfig{Version: version}); err != nil {
+			log.Fatalf("mymediadb: plugin %s: %v", subcommand, err)
+		}
+		return
+	case fanartplugin.Name:
+		// `mymediadb plugin fanarttv`: serve the artwork plugin over stdio.
+		if err := fanartplugin.Serve(context.Background(), fanartplugin.ServeConfig{Version: version}); err != nil {
 			log.Fatalf("mymediadb: plugin %s: %v", subcommand, err)
 		}
 		return
@@ -78,17 +83,17 @@ func main() {
 	}
 }
 
-// parseSubcommand recognizes multi-call subcommands before the server boot.
-// Today the only one is `plugin tmdb`. An empty result means "not a
+// parseSubcommand recognizes multi-call subcommands before the server boot:
+// `plugin tmdb` and `plugin fanarttv`. An empty result means "not a
 // subcommand, boot the server".
 func parseSubcommand(args []string) (string, error) {
 	if len(args) == 0 || args[0] != "plugin" {
 		return "", nil
 	}
-	if len(args) == 2 && args[1] == tmdbplugin.Name {
-		return tmdbplugin.Name, nil
+	if len(args) == 2 && (args[1] == tmdbplugin.Name || args[1] == fanartplugin.Name) {
+		return args[1], nil
 	}
-	return "", fmt.Errorf("unknown plugin subcommand: %v (want: plugin %s)", args[1:], tmdbplugin.Name)
+	return "", fmt.Errorf("unknown plugin subcommand: %v (want: plugin tmdb or plugin fanarttv)", args[1:])
 }
 
 func run() error {
@@ -458,13 +463,11 @@ func montarOpcoesServer(database *db.DB, provedores provedoresBuilder) ([]server
 	log.Printf("mymediadb: plugin directory at %q", pluginsDir)
 
 	resolver := integration.NovoResolver(database)
-	fakeMode := fakeProviderEnabled()
 	mgr, err := pluginmgr.New(context.Background(), pluginmgr.Config{
-		DB:               database,
-		Dir:              pluginsDir,
-		Version:          version,
-		Resolver:         resolver,
-		LegacyTMDBPlugin: tmdbPluginEnabled() && !fakeMode,
+		DB:       database,
+		Dir:      pluginsDir,
+		Version:  version,
+		Resolver: resolver,
 	})
 	if err != nil {
 		return nil, nil, err
@@ -486,12 +489,10 @@ func montarOpcoesServer(database *db.DB, provedores provedoresBuilder) ([]server
 	opts := make([]server.Option, 0, 16)
 	opts = append(opts, server.WithPluginManager(mgr))
 
-	// Plugin providers are the ONLY source of plugin-backed sources: the
-	// built-in TMDB when enabled (replacing the in-process client in place) and
-	// external enabled plugins in manager order (builtin first, external sorted).
-	// Without a plugin-backed TMDB the in-process fallback built by
-	// provedoresReais stays in place. Fake mode keeps its fake-only search
-	// registry (E2E fixtures) without merging manager providers.
+	// Plugin providers are the ONLY source for the bundled plugins (TMDB and
+	// fanart.tv, ADR-0063) and for external enabled plugins. There is no
+	// in-process fallback for either bundled provider. Fake mode keeps its
+	// fake-only search registry (E2E fixtures) without merging manager providers.
 	merged := searchProvidersFor(search, mgr.Providers())
 	if len(merged) > 0 {
 		opts = append(opts, server.WithSearchProvider(merged...))
@@ -500,26 +501,24 @@ func montarOpcoesServer(database *db.DB, provedores provedoresBuilder) ([]server
 	}
 
 	// Foundation of integrations configurable through the UI/database
-	// (ADR-0023): registers the field schema of the remaining in-process
+	// (ADR-0023): registers the field schema of the remaining legacy in-process
 	// providers that take a credential in the Registry consumed by GET/PUT
-	// /api/v1/integrations -- TheTVDB, fanart.tv and AcoustID. TMDB config now
-	// lives in the Plugins page/API (ADR-0062), backed by integration_config
-	// under the built-in tmdb plugin, so it is no longer listed here.
+	// /api/v1/integrations -- TheTVDB and AcoustID. TMDB and fanart.tv are
+	// bundled plugins (ADR-0062/ADR-0063) configured on the Plugins page/API.
 	opts = append(opts, server.WithIntegrations(
 		tvdb.NovoDescriptorIntegracao(),
-		fanarttv.NovoDescriptorIntegracao(),
 		acoustid.NovoDescriptorIntegracao(),
 	))
 
-	// CODEC registry (ADR-0024): always populated, regardless of credential, it
-	// only enables the capability of INTERPRETING an already cached payload
-	// (never a live search), so that cataloged data survives the absence or
-	// revocation of a key. It REUSES the instances already registered for
-	// search, including a plugin-backed TMDB (wrapped by parseFallback) and
-	// external plugin providers. OUTSIDE fake mode (E2E): there the search
-	// registry (fake.New) already answers for "tmdb" on its own -- registering
-	// the real tmdb codec here as well would make codecPara prioritize it over
-	// the fake and break the parsing of the fixtures.
+	// CODEC registry (ADR-0024): populated regardless of credential, it only
+	// enables the capability of INTERPRETING an already cached payload (never a
+	// live search), so cataloged data survives the absence or revocation of a
+	// key. It REUSES the instances already registered for search, including the
+	// bundled TMDB/fanart.tv plugin hosts and external plugin providers; the
+	// only in-process fallback left is TheTVDB. OUTSIDE fake mode (E2E): there
+	// the search registry (fake.New) already answers for "tmdb" on its own --
+	// registering the real tmdb codec here as well would make codecPara
+	// prioritize it over the fake and break the parsing of the fixtures.
 	if !search.fake {
 		opts = append(opts, server.WithCodecRegistry(codecProviders(merged)...))
 	}
@@ -575,11 +574,11 @@ func montarOpcoesServer(database *db.DB, provedores provedoresBuilder) ([]server
 	return opts, closers, nil
 }
 
-// buildSearchOptions assembles the external-source providers. In normal mode the
-// provider builder supplies the in-process providers (TMDB, TheTVDB, fanart.tv,
-// MusicBrainz, AcoustID); plugin providers are merged later by montarOpcoesServer
-// from the plugin manager (ADR-0062). The empty-provider case only protects a
-// custom builder.
+// buildSearchOptions assembles the external-source providers. In normal mode
+// the provider builder supplies the still-legacy in-process providers (TheTVDB,
+// MusicBrainz, AcoustID); plugin providers (TMDB, fanart.tv and external
+// plugins) are merged later by montarOpcoesServer from the plugin manager
+// (ADR-0062, ADR-0063). The empty-provider case only protects a custom builder.
 //
 // MYMEDIADB_FAKE_PROVIDER=1 takes PRECEDENCE and injects the deterministic fixtures
 // provider, EXCLUSIVELY: the binary runs the whole flow with no real source and no
@@ -607,13 +606,6 @@ func buildSearchOptions(database *db.DB, provedores provedoresBuilder, resolver 
 		return searchOptions{closer: pluginCloser}, err
 	}
 	return searchOptions{providers: provs, closer: pluginCloser}, nil
-}
-
-// tmdbPluginEnabled reports whether the legacy bootstrap seed enables the bundled
-// TMDB plugin when its row is first created (ADR-0062). Once the plugin row exists
-// the database is authoritative; the plugin manager owns booting the plugin.
-func tmdbPluginEnabled() bool {
-	return os.Getenv("MYMEDIADB_TMDB_PLUGIN") == "1"
 }
 
 // fakeProviderEnabled reports whether the deterministic fixtures provider mode
@@ -693,25 +685,30 @@ func searchProvidersFor(search searchOptions, pluginProviders []provider.Provide
 	return mergeProviders(search.providers, pluginProviders)
 }
 
+// canonicalProviderOrder is the search/codec priority of the fixed providers
+// (ADR-0002). It survives both bundled providers moving to plugins: their
+// names still land at the top of the merged list (ADR-0063).
+var canonicalProviderOrder = []string{"tmdb", "tvdb", "fanarttv", "musicbrainz", "acoustid"}
+
 // mergeProviders merges plugin manager providers into the base in-process
-// provider list. A plugin provider with the same Nome() replaces the base
-// provider in place (the built-in TMDB plugin replaces the in-process TMDB
-// client); any other plugin provider is appended in manager order (builtin
-// first, external sorted by id). Base providers keep their priority order.
+// provider list. A provider with the same Nome() replaces the earlier one, and
+// known provider names are ordered by canonicalProviderOrder (TMDB, TheTVDB,
+// fanart.tv, MusicBrainz, AcoustID) regardless of whether they came from the
+// base list or a plugin; any other plugin provider is appended in manager order.
 func mergeProviders(base, plugins []provider.Provider) []provider.Provider {
-	out := make([]provider.Provider, 0, len(base)+len(plugins))
-	index := make(map[string]int, len(base)+len(plugins))
+	ordered := make(map[string]provider.Provider, len(base)+len(plugins))
+	extras := make([]string, 0)
+	seenExtra := make(map[string]bool)
 	add := func(p provider.Provider) {
 		if p == nil {
 			return
 		}
 		nome := p.Nome()
-		if i, ok := index[nome]; ok {
-			out[i] = p
-			return
+		ordered[nome] = p
+		if canonicalRank(nome) < 0 && !seenExtra[nome] {
+			seenExtra[nome] = true
+			extras = append(extras, nome)
 		}
-		index[nome] = len(out)
-		out = append(out, p)
 	}
 	for _, p := range base {
 		add(p)
@@ -719,7 +716,25 @@ func mergeProviders(base, plugins []provider.Provider) []provider.Provider {
 	for _, p := range plugins {
 		add(p)
 	}
+	out := make([]provider.Provider, 0, len(ordered))
+	for _, name := range canonicalProviderOrder {
+		if p, ok := ordered[name]; ok {
+			out = append(out, p)
+		}
+	}
+	for _, name := range extras {
+		out = append(out, ordered[name])
+	}
 	return out
+}
+
+func canonicalRank(name string) int {
+	for i, canonical := range canonicalProviderOrder {
+		if canonical == name {
+			return i
+		}
+	}
+	return -1
 }
 
 // provedoresReais builds the in-process providers in the default priority order.
@@ -728,12 +743,11 @@ func mergeProviders(base, plugins []provider.Provider) []provider.Provider {
 // nothing is frozen at boot -- a key saved in the Integrations screen applies without a
 // restart. The providers are ALWAYS registered; a missing credential makes them answer
 // "nothing" instead of turning them into an error. Plugin-backed providers (the
-// built-in TMDB plugin when enabled and external plugins) are NOT built here: the
-// plugin manager owns them and montarOpcoesServer merges them over this base list
-// (ADR-0062). This always builds the in-process TMDB client as the fallback.
+// bundled TMDB/fanart.tv plugins and external plugins) are NOT built here: the
+// plugin manager owns them and montarOpcoesServer merges them over this base
+// list (ADR-0062, ADR-0063).
 func provedoresReais(ctx context.Context, resolver *integration.Resolver) ([]provider.Provider, providerCloser, error) {
 	var provs []provider.Provider
-
 	// EVERY provider is registered UNCONDITIONALLY, with a credential SOURCE resolved on
 	// each call (ADR-0056). Two consequences, both wanted:
 	//
@@ -744,33 +758,15 @@ func provedoresReais(ctx context.Context, resolver *integration.Resolver) ([]pro
 	//
 	// The credential resolves ENVIRONMENT FIRST, database second: the deployment is the
 	// machine's truth, and the database is the convenience for a machine with no env.
-	descTmdb := tmdb.NovoDescriptorIntegracao()
-	fonteTmdb := func() tmdb.Credencial {
-		ef := resolver.Valores(context.Background(), descTmdb.Slug(), descTmdb.Campos())
-		return tmdb.Credencial{Token: ef["token"], APIKey: ef["api_key"]}
-	}
-	log.Printf("mymediadb: provider TMDB registrado (credencial resolvida a cada chamada)")
-	provs = append(provs, tmdb.New(tmdb.Credencial{}, nil, "").ComFonteDeCredencial(fonteTmdb))
-
+	//
+	// TMDB and fanart.tv are NOT built here anymore (ADR-0063): both are bundled
+	// plugins owned by the plugin manager.
 	descTvdb := tvdb.NovoDescriptorIntegracao()
 	fonteTvdb := func() tvdb.Credencial {
 		return tvdb.Credencial{APIKey: resolver.Valores(context.Background(), descTvdb.Slug(), descTvdb.Campos())["api_key"]}
 	}
 	log.Printf("mymediadb: provider TheTVDB registrado (credencial resolvida a cada chamada)")
 	provs = append(provs, tvdb.New(tvdb.Credencial{}, nil, "").ComFonteDeCredencial(fonteTvdb))
-
-	// fanart.tv: provider DEDICATED TO ARTWORK (never a search source). The PERSONAL key
-	// resolves on each call; without a key it answers "no artwork" and nothing leaves the
-	// process. It is the ONLY source of the extra kinds (logo, clearart, disc, banner,
-	// thumb), so it must not depend on a restart to start working.
-	descFanart := fanarttv.NovoDescriptorIntegracao()
-	fonteFanart := func() fanarttv.Credencial {
-		ef := resolver.Valores(context.Background(), descFanart.Slug(), descFanart.Campos())
-		return fanarttv.Credencial{APIKey: ef["api_key"], Tipos: fanarttv.TiposHabilitados(ef)}
-	}
-	log.Printf("mymediadb: provider fanart.tv registrado (credencial resolvida a cada chamada)")
-	provs = append(provs, fanarttv.New(fanarttv.Credencial{}, nil, "").ComFonteDeCredencial(fonteFanart))
-
 	// MusicBrainz + Cover Art Archive (ADR-0027 item 6): BASE provider of the
 	// music vertical (search/import of artist->album->track + album cover), with NO
 	// API key -- always available, the same role TheTVDB has for series. Registered
@@ -779,7 +775,6 @@ func provedoresReais(ctx context.Context, resolver *integration.Resolver) ([]pro
 	// built/registered here -- do not repeat that gap.
 	log.Printf("mymediadb: provider MusicBrainz (musica) habilitado")
 	provs = append(provs, musicbrainz.New(nil, ""))
-
 	// AcoustID: provider of the FingerprintProvider capability ONLY (acoustic
 	// fingerprint through Chromaprint/fpcalc), the last fallback of the music
 	// matching (step 4.5). It only enters the registry when BOTH dependencies are
@@ -801,24 +796,19 @@ func provedoresReais(ctx context.Context, resolver *integration.Resolver) ([]pro
 		log.Printf("mymediadb: fingerprint acustico (AcoustID) habilitado")
 		provs = append(provs, acoustid.New(credAcoustid, nil, ""))
 	}
-
 	return provs, nil, nil
 }
 
 // codecProviders builds the codec registry (ADR-0024): the providers used ONLY
 // for the PARSE capability of an already cached payload
 // (MapearDetalhe/Similares/TvdbCruzadoProvider), never for a live search. A
-// provider ALREADY registered for search is reused as the same instance, so a
-// plugin-backed TMDB (from the plugin manager, builtin or merged over the base
-// list) parses through the same plugin host as every other TMDB call (one child,
-// one live config); with the default in-process client nothing changes. A
-// plugin-backed TMDB is wrapped in parseFallback so a dead child never makes
-// cached data unreadable (ADR-0061). Any name still missing gets an in-process
-// instance with an EMPTY credential, so the registry is always populated
-// regardless of configured keys and already cataloged data survives the absence
-// or revocation of a credential. Registered providers whose Nome() is not one of
-// the fixed tmdb/tvdb/fanarttv codecs (e.g. external plugin providers) are
-// appended in registration order WITHOUT the tmdb parseFallback wrapper.
+// provider ALREADY registered for search is reused as the same instance, so the
+// bundled TMDB/fanart.tv plugin hosts and external plugin providers parse
+// through their own process (one child, one live config). There is no
+// in-process TMDB/fanart fallback (ADR-0063); the only fallback left is
+// TheTVDB's in-process client with an EMPTY credential, so the registry keeps
+// parsing legacy TVDB payloads regardless of configured keys. Other registered
+// providers (external plugins) are appended in registration order.
 func codecProviders(registered []provider.Provider) []provider.Provider {
 	// Last registration wins, matching provider.Registry.Registrar.
 	byName := make(map[string]provider.Provider, len(registered))
@@ -836,26 +826,20 @@ func codecProviders(registered []provider.Provider) []provider.Provider {
 			extraOrder = append(extraOrder, nome)
 		}
 	}
-	known := []struct {
-		name  string
-		build func() provider.Provider
-	}{
-		{"tmdb", func() provider.Provider { return tmdb.New(tmdb.Credencial{}, nil, "") }},
-		{"tvdb", func() provider.Provider { return tvdb.New(tvdb.Credencial{}, nil, "") }},
-		{"fanarttv", func() provider.Provider { return fanarttv.New(fanarttv.Credencial{}, nil, "") }},
+	out := make([]provider.Provider, 0, len(byName)+1)
+	// TMDB and fanart.tv have no in-process fallback (ADR-0063): they appear
+	// only when their plugin host is registered. TheTVDB keeps the in-process
+	// fallback so its cached payloads stay parseable without a search provider.
+	if p, ok := byName["tmdb"]; ok {
+		out = append(out, p)
 	}
-	out := make([]provider.Provider, 0, len(known)+len(extraOrder))
-	for _, k := range known {
-		if p, ok := byName[k.name]; ok {
-			if k.name == "tmdb" {
-				if _, isPlugin := p.(pluginhost.Host); isPlugin {
-					p = newParseFallback(p, k.build())
-				}
-			}
-			out = append(out, p)
-			continue
-		}
-		out = append(out, k.build())
+	if p, ok := byName["tvdb"]; ok {
+		out = append(out, p)
+	} else {
+		out = append(out, tvdb.New(tvdb.Credencial{}, nil, ""))
+	}
+	if p, ok := byName["fanarttv"]; ok {
+		out = append(out, p)
 	}
 	for _, nome := range extraOrder {
 		out = append(out, byName[nome])

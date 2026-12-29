@@ -189,17 +189,19 @@ The core gives no privilege to "movie" or "series". It knows a **generic entity*
 with namespaced **extension data** (see [04](04-data-model.md)). That is what allows
 new verticals and third-party **plugins** later without a core schema change. The plugin
 machinery (manifest, registry, lifecycle, permissions) is documented in
-[ADR-0061](adr/0061-a-provider-can-run-as-a-bundled-stdio-plugin.md) and
-[ADR-0062](adr/0062-plugin-management-permissions-and-third-party-plugins.md):
+[ADR-0061](adr/0061-a-provider-can-run-as-a-bundled-stdio-plugin.md),
+[ADR-0062](adr/0062-plugin-management-permissions-and-third-party-plugins.md) and
+[ADR-0063](adr/0063-tmdb-and-fanart-tv-are-bundled-plugins.md):
 third-party plugins run as one isolated process each over stdio JSON-RPC, with
 manifest-declared permissions and a pinned binary checksum; OS-level sandboxing
 (Landlock/seccomp or a separate uid/container) is future hardening.
 
 One concrete extension point already exists for **integration config**:
 `internal/integration.Registry`, the same shape as the provider registry, maps one
-`Descriptor` per legacy in-process integration. Today TheTVDB, fanart.tv and
-AcoustID register there; TMDB moved to the Plugins page (ADR-0062), which stores
-its credential in `integration_config` under slug `tmdb` and follows the same
+`Descriptor` per legacy in-process integration. Today TheTVDB and AcoustID
+register there; TMDB and fanart.tv are bundled plugins (ADR-0063) whose manifests
+are derived from their descriptors and whose credentials still live in
+`integration_config` under slugs `tmdb` and `fanarttv`, following the same
 resolver. The environment wins over the database in that resolver (ADR-0056).
 The old `/dashboard/integrations` screen is legacy while the remaining
 integrations migrate to plugins.

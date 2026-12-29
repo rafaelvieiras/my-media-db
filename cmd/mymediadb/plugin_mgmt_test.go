@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -10,11 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/rafaelvieiras/my-media-db/internal/db/sqlcgen"
-	"github.com/rafaelvieiras/my-media-db/internal/integration"
 	"github.com/rafaelvieiras/my-media-db/internal/provider"
 	"github.com/rafaelvieiras/my-media-db/internal/provider/pluginhost"
-	"github.com/rafaelvieiras/my-media-db/internal/provider/tmdb"
 	"github.com/rafaelvieiras/my-media-db/internal/server"
 )
 
@@ -105,16 +101,17 @@ func TestMergeProviders(t *testing.T) {
 		}
 	})
 
-	t.Run("keeps in-process tmdb fallback without plugin tmdb", func(t *testing.T) {
-		got := mergeProviders(base, []provider.Provider{extAlpha})
-		if len(got) != 5 {
-			t.Fatalf("len(mergeProviders) = %d, want 5", len(got))
+	t.Run("keeps canonical priority with plugin-only bundled providers", func(t *testing.T) {
+		fanartPlugin := &pluginHostStub{stubProvider: stubProvider{name: "fanarttv"}}
+		got := mergeProviders([]provider.Provider{baseTvdb, baseMusic}, []provider.Provider{pluginTmdb, fanartPlugin, extAlpha})
+		want := []provider.Provider{pluginTmdb, baseTvdb, fanartPlugin, baseMusic, extAlpha}
+		if len(got) != len(want) {
+			t.Fatalf("len(mergeProviders) = %d, want %d", len(got), len(want))
 		}
-		if got[0] != baseTmdb {
-			t.Errorf("tmdb fallback = %v, want the in-process base provider", got[0])
-		}
-		if got[4] != extAlpha {
-			t.Errorf("external provider = %v, want alpha", got[4])
+		for i := range want {
+			if got[i] != want[i] {
+				t.Errorf("mergeProviders[%d] = %v, want %v", i, got[i], want[i])
+			}
 		}
 	})
 
@@ -144,41 +141,9 @@ func TestMergeProviders(t *testing.T) {
 	})
 }
 
-func TestProvedoresReaisAlwaysBuildsInProcessTMDB(t *testing.T) {
-	// The plugin branch moved to the plugin manager (ADR-0062): the env flag
-	// must not make provedoresReais open a plugin child.
-	t.Setenv("MYMEDIADB_TMDB_PLUGIN", "1")
-	database := setupBancoTeste(t)
-
-	provs, closer, err := provedoresReais(context.Background(), integration.NovoResolver(database))
-	if err != nil {
-		t.Fatalf("provedoresReais: %v", err)
-	}
-	if closer != nil {
-		t.Errorf("provedoresReais closer = %v, want nil (no plugin child)", closer)
-	}
-	var tmdbProv provider.Provider
-	for _, p := range provs {
-		if p.Nome() == "tmdb" {
-			tmdbProv = p
-			break
-		}
-	}
-	if tmdbProv == nil {
-		t.Fatal("provedoresReais did not register tmdb")
-	}
-	if _, ok := tmdbProv.(*tmdb.Client); !ok {
-		t.Errorf("tmdb provider type = %T, want *tmdb.Client", tmdbProv)
-	}
-	if _, ok := tmdbProv.(pluginhost.Host); ok {
-		t.Error("provedoresReais must not return a plugin host")
-	}
-}
-
 func setMontarTestEnv(t *testing.T) string {
 	t.Helper()
 	t.Setenv("MYMEDIADB_FAKE_PROVIDER", "")
-	t.Setenv("MYMEDIADB_TMDB_PLUGIN", "")
 	base := t.TempDir()
 	t.Setenv("MYMEDIADB_ASSETS_DIR", filepath.Join(base, "assets"))
 	t.Setenv("MYMEDIADB_BACKUP_DIR", filepath.Join(base, "backups"))
@@ -189,10 +154,9 @@ func setMontarTestEnv(t *testing.T) string {
 }
 
 // TestMontarOpcoesServerWiresPluginManagerAndLegacyIntegrations proves the
-// integration: the plugin manager is injected into the server (GET /plugins
-// works and reports the resolved plugins_dir, and GET /plugins/tmdb exposes the
-// TMDB config fields moved out of the legacy integrations screen), while
-// GET /api/v1/integrations no longer lists tmdb.
+// integration (ADR-0062/ADR-0063): the plugin manager is injected into the
+// server, GET /plugins lists both bundled plugins with their config fields and
+// GET /api/v1/integrations only lists the remaining legacy providers.
 func TestMontarOpcoesServerWiresPluginManagerAndLegacyIntegrations(t *testing.T) {
 	database := setupBancoTeste(t)
 	pluginsDir := setMontarTestEnv(t)
@@ -215,7 +179,8 @@ func TestMontarOpcoesServerWiresPluginManagerAndLegacyIntegrations(t *testing.T)
 	var list struct {
 		PluginsDir string `json:"plugins_dir"`
 		Plugins    []struct {
-			ID string `json:"id"`
+			ID      string `json:"id"`
+			Builtin bool   `json:"builtin"`
 		} `json:"plugins"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
@@ -224,37 +189,43 @@ func TestMontarOpcoesServerWiresPluginManagerAndLegacyIntegrations(t *testing.T)
 	if list.PluginsDir != pluginsDir {
 		t.Errorf("plugins_dir = %q, want %q", list.PluginsDir, pluginsDir)
 	}
-	foundTmdb := false
+	builtinIDs := map[string]bool{}
 	for _, plugin := range list.Plugins {
-		if plugin.ID == "tmdb" {
-			foundTmdb = true
-			break
+		if plugin.Builtin {
+			builtinIDs[plugin.ID] = true
 		}
 	}
-	if !foundTmdb {
-		t.Errorf("GET /api/v1/plugins did not list the built-in tmdb plugin: %s", rec.Body.String())
+	for _, want := range []string{"tmdb", "fanarttv"} {
+		if !builtinIDs[want] {
+			t.Errorf("GET /api/v1/plugins did not list built-in %q: %s", want, rec.Body.String())
+		}
 	}
 
-	rec = httptest.NewRecorder()
-	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/plugins/tmdb", nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("GET /api/v1/plugins/tmdb status = %d, want 200 (body=%s)", rec.Code, rec.Body.String())
-	}
-	var detail struct {
-		ConfigFields []struct {
-			Name string `json:"name"`
-		} `json:"config_fields"`
-	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &detail); err != nil {
-		t.Fatalf("decode plugin detail: %v (body=%s)", err, rec.Body.String())
-	}
-	fieldNames := map[string]bool{}
-	for _, field := range detail.ConfigFields {
-		fieldNames[field.Name] = true
-	}
-	for _, want := range []string{"token", "api_key"} {
-		if !fieldNames[want] {
-			t.Errorf("GET /api/v1/plugins/tmdb config_fields missing %q: %s", want, rec.Body.String())
+	for id, fields := range map[string][]string{
+		"tmdb":     {"token", "api_key"},
+		"fanarttv": {"api_key", "tipos"},
+	} {
+		rec = httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/plugins/"+id, nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET /api/v1/plugins/%s status = %d, want 200 (body=%s)", id, rec.Code, rec.Body.String())
+		}
+		var detail struct {
+			ConfigFields []struct {
+				Name string `json:"name"`
+			} `json:"config_fields"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &detail); err != nil {
+			t.Fatalf("decode %s plugin detail: %v (body=%s)", id, err, rec.Body.String())
+		}
+		fieldNames := map[string]bool{}
+		for _, field := range detail.ConfigFields {
+			fieldNames[field.Name] = true
+		}
+		for _, want := range fields {
+			if !fieldNames[want] {
+				t.Errorf("GET /api/v1/plugins/%s config_fields missing %q: %s", id, want, rec.Body.String())
+			}
 		}
 	}
 
@@ -275,10 +246,12 @@ func TestMontarOpcoesServerWiresPluginManagerAndLegacyIntegrations(t *testing.T)
 	for _, integration := range integrations.Integrations {
 		slugs[integration.Slug] = true
 	}
-	if slugs["tmdb"] {
-		t.Errorf("GET /api/v1/integrations still lists tmdb: %s", rec.Body.String())
+	for _, migrated := range []string{"tmdb", "fanarttv"} {
+		if slugs[migrated] {
+			t.Errorf("GET /api/v1/integrations still lists plugin-backed %q: %s", migrated, rec.Body.String())
+		}
 	}
-	for _, want := range []string{"tvdb", "fanarttv", "acoustid"} {
+	for _, want := range []string{"tvdb", "acoustid"} {
 		if !slugs[want] {
 			t.Errorf("GET /api/v1/integrations missing legacy integration %q: %s", want, rec.Body.String())
 		}
@@ -313,30 +286,6 @@ func TestSearchProvidersForFakeModeKeepsFakeOnly(t *testing.T) {
 	}
 	if merged[0] != pluginTmdb {
 		t.Errorf("merged[0] = %T, want the tmdb plugin host in place", merged[0])
-	}
-}
-
-func TestMontarOpcoesServerFakeModeDoesNotAutoEnableLegacyTMDB(t *testing.T) {
-	database := setupBancoTeste(t)
-	setMontarTestEnv(t)
-	t.Setenv("MYMEDIADB_FAKE_PROVIDER", "1")
-	t.Setenv("MYMEDIADB_TMDB_PLUGIN", "1")
-
-	opts, closer, err := montarOpcoesServer(database, provedoresReais)
-	if err != nil {
-		t.Fatalf("montarOpcoesServer: %v", err)
-	}
-	t.Cleanup(func() { closeProviderCloser(closer) })
-
-	row, err := sqlcgen.New(database.Read).GetPlugin(context.Background(), "tmdb")
-	if err != nil {
-		t.Fatalf("GetPlugin tmdb: %v", err)
-	}
-	if row.Enabled != 0 {
-		t.Errorf("fake mode enabled the legacy tmdb plugin seed: %+v", row)
-	}
-	if len(opts) == 0 {
-		t.Error("montarOpcoesServer returned no server options in fake mode")
 	}
 }
 

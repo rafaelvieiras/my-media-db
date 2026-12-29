@@ -13,12 +13,12 @@ import { ScreenHeader } from '@/components/screen-header'
 // pt-BR message comes from the backend envelope ("integração desconhecida").
 export function IntegrationDetailScreen() {
   const { slug } = useParams({ from: '/dashboard/integrations/$slug' })
-  // ADR-0062: the bundled TMDB provider is now a plugin; its config lives at
-  // `/dashboard/plugins/tmdb` (same fields and storage). Old links redirect
-  // there instead of rendering the legacy form.
-  if (slug === 'tmdb') {
+  // ADR-0062/ADR-0063: TMDB and fanart.tv are bundled plugins; their config
+  // lives at `/dashboard/plugins/{id}` (same fields and storage). Old links
+  // redirect there instead of rendering the legacy form.
+  if (slug === 'tmdb' || slug === 'fanarttv') {
     return (
-      <Navigate to="/dashboard/plugins/$id" params={{ id: 'tmdb' }} replace />
+      <Navigate to="/dashboard/plugins/$id" params={{ id: slug }} replace />
     )
   }
   return <IntegrationDetail slug={slug} />

@@ -72,7 +72,7 @@ func TestListDiscoveryAndGet(t *testing.T) {
 		byID[summary.ID] = summary
 		ids = append(ids, summary.ID)
 	}
-	wantIDs := []string{"alpha", "beta", "broken", "escape", "mismatch", "tmdb"}
+	wantIDs := []string{"alpha", "beta", "broken", "escape", "fanarttv", "mismatch", "tmdb"}
 	if len(ids) != len(wantIDs) {
 		t.Fatalf("ids = %v, want %v", ids, wantIDs)
 	}
@@ -82,7 +82,8 @@ func TestListDiscoveryAndGet(t *testing.T) {
 		}
 	}
 
-	// Built-in TMDB row is seeded and listed as installed/disabled.
+	// Built-in TMDB row is seeded and listed as installed/disabled (both bundled
+	// rows are pre-seeded disabled in newTestDB).
 	tmdbSummary := byID["tmdb"]
 	if !tmdbSummary.Builtin || !tmdbSummary.Installed || tmdbSummary.Enabled {
 		t.Errorf("tmdb summary flags = %+v", tmdbSummary)
@@ -190,7 +191,7 @@ func TestListMissingPluginsDir(t *testing.T) {
 	if err != nil {
 		t.Fatalf("List with missing dir: %v", err)
 	}
-	if list.Plugins == nil || len(list.Plugins) != 1 || list.Plugins[0].ID != "tmdb" {
+	if list.Plugins == nil || len(list.Plugins) != 2 || list.Plugins[0].ID != "fanarttv" || list.Plugins[1].ID != "tmdb" {
 		t.Fatalf("plugins = %+v", list.Plugins)
 	}
 	if _, err := m.Install(context.Background(), "nope"); !errors.Is(err, pluginapi.ErrNotFound) {

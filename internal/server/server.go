@@ -63,14 +63,16 @@ type Server struct {
 	// codecs is the REGISTRY of providers used ONLY for the PARSE capability
 	// of an already cached payload (MapearDetalhe/Similares/TvdbCruzadoProvider)
 	// -- never for live search (ADR-0024). Unlike `providers`, it is fed
-	// INDEPENDENTLY of credentials (main.go always registers tmdb/tvdb/fanarttv
-	// with an empty credential): an already saved media_external/external_detail
-	// row remains interpretable even with NO key configured. See codecPara in
+	// INDEPENDENTLY of credentials (the legacy in-process providers are built
+	// with an empty credential and the plugin manager supplies tmdb/fanarttv as
+	// plugin hosts): an already saved media_external/external_detail row remains
+	// interpretable even with NO key configured. See codecPara in
 	// entities.go (fallback to `providers`, covers the MYMEDIADB_FAKE_PROVIDER of
 	// the E2E tests).
 	codecs provider.Registry
-	// integrations is the REGISTRY of integration config (ADR-0023):
-	// slug→integration.Descriptor (today only "tmdb"). Fed via WithIntegrations.
+	// integrations is the REGISTRY of legacy integration config (ADR-0023,
+	// ADR-0063): slug→integration.Descriptor (today "tvdb" and "acoustid").
+	// Fed via WithIntegrations.
 	// GET/PUT /integrations (internal/server/integrations.go) read this registry;
 	// the EFFECTIVE value of each field (database→env var→absent) is computed by
 	// integrationsResolver, below.
@@ -222,7 +224,8 @@ func WithCodecRegistry(provs ...provider.Provider) Option {
 }
 
 // WithIntegrations REGISTERS one or more integration.Descriptor in the
-// integrations registry (ADR-0023) -- today only tmdb.NovoDescriptorIntegracao().
+// legacy integrations registry (ADR-0023, ADR-0063) -- today tvdb and
+// acoustid; TMDB and fanart.tv are plugin descriptors managed by pluginmgr.
 // Variadic and ACCUMULATIVE (same pattern as WithCodecRegistry): each Descriptor
 // enters under its Slug(); nil is ignored. Without this option, the registry
 // stays empty (GET /integrations lists nothing; GET/PUT /integrations/{slug}
