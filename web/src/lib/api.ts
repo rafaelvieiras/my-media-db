@@ -104,11 +104,11 @@ export type HistoricoEventoOrfao = components['schemas']['HistoricoEventoOrfao']
 export type HistoricoEventoOrfaoList =
   components['schemas']['HistoricoEventoOrfaoList']
 
-// Shape of the body of `GET /api/v1/health`.
-export interface Health {
-  status: string
-  version: string
-}
+// Shape of the body of `GET /api/v1/health` (generated from openapi.yaml).
+// `boot_id` is an opaque identifier of the current application boot, absent
+// in older binaries; it lets a restart flow distinguish the fresh instance
+// from the draining old one.
+export type Health = components['schemas']['Health']
 
 // Typed error of the standard envelope `{ error: { code, message } }`. It carries
 // the stable `code` (to branch on) and the pt-BR `message` (to show inline).

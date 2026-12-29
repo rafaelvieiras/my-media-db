@@ -60,26 +60,26 @@ export interface SchemaConfigFormProps {
   errorMessage?: (error: unknown) => string | null
 }
 
-interface EstadoCampo {
-  valor: string
-  limpar: boolean
+interface FieldState {
+  value: string
+  clear: boolean
 }
 
-function estadoInicial(campo: SchemaConfigField): EstadoCampo {
-  if (campo.type === 'secret') {
-    return { valor: '', limpar: false }
+function initialState(field: SchemaConfigField): FieldState {
+  if (field.type === 'secret') {
+    return { value: '', clear: false }
   }
-  if (campo.type === 'bool') {
+  if (field.type === 'bool') {
     return {
-      valor: campo.value === 'true' ? 'true' : 'false',
-      limpar: false,
+      value: field.value === 'true' ? 'true' : 'false',
+      clear: false,
     }
   }
-  return { valor: campo.value ?? '', limpar: false }
+  return { value: field.value ?? '', clear: false }
 }
 
 export function SchemaConfigForm({
-  fields: camposIniciais,
+  fields: initialFields,
   save,
   sourceCaption,
   overriddenMessage,
@@ -91,56 +91,56 @@ export function SchemaConfigForm({
   // Own state seeded from the prop and reseeded from the save echo without
   // unmounting: the success message must survive the parent refetch and a
   // secret must never be rehydrated from the response.
-  const [campos, setCampos] = useState(camposIniciais)
-  const [estados, setEstados] = useState<Record<string, EstadoCampo>>(() =>
-    Object.fromEntries(camposIniciais.map((c) => [c.name, estadoInicial(c)])),
+  const [fields, setFields] = useState(initialFields)
+  const [states, setStates] = useState<Record<string, FieldState>>(() =>
+    Object.fromEntries(initialFields.map((f) => [f.name, initialState(f)])),
   )
 
-  const sujo = useMemo(
+  const dirty = useMemo(
     () =>
-      campos.some((campo) => {
-        const atual = estados[campo.name]
-        if (!atual) return false
-        return atual.limpar || atual.valor !== estadoInicial(campo).valor
+      fields.some((field) => {
+        const current = states[field.name]
+        if (!current) return false
+        return current.clear || current.value !== initialState(field).value
       }),
-    [campos, estados],
+    [fields, states],
   )
-  const guardaSaida = useUnsavedGuard(sujo)
+  const leaveGuard = useUnsavedGuard(dirty)
 
   const mutation = useMutation({
     mutationFn: save,
-    onSuccess: (novosCampos) => {
-      setCampos(novosCampos)
-      setEstados(
-        Object.fromEntries(novosCampos.map((c) => [c.name, estadoInicial(c)])),
+    onSuccess: (nextFields) => {
+      setFields(nextFields)
+      setStates(
+        Object.fromEntries(nextFields.map((f) => [f.name, initialState(f)])),
       )
     },
   })
 
-  function atualizar(name: string, valor: string) {
-    setEstados((prev) => ({ ...prev, [name]: { valor, limpar: false } }))
+  function updateField(name: string, value: string) {
+    setStates((prev) => ({ ...prev, [name]: { value, clear: false } }))
   }
 
-  function limpar(name: string) {
-    setEstados((prev) => ({ ...prev, [name]: { valor: '', limpar: true } }))
+  function clearField(name: string) {
+    setStates((prev) => ({ ...prev, [name]: { value: '', clear: true } }))
   }
 
   function onSubmit(e: FormEvent) {
     e.preventDefault()
     const values: Record<string, string | null> = {}
-    for (const campo of campos) {
-      const estado = estados[campo.name]
-      if (!estado) continue
-      if (estado.limpar) {
-        values[campo.name] = null
+    for (const field of fields) {
+      const state = states[field.name]
+      if (!state) continue
+      if (state.clear) {
+        values[field.name] = null
         continue
       }
       if (diffOnly) {
-        if (estado.valor !== estadoInicial(campo).valor) {
-          values[campo.name] = estado.valor
+        if (state.value !== initialState(field).value) {
+          values[field.name] = state.value
         }
-      } else if (estado.valor.trim() !== '') {
-        values[campo.name] = estado.valor
+      } else if (state.value.trim() !== '') {
+        values[field.name] = state.value
       }
     }
     // Nothing touched (empty `values`): the backend 422 adds nothing — there
@@ -151,7 +151,7 @@ export function SchemaConfigForm({
     mutation.mutate(values)
   }
 
-  const mensagemErro = mutation.isError
+  const inlineError = mutation.isError
     ? errorMessage
       ? errorMessage(mutation.error)
       : mutation.error instanceof ApiError
@@ -161,14 +161,14 @@ export function SchemaConfigForm({
 
   return (
     <form onSubmit={onSubmit} className="flex flex-col gap-5">
-      {guardaSaida}
-      {campos.map((campo) => (
-        <CampoFormulario
-          key={campo.name}
-          campo={campo}
-          estado={estados[campo.name]}
-          onChange={(valor) => atualizar(campo.name, valor)}
-          onClear={() => limpar(campo.name)}
+      {leaveGuard}
+      {fields.map((field) => (
+        <FieldEditor
+          key={field.name}
+          field={field}
+          state={states[field.name]}
+          onChange={(value) => updateField(field.name, value)}
+          onClear={() => clearField(field.name)}
           disabled={mutation.isPending}
           sourceCaption={sourceCaption}
           overriddenMessage={overriddenMessage}
@@ -178,19 +178,19 @@ export function SchemaConfigForm({
       ))}
 
       <FormSaveFooter
-        erro={mensagemErro}
+        erro={inlineError}
         sucesso={mutation.isSuccess}
         mensagemSucesso={labels.savedMessage}
         salvando={mutation.isPending}
-        desabilitado={!sujo}
+        desabilitado={!dirty}
       />
     </form>
   )
 }
 
-function CampoFormulario({
-  campo,
-  estado,
+function FieldEditor({
+  field,
+  state,
   onChange,
   onClear,
   disabled,
@@ -199,9 +199,9 @@ function CampoFormulario({
   overriddenTestIdPrefix,
   labels,
 }: {
-  campo: SchemaConfigField
-  estado: EstadoCampo | undefined
-  onChange: (valor: string) => void
+  field: SchemaConfigField
+  state: FieldState | undefined
+  onChange: (value: string) => void
   onClear: () => void
   disabled: boolean
   sourceCaption: (field: SchemaConfigField) => string | null
@@ -210,16 +210,16 @@ function CampoFormulario({
   labels: SchemaConfigFormLabels
 }) {
   const t = useT()
-  if (!estado) return null
-  const legenda = sourceCaption(campo)
-  const aviso = campo.overridden ? overriddenMessage(campo) : null
-  const mostrarLimpar = campo.source === 'database'
+  if (!state) return null
+  const caption = sourceCaption(field)
+  const warning = field.overridden ? overriddenMessage(field) : null
+  const showClear = field.source === 'database'
 
   return (
     <div className="flex flex-col gap-1.5 text-sm">
       <span className="font-medium">
-        {campo.label}
-        {campo.required ? (
+        {field.label}
+        {field.required ? (
           <span aria-hidden className="text-destructive">
             {' '}
             *
@@ -228,32 +228,32 @@ function CampoFormulario({
       </span>
 
       <div className="flex items-center gap-2">
-        <CampoControle
-          campo={campo}
-          estado={estado}
+        <FieldControl
+          field={field}
+          state={state}
           onChange={onChange}
           disabled={disabled}
           labels={labels}
         />
       </div>
 
-      {campo.help ? (
-        <span className="text-xs text-muted-foreground">{campo.help}</span>
+      {field.help ? (
+        <span className="text-xs text-muted-foreground">{field.help}</span>
       ) : null}
 
-      {aviso ? (
+      {warning ? (
         <span
-          data-testid={`${overriddenTestIdPrefix}-${campo.name}`}
+          data-testid={`${overriddenTestIdPrefix}-${field.name}`}
           className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-xs text-amber-700 dark:text-amber-400"
         >
-          {aviso}
+          {warning}
         </span>
       ) : null}
 
-      {legenda ? (
+      {caption ? (
         <div className="flex items-center gap-2">
-          <span className="text-xs text-muted-foreground">{legenda}</span>
-          {mostrarLimpar ? (
+          <span className="text-xs text-muted-foreground">{caption}</span>
+          {showClear ? (
             <Button
               type="button"
               variant="ghost"
@@ -270,24 +270,24 @@ function CampoFormulario({
   )
 }
 
-function CampoControle({
-  campo,
-  estado,
+function FieldControl({
+  field,
+  state,
   onChange,
   disabled,
   labels,
 }: {
-  campo: SchemaConfigField
-  estado: EstadoCampo
-  onChange: (valor: string) => void
+  field: SchemaConfigField
+  state: FieldState
+  onChange: (value: string) => void
   disabled: boolean
   labels: SchemaConfigFormLabels
 }) {
-  if (campo.type === 'secret') {
+  if (field.type === 'secret') {
     return (
-      <CampoSegredo
-        campo={campo}
-        estado={estado}
+      <SecretField
+        field={field}
+        state={state}
         onChange={onChange}
         disabled={disabled}
         labels={labels}
@@ -295,33 +295,33 @@ function CampoControle({
     )
   }
 
-  if (campo.type === 'bool') {
+  if (field.type === 'bool') {
     return (
       <Switch
-        checked={estado.valor === 'true'}
+        checked={state.value === 'true'}
         onCheckedChange={(checked) => onChange(checked ? 'true' : 'false')}
-        aria-label={campo.label}
+        aria-label={field.label}
         disabled={disabled}
         className="data-unchecked:bg-foreground/35"
       />
     )
   }
 
-  if (campo.type === 'multi') {
-    const marcados = new Set(
-      (estado.valor ?? '')
+  if (field.type === 'multi') {
+    const selected = new Set(
+      (state.value ?? '')
         .split(',')
         .map((v) => v.trim())
         .filter(Boolean),
     )
-    const alternar = (valor: string, ligado: boolean) => {
-      if (ligado) marcados.add(valor)
-      else marcados.delete(valor)
-      const ordem = (campo.options ?? []).map((o) => o.value)
+    const toggle = (value: string, checked: boolean) => {
+      if (checked) selected.add(value)
+      else selected.delete(value)
+      const order = (field.options ?? []).map((o) => o.value)
       onChange(
-        ordem
-          .filter((v) => marcados.has(v))
-          .concat([...marcados].filter((v) => !ordem.includes(v)))
+        order
+          .filter((v) => selected.has(v))
+          .concat([...selected].filter((v) => !order.includes(v)))
           .join(','),
       )
     }
@@ -329,37 +329,37 @@ function CampoControle({
       <div
         className="flex flex-col gap-1.5"
         role="group"
-        aria-label={campo.label}
+        aria-label={field.label}
       >
-        {(campo.options ?? []).map((op) => (
-          <label key={op.value} className="flex items-center gap-2 text-sm">
+        {(field.options ?? []).map((option) => (
+          <label key={option.value} className="flex items-center gap-2 text-sm">
             <input
               type="checkbox"
               className="size-4 accent-foreground"
-              checked={marcados.has(op.value)}
-              onChange={(e) => alternar(op.value, e.target.checked)}
+              checked={selected.has(option.value)}
+              onChange={(e) => toggle(option.value, e.target.checked)}
               disabled={disabled}
             />
-            {op.label}
+            {option.label}
           </label>
         ))}
       </div>
     )
   }
 
-  if (campo.type === 'select') {
+  if (field.type === 'select') {
     return (
       <Select
-        value={estado.valor}
+        value={state.value}
         onChange={(e) => onChange(e.target.value)}
-        aria-label={campo.label}
-        aria-required={campo.required}
+        aria-label={field.label}
+        aria-required={field.required}
         disabled={disabled}
       >
         <option value="">{labels.selectPlaceholder}</option>
-        {(campo.options ?? []).map((op) => (
-          <option key={op.value} value={op.value}>
-            {op.label}
+        {(field.options ?? []).map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
           </option>
         ))}
       </Select>
@@ -368,46 +368,46 @@ function CampoControle({
 
   return (
     <Input
-      type={campo.type === 'number' ? 'number' : 'text'}
-      value={estado.valor}
+      type={field.type === 'number' ? 'number' : 'text'}
+      value={state.value}
       onChange={(e) => onChange(e.target.value)}
-      placeholder={campo.placeholder}
-      aria-label={campo.label}
-      aria-required={campo.required}
+      placeholder={field.placeholder}
+      aria-label={field.label}
+      aria-required={field.required}
       disabled={disabled}
     />
   )
 }
 
-// CampoSegredo NEVER pre-fills (even with defined:true — the API never
+// SecretField NEVER pre-fills (even with defined:true — the API never
 // returns the value of a secret field). The placeholder signals "there is an
 // effective, masked value" without revealing anything.
-function CampoSegredo({
-  campo,
-  estado,
+function SecretField({
+  field,
+  state,
   onChange,
   disabled,
   labels,
 }: {
-  campo: SchemaConfigField
-  estado: EstadoCampo
-  onChange: (valor: string) => void
+  field: SchemaConfigField
+  state: FieldState
+  onChange: (value: string) => void
   disabled: boolean
   labels: SchemaConfigFormLabels
 }) {
-  const [mostrar, setMostrar] = useState(false)
+  const [show, setShow] = useState(false)
 
   return (
     <>
       <Input
-        type={mostrar ? 'text' : 'password'}
-        value={estado.valor}
+        type={show ? 'text' : 'password'}
+        value={state.value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={
-          campo.placeholder ?? (campo.defined ? '••••••••' : undefined)
+          field.placeholder ?? (field.defined ? '••••••••' : undefined)
         }
-        aria-label={campo.label}
-        aria-required={campo.required}
+        aria-label={field.label}
+        aria-required={field.required}
         disabled={disabled}
         autoComplete="off"
       />
@@ -415,15 +415,13 @@ function CampoSegredo({
         type="button"
         variant="outline"
         size="icon"
-        onClick={() => setMostrar((v) => !v)}
+        onClick={() => setShow((v) => !v)}
         aria-label={
-          mostrar
-            ? labels.hideField(campo.label)
-            : labels.showField(campo.label)
+          show ? labels.hideField(field.label) : labels.showField(field.label)
         }
         disabled={disabled}
       >
-        {mostrar ? (
+        {show ? (
           <EyeOff className="size-4" aria-hidden />
         ) : (
           <Eye className="size-4" aria-hidden />

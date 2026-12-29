@@ -1,98 +1,90 @@
 import { expect, test } from "../fixtures";
 
-// Second half of the Integrations epic (ADR-0023): full journey of
-// `/dashboard/integrations` -- list with the `configurada` badge + form per TMDB
-// schema. The e2e server starts with the FAKE provider
-// (MYMEDIADB_FAKE_PROVIDER=1, global-setup.ts) and WITHOUT
-// MYMEDIADB_TMDB_TOKEN/MYMEDIADB_TMDB_API_KEY -- so the 2 TMDB fields
-// start with `origem:"nenhum"` (no caption), never `"env"`; the origin caption
-// "env" (with the variable name) is covered by the component test
-// (`integration-form.test.tsx`), not here. It does not depend on `resetBiblioteca`
-// (integration_config is a separate domain, outside `entity`) -- it restores the
-// state at the end (clears the token) in the same spirit as the retroactive
-// enrichment test in settings.spec.ts, since the single worker shares the
-// database with the other journeys of the file.
+// Legacy integrations screen (ADR-0062): `/dashboard/integrations` now lists
+// only the remaining in-process integrations (TheTVDB, fanart.tv, AcoustID)
+// under a legacy banner that links to the Plugins page. TMDB credentials moved
+// to the bundled TMDB plugin at `/dashboard/plugins/tmdb`. The e2e server
+// starts with the fake provider (MYMEDIADB_FAKE_PROVIDER=1, global-setup.ts)
+// and WITHOUT any integration env vars, so the TVDB field starts with
+// `origem:"nenhum"` (no caption, no Clear button).
 
-test("full journey: list, configure, clear and the badge reflects each step", async ({
+test("legacy journey: configure and clear TheTVDB, then follow the legacy banner to Plugins", async ({
   page,
+  request,
 }) => {
-  await page.goto("/dashboard");
-  await page.getByRole("link", { name: "Integrations" }).click();
+  // The integration_config table is outside the library reset; make the
+  // journey independent from any previous run sharing the database.
+  const reset = await request.put("/api/v1/integrations/tvdb", {
+    data: { valores: { api_key: null } },
+  });
+  expect(reset.ok()).toBeTruthy();
+
+  await page.goto("/dashboard/integrations");
   await expect(page).toHaveURL(/\/dashboard\/integrations$/);
   await expect(
     page.getByRole("heading", { level: 1, name: "Integrations" }),
   ).toBeVisible();
 
-  // TMDB card, initial badge "Not configured" (no token/api_key
-  // saved yet -- the fake provider does not populate integration_config).
-  // The card is targeted by its HREF, not by a name regex: the description of the
-  // fanart.tv card legitimately mentions TMDB (it is the source of the extra artwork
-  // kinds "that TMDB and TheTVDB do not publish"), so /TMDB/ matches two links.
-  const cardTmdb = page.locator('a[href="/dashboard/integrations/tmdb"]');
-  await expect(cardTmdb).toBeVisible();
-  await expect(cardTmdb.getByText("Not configured")).toBeVisible();
-
-  await cardTmdb.click();
-  await expect(page).toHaveURL(/\/dashboard\/integrations\/tmdb$/);
+  // Legacy banner + link to the Plugins page (TMDB is no longer listed here).
+  const banner = page.getByTestId("legacy-integrations-banner");
+  await expect(banner).toBeVisible();
+  await expect(banner.getByText("Integrations are legacy")).toBeVisible();
+  const goToPlugins = banner.getByRole("link", { name: "Go to Plugins" });
+  await expect(goToPlugins).toHaveAttribute("href", "/dashboard/plugins");
   await expect(
-    page.getByRole("heading", { level: 1, name: "TMDB" }),
+    page.locator('a[href="/dashboard/integrations/tmdb"]'),
+  ).toHaveCount(0);
+
+  // TheTVDB card starts unconfigured.
+  const tvdbCard = page.locator('a[href="/dashboard/integrations/tvdb"]');
+  await expect(tvdbCard).toBeVisible();
+  await expect(tvdbCard.getByText("Not configured")).toBeVisible();
+
+  await tvdbCard.click();
+  await expect(page).toHaveURL(/\/dashboard\/integrations\/tvdb$/);
+  await expect(
+    page.getByRole("heading", { level: 1, name: "TheTVDB" }),
   ).toBeVisible();
 
-  // exact:true -- by default Playwright's getByLabel matches by
-  // substring, and the show/hide button ("Show Read Access Token
-  // (v4)") also contains the field label as a substring.
-  const campoToken = page.getByLabel("Read Access Token (v4)", {
-    exact: true,
-  });
-  const campoApiKey = page.getByLabel("API Key (v3)", { exact: true });
-  await expect(campoToken).toBeVisible();
-  await expect(campoApiKey).toBeVisible();
-
-  // origem:"nenhum" -- empty field, no "Set in the panel." caption and no Clear
-  // button (nothing saved in the database yet to remove).
-  await expect(campoToken).toHaveValue("");
+  // Single secret field of the TheTVDB descriptor.
+  const apiKey = page.getByLabel("API Key (projeto)", { exact: true });
+  await expect(apiKey).toBeVisible();
+  await expect(apiKey).toHaveAttribute("type", "password");
+  await expect(apiKey).toHaveValue("");
   await expect(page.getByText(/^Set (?:in the panel|by )/)).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Clear" })).toHaveCount(0);
 
-  // Secret field: masked by default, the show/hide toggle works.
-  await expect(campoToken).toHaveAttribute("type", "password");
+  // Secret field: never pre-filled, show/hide toggle works.
   await page
-    .getByRole("button", { name: "Show Read Access Token (v4)" })
+    .getByRole("button", { name: "Show API Key (projeto)" })
     .click();
-  await expect(campoToken).toHaveAttribute("type", "text");
+  await expect(apiKey).toHaveAttribute("type", "text");
   await page
-    .getByRole("button", { name: "Hide Read Access Token (v4)" })
+    .getByRole("button", { name: "Hide API Key (projeto)" })
     .click();
-  await expect(campoToken).toHaveAttribute("type", "password");
+  await expect(apiKey).toHaveAttribute("type", "password");
 
-  // Fills the token and saves. The credential is LIVE (ADR-0056): the toast says it
-  // applies on the next request, with no restart.
-  await campoToken.fill("token-de-teste-e2e");
+  // Save applies live (no restart) and the secret field comes back empty with
+  // the database source caption + Clear button.
+  await apiKey.fill("tvdb-key-e2e");
   await page.getByRole("button", { name: "Save" }).click();
   await expect(
     page.getByText("Saved. It applies on the next request, no restart needed."),
   ).toBeVisible();
-
-  // After the write: it NEVER rehydrates the secret field with the typed value --
-  // it comes back empty, but now with origem:"banco" (caption + Clear button appear).
-  await expect(campoToken).toHaveValue("");
+  await expect(apiKey).toHaveValue("");
   await expect(page.getByText("Set in the panel.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Clear" })).toBeVisible();
-  // api_key stays untouched (origem:"nenhum" -- the PUT was partial, token only).
-  await expect(campoApiKey).toHaveValue("");
 
-  // Back to the list: the badge already reflects configurada:true, without
-  // restarting the server (only the PROVIDER itself depends on the restart,
-  // not the reading of the listing).
+  // Back to the list: the badge already reflects the saved key.
   await page.getByRole("link", { name: "Back to integrations" }).click();
   await expect(page).toHaveURL(/\/dashboard\/integrations$/);
-  await expect(cardTmdb.getByText("Configured")).toBeVisible();
+  await expect(tvdbCard.getByText("Configured")).toBeVisible();
 
-  // Back to the detail and click Clear: it sends null, the field goes back to
-  // origem:"nenhum" (no env var set in the e2e process) -- the caption and the
-  // Clear button disappear, and the badge in the list goes back to "Not configured".
-  await cardTmdb.click();
-  await expect(page).toHaveURL(/\/dashboard\/integrations\/tmdb$/);
+  // Clear sends null; the caption and Clear button disappear and the list
+  // badge returns to "Not configured".
+  await tvdbCard.click();
+  await expect(page).toHaveURL(/\/dashboard\/integrations\/tvdb$/);
+  await expect(apiKey).toHaveValue("");
   await page.getByRole("button", { name: "Clear" }).click();
   await page.getByRole("button", { name: "Save" }).click();
   await expect(
@@ -100,9 +92,19 @@ test("full journey: list, configure, clear and the badge reflects each step", as
   ).toBeVisible();
   await expect(page.getByText(/^Set (?:in the panel|by )/)).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Clear" })).toHaveCount(0);
-
   await page.getByRole("link", { name: "Back to integrations" }).click();
-  await expect(cardTmdb.getByText("Not configured")).toBeVisible();
+  await expect(tvdbCard.getByText("Not configured")).toBeVisible();
+
+  // The banner link leads to the Plugins page, and the legacy link there
+  // leads back to this screen.
+  await goToPlugins.click();
+  await expect(page).toHaveURL(/\/dashboard\/plugins$/);
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Plugins" }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Legacy integrations" }).click();
+  await expect(page).toHaveURL(/\/dashboard\/integrations$/);
+  await expect(banner).toBeVisible();
 });
 
 test("unknown slug shows the error state", async ({ page }) => {
@@ -111,12 +113,15 @@ test("unknown slug shows the error state", async ({ page }) => {
   await expect(page.getByText("integração desconhecida")).toBeVisible();
 });
 
-test("dashboard sidebar marks the Integrations link as active on the /dashboard/integrations route", async ({
+test("dashboard sidebar marks the Plugins link as active on the /dashboard/plugins route", async ({
   page,
 }) => {
-  await page.goto("/dashboard/integrations");
-  const link = page
-    .getByRole("navigation", { name: "Administration" })
-    .getByRole("link", { name: "Integrations" });
-  await expect(link).toHaveAttribute("aria-current", "page");
+  await page.goto("/dashboard/plugins");
+  const nav = page.getByRole("navigation", { name: "Administration" });
+  await expect(nav.getByRole("link", { name: "Plugins" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  // Integrations left the sidebar: it is reached from the Plugins page.
+  await expect(nav.getByRole("link", { name: "Integrations" })).toHaveCount(0);
 });

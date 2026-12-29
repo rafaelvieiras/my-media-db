@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useParams } from '@tanstack/react-router'
-import { ArrowLeft } from 'lucide-react'
+import { ArrowLeft, TriangleAlert } from 'lucide-react'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -27,21 +27,27 @@ import {
 } from '@/lib/api'
 import { pluginDetailQueryOptions } from '@/lib/queries'
 import { useT } from '@/lib/i18n'
-import { useRestartFlow } from '@/lib/use-restart-flow'
+import { useRestartFlow, type RestartFlowOptions } from '@/lib/use-restart-flow'
 
 // Route `/dashboard/plugins/$id` (ADR-0062): metadata, checksum, declared
 // permissions, runtime state, schema-driven config form and lifecycle actions.
 // Enable/disable changes need a restart: if the response carries
 // `restart_required`, the in-app restart flow starts automatically. Install and
 // uninstall leave the explicit "Restart now" banner instead.
-export function PluginDetailScreen() {
+export interface PluginDetailScreenProps {
+  restartFlowOptions?: RestartFlowOptions
+}
+
+export function PluginDetailScreen({
+  restartFlowOptions,
+}: PluginDetailScreenProps = {}) {
   const t = useT()
   const queryClient = useQueryClient()
   const { id } = useParams({ from: '/dashboard/plugins/$id' })
   const { data, isPending, isError, error, refetch } = useQuery(
     pluginDetailQueryOptions(id),
   )
-  const restart = useRestartFlow()
+  const restart = useRestartFlow(restartFlowOptions)
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [actionError, setActionError] = useState<unknown>(null)
 
@@ -83,13 +89,13 @@ export function PluginDetailScreen() {
     },
   })
 
-  const naoEncontrado = error instanceof ApiError && error.status === 404
-  const ocupado =
+  const notFound = error instanceof ApiError && error.status === 404
+  const busy =
     installMutation.isPending ||
     enableMutation.isPending ||
     uninstallMutation.isPending ||
     restart.state === 'restarting'
-  const mensagemErroAcao =
+  const actionErrorMessage =
     actionError instanceof Error
       ? actionError.message
       : actionError
@@ -111,7 +117,7 @@ export function PluginDetailScreen() {
       ) : isError || !data ? (
         <ErrorState
           title={
-            naoEncontrado
+            notFound
               ? t('plugins.detail.notFoundTitle')
               : t('plugins.detail.loadFailed')
           }
@@ -147,7 +153,7 @@ export function PluginDetailScreen() {
                   setActionError(null)
                   installMutation.mutate()
                 }}
-                disabled={ocupado}
+                disabled={busy}
               >
                 {installMutation.isPending
                   ? t('plugins.action.installing')
@@ -162,7 +168,7 @@ export function PluginDetailScreen() {
                   setActionError(null)
                   installMutation.mutate()
                 }}
-                disabled={ocupado}
+                disabled={busy}
               >
                 {installMutation.isPending
                   ? t('plugins.action.installing')
@@ -177,7 +183,7 @@ export function PluginDetailScreen() {
                   setActionError(null)
                   enableMutation.mutate(!data.enabled)
                 }}
-                disabled={ocupado}
+                disabled={busy}
               >
                 {enableMutation.isPending
                   ? data.enabled
@@ -196,16 +202,37 @@ export function PluginDetailScreen() {
                   setActionError(null)
                   setConfirmOpen(true)
                 }}
-                disabled={ocupado}
+                disabled={busy}
               >
                 {t('plugins.action.uninstall')}
               </Button>
             ) : null}
           </div>
 
-          {mensagemErroAcao ? (
+          {data.status === 'discovered' || (data.installed && !data.builtin) ? (
+            <div
+              role="note"
+              data-testid="plugin-install-trust-warning"
+              className="mb-4 flex items-start gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm"
+            >
+              <TriangleAlert
+                className="mt-0.5 size-4 shrink-0 text-amber-700 dark:text-amber-400"
+                aria-hidden
+              />
+              <div className="flex flex-col gap-1">
+                <p className="font-medium">
+                  {t('plugins.warnings.installTitle')}
+                </p>
+                <p className="text-muted-foreground">
+                  {t('plugins.warnings.installBody')}
+                </p>
+              </div>
+            </div>
+          ) : null}
+
+          {actionErrorMessage ? (
             <p role="alert" className="mb-4 text-sm text-destructive">
-              {mensagemErroAcao}
+              {actionErrorMessage}
             </p>
           ) : null}
 
@@ -222,26 +249,26 @@ export function PluginDetailScreen() {
               {t('plugins.detail.metadataTitle')}
             </h2>
             <dl className="grid grid-cols-1 gap-x-4 gap-y-2 text-sm sm:grid-cols-2">
-              <CampoDetalhe label={t('plugins.detail.fields.version')}>
+              <DetailField label={t('plugins.detail.fields.version')}>
                 {data.version}
-              </CampoDetalhe>
-              <CampoDetalhe label={t('plugins.detail.fields.protocol')}>
+              </DetailField>
+              <DetailField label={t('plugins.detail.fields.protocol')}>
                 {data.protocol}
-              </CampoDetalhe>
-              <CampoDetalhe label={t('plugins.detail.fields.type')}>
+              </DetailField>
+              <DetailField label={t('plugins.detail.fields.type')}>
                 {data.builtin
                   ? t('plugins.badge.builtin')
                   : t('plugins.badge.external')}
-              </CampoDetalhe>
-              <CampoDetalhe label={t('plugins.detail.fields.id')}>
+              </DetailField>
+              <DetailField label={t('plugins.detail.fields.id')}>
                 <span className="font-mono text-xs">{data.id}</span>
-              </CampoDetalhe>
-              <CampoDetalhe label={t('plugins.detail.fields.checksum')}>
+              </DetailField>
+              <DetailField label={t('plugins.detail.fields.checksum')}>
                 <span className="break-all font-mono text-xs">
                   {data.checksum || t('plugins.detail.fields.none')}
                 </span>
-              </CampoDetalhe>
-              <CampoDetalhe label={t('plugins.detail.fields.capabilities')}>
+              </DetailField>
+              <DetailField label={t('plugins.detail.fields.capabilities')}>
                 {data.capabilities.length > 0 ? (
                   <span className="flex flex-wrap gap-1">
                     {data.capabilities.map((cap) => (
@@ -253,16 +280,16 @@ export function PluginDetailScreen() {
                 ) : (
                   t('plugins.detail.fields.capabilitiesEmpty')
                 )}
-              </CampoDetalhe>
+              </DetailField>
               {data.installed_at ? (
-                <CampoDetalhe label={t('plugins.detail.fields.installedAt')}>
+                <DetailField label={t('plugins.detail.fields.installedAt')}>
                   {data.installed_at}
-                </CampoDetalhe>
+                </DetailField>
               ) : null}
               {data.updated_at ? (
-                <CampoDetalhe label={t('plugins.detail.fields.updatedAt')}>
+                <DetailField label={t('plugins.detail.fields.updatedAt')}>
                   {data.updated_at}
-                </CampoDetalhe>
+                </DetailField>
               ) : null}
             </dl>
           </section>
@@ -275,26 +302,26 @@ export function PluginDetailScreen() {
               {t('plugins.detail.runtimeTitle')}
             </h2>
             <dl className="grid grid-cols-1 gap-x-4 gap-y-2 text-sm sm:grid-cols-2">
-              <CampoDetalhe label={t('plugins.detail.fields.status')}>
+              <DetailField label={t('plugins.detail.fields.status')}>
                 <PluginStatusBadge status={data.status} />
-              </CampoDetalhe>
-              <CampoDetalhe label={t('plugins.detail.fields.restarts')}>
+              </DetailField>
+              <DetailField label={t('plugins.detail.fields.restarts')}>
                 {data.restarts}
-              </CampoDetalhe>
+              </DetailField>
               {data.started_at ? (
-                <CampoDetalhe label={t('plugins.detail.fields.startedAt')}>
+                <DetailField label={t('plugins.detail.fields.startedAt')}>
                   {data.started_at}
-                </CampoDetalhe>
+                </DetailField>
               ) : null}
               {data.error ? (
-                <CampoDetalhe label={t('plugins.detail.fields.error')}>
+                <DetailField label={t('plugins.detail.fields.error')}>
                   <span className="text-destructive">{data.error}</span>
-                </CampoDetalhe>
+                </DetailField>
               ) : null}
               {data.last_error ? (
-                <CampoDetalhe label={t('plugins.detail.fields.lastError')}>
+                <DetailField label={t('plugins.detail.fields.lastError')}>
                   <span className="text-destructive">{data.last_error}</span>
-                </CampoDetalhe>
+                </DetailField>
               ) : null}
             </dl>
           </section>
@@ -406,7 +433,7 @@ export function PluginDetailScreen() {
   )
 }
 
-function CampoDetalhe({
+function DetailField({
   label,
   children,
 }: {

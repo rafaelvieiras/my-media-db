@@ -11,7 +11,10 @@ export interface paths {
       path?: never
       cookie?: never
     }
-    /** Service health. */
+    /**
+     * Service health.
+     * @description Liveness/readiness probe. `boot_id` identifies the current application boot (absent in older binaries): after POST /api/v1/system/restart, poll until `status` is `ok` AND `boot_id` differs from the value read before the restart (or, on older servers without `boot_id`, wait one interval and accept a successful probe).
+     */
     get: operations['getHealth']
     put?: never
     post?: never
@@ -412,7 +415,7 @@ export interface paths {
     put?: never
     /**
      * Requests an in-app application restart (ADR-0062).
-     * @description Asks the main loop to restart the application in the same process: drains HTTP, stops the queue/scheduler/watchers, closes the database and plugin children and starts a fresh instance. Answers `202` immediately; poll GET /api/v1/health until it returns `ok` again. 503 when the restart trigger is not configured.
+     * @description Asks the main loop to restart the application in the same process: drains HTTP, stops the queue/scheduler/watchers, closes the database and plugin children and starts a fresh instance. Answers `202` immediately; poll GET /api/v1/health until it returns `ok` with a `boot_id` different from the one observed before the restart (older servers without `boot_id`: accept `ok` after a short delay). 503 when the restart trigger is not configured.
      */
     post: operations['restartSystem']
     delete?: never
@@ -1777,9 +1780,12 @@ export interface components {
         message: string
       }
     }
+    /** @description Body of GET /api/v1/health. `boot_id` is an opaque identifier of the current application boot: it changes after an in-process restart so clients can tell the fresh instance apart from the draining one. */
     Health: {
       status: string
       version: string
+      /** @description Opaque boot identifier; omitted by older binaries. */
+      boot_id?: string
     }
     /** @description Snapshot of the GET /api/v1/health/system telemetry (briefing 0055): database + operational portrait + storage per source. */
     SystemHealth: {
@@ -3918,6 +3924,7 @@ export interface operations {
         }
       }
       500: components['responses']['Error']
+      503: components['responses']['Error']
     }
   }
   getPlugin: {
@@ -3943,6 +3950,7 @@ export interface operations {
       }
       404: components['responses']['Error']
       500: components['responses']['Error']
+      503: components['responses']['Error']
     }
   }
   uninstallPlugin: {
@@ -3967,6 +3975,7 @@ export interface operations {
       404: components['responses']['Error']
       409: components['responses']['Error']
       500: components['responses']['Error']
+      503: components['responses']['Error']
     }
   }
   installPlugin: {
@@ -3994,6 +4003,7 @@ export interface operations {
       409: components['responses']['Error']
       422: components['responses']['Error']
       500: components['responses']['Error']
+      503: components['responses']['Error']
     }
   }
   setPluginEnabled: {
@@ -4024,6 +4034,7 @@ export interface operations {
       400: components['responses']['Error']
       404: components['responses']['Error']
       500: components['responses']['Error']
+      503: components['responses']['Error']
     }
   }
   putPluginConfig: {
@@ -4055,6 +4066,7 @@ export interface operations {
       404: components['responses']['Error']
       422: components['responses']['Error']
       500: components['responses']['Error']
+      503: components['responses']['Error']
     }
   }
   restartSystem: {

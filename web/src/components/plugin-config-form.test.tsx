@@ -12,14 +12,14 @@ import { erroJson, okJson } from '@/test/detail-harness'
 vi.mock('@/lib/use-unsaved-guard', () => ({ useUnsavedGuard: vi.fn() }))
 
 type FetchMock = ReturnType<typeof fetchRouter>
-type Usuario = ReturnType<typeof userEvent.setup>
+type User = ReturnType<typeof userEvent.setup>
 
 function fetchRouter(
-  campos: PluginConfigField[],
-  responder?: (body: { values: Record<string, string | null> }) => Response,
+  fields: PluginConfigField[],
+  respond?: (body: { values: Record<string, string | null> }) => Response,
   id = 'acme',
 ) {
-  let atuais = campos
+  let current = fields
   return vi.fn(async (url: string, init?: RequestInit) => {
     const u = String(url)
     const method = init?.method ?? 'GET'
@@ -27,32 +27,32 @@ function fetchRouter(
       const body = JSON.parse(String(init?.body)) as {
         values: Record<string, string | null>
       }
-      if (responder) {
-        return responder(body)
+      if (respond) {
+        return respond(body)
       }
-      atuais = atuais.map((campo) => {
-        if (!(campo.name in body.values)) return campo
-        const valor = body.values[campo.name]
-        if (valor === null) {
+      current = current.map((field) => {
+        if (!(field.name in body.values)) return field
+        const value = body.values[field.name]
+        if (value === null) {
           return {
-            ...campo,
+            ...field,
             defined: false,
             source: undefined,
             value: undefined,
           }
         }
         return {
-          ...campo,
+          ...field,
           defined: true,
           source: 'database' as const,
-          value: campo.type === 'secret' ? undefined : valor,
+          value: field.type === 'secret' ? undefined : value,
         }
       })
       return okJson(
         pluginDetail({
           id,
           installed: true,
-          config_fields: atuais,
+          config_fields: current,
         }),
       )
     }
@@ -60,37 +60,37 @@ function fetchRouter(
   })
 }
 
-function montarFormulario({
+function mountForm({
   fields = [pluginField()],
-  responder,
+  respond,
   id = 'acme',
 }: {
   fields?: PluginConfigField[]
-  responder?: (body: { values: Record<string, string | null> }) => Response
+  respond?: (body: { values: Record<string, string | null> }) => Response
   id?: string
 } = {}) {
   const user = userEvent.setup()
-  const fetchMock = fetchRouter(fields, responder, id)
+  const fetchMock = fetchRouter(fields, respond, id)
   vi.stubGlobal('fetch', fetchMock)
   renderWithClient(<PluginConfigForm id={id} fields={fields} />)
   return { user, fetchMock }
 }
 
-function corpoDoPut(fetchMock: FetchMock, id = 'acme') {
+function putBody(fetchMock: FetchMock, id = 'acme') {
   const url = `/api/v1/plugins/${id}/config`
-  const chamada = fetchMock.mock.calls.find(
+  const call = fetchMock.mock.calls.find(
     ([u, init]) =>
       String(u) === url && (init as RequestInit | undefined)?.method === 'PUT',
   )
-  return JSON.parse(String(chamada?.[1]?.body)) as {
+  return JSON.parse(String(call?.[1]?.body)) as {
     values: Record<string, string | null>
   }
 }
 
-async function salvar(user: Usuario, fetchMock: FetchMock, id = 'acme') {
+async function save(user: User, fetchMock: FetchMock, id = 'acme') {
   await user.click(screen.getByRole('button', { name: 'Save' }))
   await waitFor(() => expect(fetchMock).toHaveBeenCalled())
-  return corpoDoPut(fetchMock, id)
+  return putBody(fetchMock, id)
 }
 
 afterEach(() => {
@@ -99,7 +99,7 @@ afterEach(() => {
 
 describe('PluginConfigForm', () => {
   it('the secret field never pre-fills, even when defined, and always shows a mask placeholder', () => {
-    montarFormulario({
+    mountForm({
       fields: [pluginField({ defined: true, source: 'database' })],
     })
     const input = screen.getByLabelText('Token')
@@ -108,18 +108,18 @@ describe('PluginConfigForm', () => {
   })
 
   it('the show/hide toggle switches the secret input type', async () => {
-    const { user } = montarFormulario()
+    const { user } = mountForm()
 
-    const campo = screen.getByLabelText('Token')
-    expect(campo).toHaveAttribute('type', 'password')
+    const field = screen.getByLabelText('Token')
+    expect(field).toHaveAttribute('type', 'password')
     await user.click(screen.getByRole('button', { name: 'Show Token' }))
-    expect(campo).toHaveAttribute('type', 'text')
+    expect(field).toHaveAttribute('type', 'text')
     await user.click(screen.getByRole('button', { name: 'Hide Token' }))
-    expect(campo).toHaveAttribute('type', 'password')
+    expect(field).toHaveAttribute('type', 'password')
   })
 
   it('partial PUT: only changed fields enter values (untouched prefills stay out)', async () => {
-    const { user, fetchMock } = montarFormulario({
+    const { user, fetchMock } = mountForm({
       fields: [
         pluginField(),
         pluginField({
@@ -134,34 +134,34 @@ describe('PluginConfigForm', () => {
     })
 
     await user.type(screen.getByLabelText('Token'), 'segredo')
-    expect(await salvar(user, fetchMock)).toEqual({
+    expect(await save(user, fetchMock)).toEqual({
       values: { token: 'segredo' },
     })
   })
 
   it('Clear sends null in the PUT (removes the stored value)', async () => {
-    const { user, fetchMock } = montarFormulario({
+    const { user, fetchMock } = mountForm({
       fields: [pluginField({ defined: true, source: 'database' })],
     })
 
     await user.click(screen.getByRole('button', { name: 'Clear' }))
-    expect(await salvar(user, fetchMock)).toEqual({ values: { token: null } })
+    expect(await save(user, fetchMock)).toEqual({ values: { token: null } })
   })
 
   it('typing after Clear cancels the clear intent', async () => {
-    const { user, fetchMock } = montarFormulario({
+    const { user, fetchMock } = mountForm({
       fields: [pluginField({ defined: true, source: 'database' })],
     })
 
     await user.click(screen.getByRole('button', { name: 'Clear' }))
     await user.type(screen.getByLabelText('Token'), 'trocado')
-    expect(await salvar(user, fetchMock)).toEqual({
+    expect(await save(user, fetchMock)).toEqual({
       values: { token: 'trocado' },
     })
   })
 
   it('does not call the PUT when nothing was touched', async () => {
-    const { user, fetchMock } = montarFormulario({
+    const { user, fetchMock } = mountForm({
       fields: [pluginField({ defined: true, source: 'database' })],
     })
     await user.click(screen.getByRole('button', { name: 'Save' }))
@@ -169,7 +169,7 @@ describe('PluginConfigForm', () => {
   })
 
   it('shows source captions for env/database and the overridden warning', () => {
-    montarFormulario({
+    mountForm({
       fields: [
         pluginField({
           name: 'chave',
@@ -201,7 +201,7 @@ describe('PluginConfigForm', () => {
   })
 
   it('does not warn when only the panel defines the value', () => {
-    montarFormulario({
+    mountForm({
       fields: [pluginField({ defined: true, source: 'database' })],
     })
     expect(
@@ -210,7 +210,7 @@ describe('PluginConfigForm', () => {
   })
 
   it('widgets bool/select/number: toggling and selecting enter the PUT', async () => {
-    const { user, fetchMock } = montarFormulario({
+    const { user, fetchMock } = mountForm({
       fields: [
         pluginField({
           name: 'ativo',
@@ -251,17 +251,17 @@ describe('PluginConfigForm', () => {
     expect(select).toHaveValue('us')
     await user.selectOptions(select, 'br')
 
-    const porta = screen.getByLabelText('Porta')
-    expect(porta).toHaveAttribute('type', 'number')
-    expect(porta).toHaveValue(443)
+    const port = screen.getByLabelText('Porta')
+    expect(port).toHaveAttribute('type', 'number')
+    expect(port).toHaveValue(443)
 
-    expect(await salvar(user, fetchMock)).toEqual({
+    expect(await save(user, fetchMock)).toEqual({
       values: { ativo: 'true', regiao: 'br' },
     })
   })
 
   it('widget multi: checks/unchecks build the comma-separated value', async () => {
-    const { user, fetchMock } = montarFormulario({
+    const { user, fetchMock } = mountForm({
       fields: [
         pluginField({
           name: 'tipos',
@@ -284,14 +284,14 @@ describe('PluginConfigForm', () => {
     await user.click(screen.getByLabelText('Artista'))
     await user.click(screen.getByLabelText('Filme'))
 
-    expect(await salvar(user, fetchMock)).toEqual({
+    expect(await save(user, fetchMock)).toEqual({
       values: { tipos: 'tv,artista' },
     })
   })
 
   it('shows the PUT error inline (422)', async () => {
-    const { user } = montarFormulario({
-      responder: () => erroJson(422, 'invalid_body', 'campo desconhecido'),
+    const { user } = mountForm({
+      respond: () => erroJson(422, 'invalid_body', 'campo desconhecido'),
     })
     await user.type(screen.getByLabelText('Token'), 'x')
     await user.click(screen.getByRole('button', { name: 'Save' }))
@@ -299,7 +299,7 @@ describe('PluginConfigForm', () => {
   })
 
   it('marks a required field with an asterisk and shows success after saving', async () => {
-    const { user, fetchMock } = montarFormulario({
+    const { user, fetchMock } = mountForm({
       fields: [pluginField({ required: true })],
     })
     expect(screen.getByText('*')).toBeInTheDocument()
@@ -312,7 +312,7 @@ describe('PluginConfigForm', () => {
   })
 
   it('never rehydrates the secret from the PUT echo', async () => {
-    const { user } = montarFormulario()
+    const { user } = mountForm()
     await user.type(screen.getByLabelText('Token'), 'novo-segredo')
     await user.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() =>

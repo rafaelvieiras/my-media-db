@@ -4,6 +4,7 @@ import type {
   PluginPermission,
   PluginSummary,
 } from '@/lib/api'
+import type { RestartFlowOptions } from '@/lib/use-restart-flow'
 
 // Shared fixtures of the plugin management tests (ADR-0062). Centralized so the
 // detail screen and the config form tests do not repeat the same factories.
@@ -60,4 +61,12 @@ export function pluginDetail(over: Partial<PluginDetail> = {}): PluginDetail {
     restart_required: false,
     ...over,
   }
+}
+
+// Fast restart-flow options for screen tests: no real interval waits and a
+// short timeout so the boot_id polling resolves on the mocked probes instantly.
+export const fastRestartFlowOptions: RestartFlowOptions = {
+  intervalMs: 0,
+  timeoutMs: 2_000,
+  sleep: async () => {},
 }

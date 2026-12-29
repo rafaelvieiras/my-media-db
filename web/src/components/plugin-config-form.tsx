@@ -10,19 +10,19 @@ import { putPluginConfig, type PluginConfigField } from '@/lib/api'
 // Same shared engine as IntegrationForm (partial PUT with `null` on Clear,
 // `secret` never rehydrated, env/database captions and unsaved guard), over
 // the plugin field vocabulary (`name`/`type`/`options`/`source`).
-function paraCampoFormulario(campo: PluginConfigField): SchemaConfigField {
+function toFormField(field: PluginConfigField): SchemaConfigField {
   return {
-    name: campo.name,
-    label: campo.label,
-    type: campo.type,
-    required: campo.required,
-    help: campo.help,
-    placeholder: campo.placeholder,
-    options: campo.options?.map((o) => ({ value: o.value, label: o.label })),
-    defined: campo.defined,
-    value: campo.value,
-    source: campo.source,
-    overridden: campo.overridden_by_env,
+    name: field.name,
+    label: field.label,
+    type: field.type,
+    required: field.required,
+    help: field.help,
+    placeholder: field.placeholder,
+    options: field.options?.map((o) => ({ value: o.value, label: o.label })),
+    defined: field.defined,
+    value: field.value,
+    source: field.source,
+    overridden: field.overridden_by_env,
   }
 }
 
@@ -33,7 +33,7 @@ export interface PluginConfigFormProps {
 
 export function PluginConfigForm({
   id,
-  fields: camposIniciais,
+  fields: initialFields,
 }: PluginConfigFormProps) {
   const t = useT()
   const queryClient = useQueryClient()
@@ -41,7 +41,7 @@ export function PluginConfigForm({
   return (
     <SchemaConfigForm
       diffOnly
-      fields={camposIniciais.map(paraCampoFormulario)}
+      fields={initialFields.map(toFormField)}
       errorMessage={(err) => (err instanceof Error ? err.message : null)}
       labels={{
         savedMessage: t('plugins.config.savedLive'),
@@ -49,11 +49,11 @@ export function PluginConfigForm({
         showField: (name) => t('plugins.config.showField', { name }),
         hideField: (name) => t('plugins.config.hideField', { name }),
       }}
-      sourceCaption={(campo) => {
-        if (campo.source === 'database') {
+      sourceCaption={(field) => {
+        if (field.source === 'database') {
           return t('plugins.config.setInPanel')
         }
-        if (campo.source === 'env') {
+        if (field.source === 'env') {
           return t('plugins.config.setByEnv')
         }
         return null
@@ -64,7 +64,7 @@ export function PluginConfigForm({
         const detail = await putPluginConfig(id, values)
         queryClient.setQueryData(['plugins', id], detail)
         void queryClient.invalidateQueries({ queryKey: ['plugins'] })
-        return detail.config_fields.map(paraCampoFormulario)
+        return detail.config_fields.map(toFormField)
       }}
     />
   )

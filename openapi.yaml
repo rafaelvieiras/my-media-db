@@ -16,6 +16,12 @@ paths:
     get:
       operationId: getHealth
       summary: Service health.
+      description: >
+        Liveness/readiness probe. `boot_id` identifies the current application
+        boot (absent in older binaries): after POST /api/v1/system/restart,
+        poll until `status` is `ok` AND `boot_id` differs from the value read
+        before the restart (or, on older servers without `boot_id`, wait one
+        interval and accept a successful probe).
       tags: [meta]
       responses:
         "200":
@@ -561,6 +567,8 @@ paths:
               schema: { $ref: "#/components/schemas/PluginListResult" }
         "500":
           $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
 
   /api/v1/plugins/{id}:
     get:
@@ -585,6 +593,8 @@ paths:
           $ref: "#/components/responses/Error"
         "500":
           $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
     delete:
       operationId: uninstallPlugin
       summary: Uninstalls an installed external plugin (ADR-0062).
@@ -603,6 +613,8 @@ paths:
         "409":
           $ref: "#/components/responses/Error"
         "500":
+          $ref: "#/components/responses/Error"
+        "503":
           $ref: "#/components/responses/Error"
 
   /api/v1/plugins/{id}/install:
@@ -633,6 +645,8 @@ paths:
           $ref: "#/components/responses/Error"
         "500":
           $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
 
   /api/v1/plugins/{id}/enabled:
     put:
@@ -661,6 +675,8 @@ paths:
         "404":
           $ref: "#/components/responses/Error"
         "500":
+          $ref: "#/components/responses/Error"
+        "503":
           $ref: "#/components/responses/Error"
 
   /api/v1/plugins/{id}/config:
@@ -695,6 +711,8 @@ paths:
           $ref: "#/components/responses/Error"
         "500":
           $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
 
   /api/v1/system/restart:
     post:
@@ -704,7 +722,9 @@ paths:
         Asks the main loop to restart the application in the same process:
         drains HTTP, stops the queue/scheduler/watchers, closes the database and
         plugin children and starts a fresh instance. Answers `202` immediately;
-        poll GET /api/v1/health until it returns `ok` again. 503 when the restart
+        poll GET /api/v1/health until it returns `ok` with a `boot_id` different
+        from the one observed before the restart (older servers without
+        `boot_id`: accept `ok` after a short delay). 503 when the restart
         trigger is not configured.
       tags: [system]
       responses:
@@ -3084,10 +3104,17 @@ components:
               description: Human text (pt-BR).
     Health:
       type: object
+      description: >
+        Body of GET /api/v1/health. `boot_id` is an opaque identifier of the
+        current application boot: it changes after an in-process restart so
+        clients can tell the fresh instance apart from the draining one.
       required: [status, version]
       properties:
         status: { type: string }
         version: { type: string }
+        boot_id:
+          type: string
+          description: Opaque boot identifier; omitted by older binaries.
     SystemHealth:
       type: object
       description: >

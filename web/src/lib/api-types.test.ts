@@ -9,6 +9,7 @@ type ResolvedEntity = components['schemas']['ResolvedEntity']
 type EntityList = components['schemas']['EntityList']
 type PluginDetail = components['schemas']['PluginDetail']
 type PluginListResult = components['schemas']['PluginListResult']
+type Health = components['schemas']['Health']
 
 describe('api-types gerado', () => {
   it('modela a entidade resolvida com o shape final', () => {
@@ -72,6 +73,17 @@ describe('api-types gerado', () => {
     }
     expect(page.items).toHaveLength(1)
     expect(page.total).toBe(1)
+  })
+
+  it('modela o health com boot_id opcional (ADR-0062)', () => {
+    const withBoot: Health = {
+      status: 'ok',
+      version: '1.2.3',
+      boot_id: 'boot-1',
+    }
+    const olderServer: Health = { status: 'ok', version: '1.2.3' }
+    expect(withBoot.boot_id).toBe('boot-1')
+    expect(olderServer.boot_id).toBeUndefined()
   })
 
   it('modela o contrato de plugins (ADR-0062)', () => {

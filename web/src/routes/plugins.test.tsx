@@ -3,7 +3,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { PluginsScreen } from '@/routes/plugins'
 import type { PluginListResult } from '@/lib/api'
-import { pluginSummary } from '@/test/plugin-fixtures'
+import { fastRestartFlowOptions, pluginSummary } from '@/test/plugin-fixtures'
 import { renderWithClient } from '@/test/render'
 import { erroJson, okJson } from '@/test/detail-harness'
 
@@ -14,7 +14,7 @@ vi.mock('@tanstack/react-router', async () => ({
   Link: (await import('@/test/link-mock')).LinkMock,
 }))
 
-function lista(over: Partial<PluginListResult> = {}): PluginListResult {
+function listResult(over: Partial<PluginListResult> = {}): PluginListResult {
   return {
     plugins: [],
     restart_required: false,
@@ -66,7 +66,7 @@ describe('PluginsScreen', () => {
       'fetch',
       vi.fn(async (url: string) => {
         if (String(url) === '/api/v1/plugins') {
-          return okJson(lista({ plugins: PLUGINS }))
+          return okJson(listResult({ plugins: PLUGINS }))
         }
         throw new Error(`rota nao mockada: ${String(url)}`)
       }),
@@ -118,7 +118,7 @@ describe('PluginsScreen', () => {
   it('shows the empty state when the API returns no plugins', async () => {
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () => okJson(lista())),
+      vi.fn(async () => okJson(listResult())),
     )
     renderWithClient(<PluginsScreen />)
 
@@ -147,19 +147,19 @@ describe('PluginsScreen', () => {
     expect(screen.getByText('Loading plugins…')).toBeInTheDocument()
   })
 
-  it('restart-required banner: Restart now restarts, polls health and refetches', async () => {
+  it('restart-required banner: Restart now restarts, ignores the old boot_id and refetches', async () => {
     const user = userEvent.setup()
-    let listaChamadas = 0
-    let healthChamadas = 0
+    let listCalls = 0
+    let healthCalls = 0
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
       const u = String(url)
       const method = init?.method ?? 'GET'
       if (u === '/api/v1/plugins') {
-        listaChamadas += 1
+        listCalls += 1
         return okJson(
-          lista({
+          listResult({
             plugins: PLUGINS,
-            restart_required: listaChamadas === 1,
+            restart_required: listCalls === 1,
           }),
         )
       }
@@ -167,15 +167,33 @@ describe('PluginsScreen', () => {
         return okJson({ status: 'restarting' }, 202)
       }
       if (u === '/api/v1/health') {
-        healthChamadas += 1
-        return healthChamadas === 1
-          ? erroJson(503, 'unavailable', 'reiniciando')
-          : okJson({ status: 'ok', version: 'test' })
+        healthCalls += 1
+        // 1: boot_id captured before POST /restart
+        // 2: premature ok from the draining old server (same boot_id)
+        // 3: the old instance going down
+        // 4: the fresh instance answering with a new boot_id
+        if (healthCalls === 1 || healthCalls === 2) {
+          return okJson({
+            status: 'ok',
+            version: 'test',
+            boot_id: 'boot-old',
+          })
+        }
+        if (healthCalls === 3) {
+          return erroJson(503, 'unavailable', 'reiniciando')
+        }
+        return okJson({
+          status: 'ok',
+          version: 'test',
+          boot_id: 'boot-new',
+        })
       }
       throw new Error(`rota nao mockada: ${method} ${u}`)
     })
     vi.stubGlobal('fetch', fetchMock)
-    renderWithClient(<PluginsScreen />)
+    renderWithClient(
+      <PluginsScreen restartFlowOptions={fastRestartFlowOptions} />,
+    )
 
     expect(
       await screen.findByTestId('restart-required-banner'),
@@ -183,26 +201,25 @@ describe('PluginsScreen', () => {
 
     await user.click(screen.getByRole('button', { name: 'Restart now' }))
 
-    expect(await screen.findByTestId('restart-progress')).toHaveTextContent(
-      'Restarting application…',
+    await waitFor(() => {
+      expect(listCalls).toBeGreaterThanOrEqual(2)
+      expect(
+        screen.queryByTestId('restart-required-banner'),
+      ).not.toBeInTheDocument()
+    })
+    expect(healthCalls).toBeGreaterThanOrEqual(4)
+    const restartIndex = fetchMock.mock.calls.findIndex(
+      ([u, init]) =>
+        String(u) === '/api/v1/system/restart' &&
+        (init as RequestInit | undefined)?.method === 'POST',
     )
-
-    await waitFor(
-      () => {
-        expect(listaChamadas).toBeGreaterThanOrEqual(2)
-        expect(
-          screen.queryByTestId('restart-required-banner'),
-        ).not.toBeInTheDocument()
-      },
-      { timeout: 4000 },
+    const healthIndices = fetchMock.mock.calls
+      .map(([u], index) => (String(u) === '/api/v1/health' ? index : -1))
+      .filter((index) => index >= 0)
+    // The pre-restart boot_id is read BEFORE the POST; the later probes come after.
+    expect(healthIndices[0]).toBeLessThan(restartIndex)
+    expect(healthIndices[healthIndices.length - 1]).toBeGreaterThan(
+      restartIndex,
     )
-    expect(healthChamadas).toBeGreaterThanOrEqual(2)
-    expect(
-      fetchMock.mock.calls.some(
-        ([u, init]) =>
-          String(u) === '/api/v1/system/restart' &&
-          (init as RequestInit | undefined)?.method === 'POST',
-      ),
-    ).toBe(true)
   })
 })

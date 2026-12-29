@@ -21,6 +21,9 @@ export const plugins = defineDomain({
     warnings: {
       title: 'Installing a plugin means trusting its binary',
       body: 'Plugins run as the application user and can read whatever it can read. A plugin runs with the application’s permissions — only install plugins from a source you trust.',
+      installTitle: 'Installing a plugin means trusting its binary',
+      installBody:
+        'A plugin runs with the application’s permissions and can read whatever the application can read — only install plugins from a source you trust.',
     },
     status: {
       running: 'Running',
@@ -130,6 +133,9 @@ export const plugins = defineDomain({
     warnings: {
       title: 'Instalar um plugin significa confiar no binário dele',
       body: 'Plugins rodam como o usuário da aplicação e podem ler o que ele consegue ler. Um plugin roda com as permissões da aplicação — instale apenas plugins de uma fonte confiável.',
+      installTitle: 'Instalar um plugin significa confiar no binário dele',
+      installBody:
+        'Um plugin roda com as permissões da aplicação e pode ler o que ela consegue ler — instale apenas plugins de uma fonte confiável.',
     },
     status: {
       running: 'Em execução',
@@ -239,6 +245,9 @@ export const plugins = defineDomain({
     warnings: {
       title: 'Instalar un plugin significa confiar en su binario',
       body: 'Los plugins se ejecutan como el usuario de la aplicación y pueden leer lo que este puede leer. Un plugin se ejecuta con los permisos de la aplicación: instala solo plugins de una fuente de confianza.',
+      installTitle: 'Instalar un plugin significa confiar en su binario',
+      installBody:
+        'Un plugin se ejecuta con los permisos de la aplicación y puede leer lo que esta puede leer: instala solo plugins de una fuente de confianza.',
     },
     status: {
       running: 'En ejecución',

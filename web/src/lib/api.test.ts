@@ -19,7 +19,7 @@ afterEach(() => {
 
 describe('getHealth', () => {
   it('retorna o corpo em resposta 2xx', async () => {
-    const body = { status: 'ok', version: '1.2.3' }
+    const body = { status: 'ok', version: '1.2.3', boot_id: 'boot-1' }
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
       status: 200,

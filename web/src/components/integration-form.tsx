@@ -57,24 +57,24 @@ function legendaOrigem(
   return null
 }
 
-function paraCampoFormulario(campo: IntegrationField): SchemaConfigField {
+function toFormField(field: IntegrationField): SchemaConfigField {
   return {
-    name: campo.nome,
-    label: campo.label,
-    type: campo.tipo,
-    required: campo.obrigatorio,
-    help: campo.ajuda,
-    placeholder: campo.placeholder,
-    options: campo.opcoes?.map((o) => ({ value: o.valor, label: o.label })),
-    defined: campo.definido,
-    value: campo.valor,
+    name: field.nome,
+    label: field.label,
+    type: field.tipo,
+    required: field.obrigatorio,
+    help: field.ajuda,
+    placeholder: field.placeholder,
+    options: field.opcoes?.map((o) => ({ value: o.valor, label: o.label })),
+    defined: field.definido,
+    value: field.valor,
     source:
-      campo.origem === 'banco'
+      field.origem === 'banco'
         ? 'database'
-        : campo.origem === 'env'
+        : field.origem === 'env'
           ? 'env'
           : undefined,
-    overridden: campo.sobrescrito_pelo_ambiente,
+    overridden: field.sobrescrito_pelo_ambiente,
   }
 }
 
@@ -92,7 +92,7 @@ export function IntegrationForm({
 
   return (
     <SchemaConfigForm
-      fields={camposIniciais.map(paraCampoFormulario)}
+      fields={camposIniciais.map(toFormField)}
       labels={{
         savedMessage: t('settings.integration.savedLive'),
         selectPlaceholder: t('settings.integration.selectPlaceholder'),
@@ -104,8 +104,8 @@ export function IntegrationForm({
       }
       overriddenMessage={(campo) => textoIgnorado(slug, campo.name, t)}
       overriddenTestIdPrefix="integration-overridden"
-      save={async (valores) => {
-        const detalhe = await putIntegration(slug, valores)
+      save={async (values) => {
+        const detail = await putIntegration(slug, values)
         // Invalidates the list (`Configured` badge) for when the owner comes back to
         // `/dashboard/integrations`. The FORM ITSELF reseeds from the
         // echo of the PUT — never from the value of a secret field
@@ -114,7 +114,7 @@ export function IntegrationForm({
         // updated so that the caption and the "Clear" button reflect it right away.
         void queryClient.invalidateQueries({ queryKey: ['integrations'] })
         void queryClient.invalidateQueries({ queryKey: ['integrations', slug] })
-        return detalhe.campos.map(paraCampoFormulario)
+        return detail.campos.map(toFormField)
       }}
     />
   )

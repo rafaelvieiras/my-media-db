@@ -8,17 +8,21 @@ import { RestartBanner } from '@/components/restart-banner'
 import { pluginsQueryOptions } from '@/lib/queries'
 import { useT } from '@/lib/i18n'
 import type { PluginSummary } from '@/lib/api'
-import { useRestartFlow } from '@/lib/use-restart-flow'
+import { useRestartFlow, type RestartFlowOptions } from '@/lib/use-restart-flow'
 
 // Route `/dashboard/plugins` (ADR-0062): inventory of installed plugins plus
 // discovered/invalid directories. The admin warning about trusting a plugin
 // binary and the restart-required banner are part of the screen so a fresh
 // visit can never miss them.
-export function PluginsScreen() {
+export interface PluginsScreenProps {
+  restartFlowOptions?: RestartFlowOptions
+}
+
+export function PluginsScreen({ restartFlowOptions }: PluginsScreenProps = {}) {
   const t = useT()
   const { data, isPending, isError, error, refetch } =
     useQuery(pluginsQueryOptions)
-  const restartFlow = useRestartFlow()
+  const restartFlow = useRestartFlow(restartFlowOptions)
 
   return (
     <ListaScreen
