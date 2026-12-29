@@ -26,6 +26,7 @@ import (
 	"github.com/rafaelvieiras/my-media-db/internal/job/midiasfaltantes"
 	"github.com/rafaelvieiras/my-media-db/internal/job/trailertema"
 	"github.com/rafaelvieiras/my-media-db/internal/library"
+	"github.com/rafaelvieiras/my-media-db/internal/pluginapi"
 	"github.com/rafaelvieiras/my-media-db/internal/provider"
 	"github.com/rafaelvieiras/my-media-db/internal/scanner"
 	"github.com/rafaelvieiras/my-media-db/internal/telemetry"
@@ -164,6 +165,14 @@ type Server struct {
 	// Disponivel() and degrades with 503 when the ffmpeg binary is not in the
 	// environment.
 	audioTagWriter *audiotag.Writer
+	// plugins is the plugin manager (ADR-0062) consumed by /plugins in
+	// plugins.go. Nil until WithPluginManager is applied; the plugin handlers
+	// degrade with 503 unavailable in that case.
+	plugins pluginapi.Manager
+	// restartRequest asks the main loop to restart the application (ADR-0062),
+	// triggered by POST /system/restart after the 202 response is written. Nil
+	// until WithRestartRequest is applied; the endpoint degrades with 503.
+	restartRequest pluginapi.RestartTrigger
 }
 
 // Option optionally configures the Server at construction, preserving the base
@@ -219,6 +228,24 @@ func WithIntegrations(descs ...integration.Descriptor) Option {
 		for _, d := range descs {
 			s.integrations.Registrar(d)
 		}
+	}
+}
+
+// WithPluginManager injects the plugin manager (ADR-0062) consumed by the
+// /plugins management routes (plugins.go). Without it those routes degrade
+// with 503 unavailable.
+func WithPluginManager(m pluginapi.Manager) Option {
+	return func(s *Server) {
+		s.plugins = m
+	}
+}
+
+// WithRestartRequest injects the callback that asks the main loop to restart
+// the application (ADR-0062), triggered by POST /system/restart. Without it
+// the restart endpoint degrades with 503 unavailable.
+func WithRestartRequest(fn pluginapi.RestartTrigger) Option {
+	return func(s *Server) {
+		s.restartRequest = fn
 	}
 }
 
@@ -708,6 +735,17 @@ func (s *Server) Handler() (http.Handler, error) {
 				ig.Get("/{slug}", s.getIntegration)
 				ig.Put("/{slug}", s.putIntegration)
 			})
+
+			// Plugin management (ADR-0062): inventory, detail, install,
+			// uninstall, enable/disable, live config and the in-app restart.
+			// Handlers in plugins.go; the Manager contract is internal/pluginapi.
+			v1.Get("/plugins", s.listPlugins)
+			v1.Get("/plugins/{id}", s.getPlugin)
+			v1.Post("/plugins/{id}/install", s.installPlugin)
+			v1.Delete("/plugins/{id}", s.uninstallPlugin)
+			v1.Put("/plugins/{id}/enabled", s.setPluginEnabled)
+			v1.Put("/plugins/{id}/config", s.putPluginConfig)
+			v1.Post("/system/restart", s.postSystemRestart)
 
 			// Library datasources. Writes (POST/PATCH/DELETE) through the write
 			// connection, reads (GET) through the pool — encapsulated in the
