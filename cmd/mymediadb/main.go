@@ -5,7 +5,9 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -25,7 +27,9 @@ import (
 	"github.com/rafaelvieiras/my-media-db/internal/provider/fake"
 	"github.com/rafaelvieiras/my-media-db/internal/provider/fanarttv"
 	"github.com/rafaelvieiras/my-media-db/internal/provider/musicbrainz"
+	"github.com/rafaelvieiras/my-media-db/internal/provider/pluginhost"
 	"github.com/rafaelvieiras/my-media-db/internal/provider/tmdb"
+	"github.com/rafaelvieiras/my-media-db/internal/provider/tmdbplugin"
 	"github.com/rafaelvieiras/my-media-db/internal/provider/tvdb"
 	"github.com/rafaelvieiras/my-media-db/internal/server"
 	"github.com/rafaelvieiras/my-media-db/internal/ytdlp"
@@ -46,10 +50,42 @@ const shutdownTimeout = 10 * time.Second
 // migrateTimeout caps how long the migrations may take at boot.
 const migrateTimeout = 30 * time.Second
 
+// tmdbPluginCallTimeout bounds the pure provider methods that carry no caller
+// context (MapearDetalhe, Similares, TvdbIDDoDetalheSerie). They run in the
+// plugin child without network and the handler caches repeated payloads, so
+// 10s is generous and below the pluginhost 15s default.
+const tmdbPluginCallTimeout = 10 * time.Second
+
 func main() {
+	subcommand, err := parseSubcommand(os.Args[1:])
+	if err != nil {
+		log.Fatalf("mymediadb: erro fatal: %v", err)
+	}
+	if subcommand == tmdbplugin.Name {
+		// `mymediadb plugin tmdb`: serve the plugin over stdio. This branch
+		// runs before the server boot: it reads no server env, opens no
+		// database and binds no port.
+		if err := tmdbplugin.Serve(context.Background(), tmdbplugin.ServeConfig{Version: version}); err != nil {
+			log.Fatalf("mymediadb: plugin %s: %v", subcommand, err)
+		}
+		return
+	}
 	if err := run(); err != nil {
 		log.Fatalf("mymediadb: erro fatal: %v", err)
 	}
+}
+
+// parseSubcommand recognizes multi-call subcommands before the server boot.
+// Today the only one is `plugin tmdb`. An empty result means "not a
+// subcommand, boot the server".
+func parseSubcommand(args []string) (string, error) {
+	if len(args) == 0 || args[0] != "plugin" {
+		return "", nil
+	}
+	if len(args) == 2 && args[1] == tmdbplugin.Name {
+		return tmdbplugin.Name, nil
+	}
+	return "", fmt.Errorf("unknown plugin subcommand: %v (want: plugin %s)", args[1:], tmdbplugin.Name)
 }
 
 func run() error {
@@ -79,10 +115,14 @@ func run() error {
 	// wasteful and confuses the log).
 	fila := execqueue.NewManager(database)
 
-	opts, err := opcoesServer(database)
+	opts, pluginCloser, err := opcoesServer(database)
 	if err != nil {
 		return err
 	}
+	// The plugin child is closed on every exit path after it was created: a
+	// graceful SIGINT/SIGTERM shutdown (after the HTTP server drains), a
+	// ListenAndServe error, or any later boot failure. Close is idempotent.
+	defer closeProviderCloser(pluginCloser)
 	opts = append(opts, server.WithExecQueue(fila))
 	srv := server.New(version, database, opts...)
 	// srv.Jobs() is never nil here — database (above) is always non-nil when
@@ -236,8 +276,24 @@ func copiarAntesDeMigrar(database *db.DB, ctx context.Context, atual, alvo int64
 // assets directory, the seed jobs backup_vacuum, saude_biblioteca and
 // midias_faltantes + filesystem watch. It only errors while creating the
 // directories (assets/backups).
-func opcoesServer(database *db.DB) ([]server.Option, error) {
-	opts := opcoesBusca(database)
+func opcoesServer(database *db.DB) ([]server.Option, providerCloser, error) {
+	return montarOpcoesServer(database, provedoresReais)
+}
+
+// montarOpcoesServer assembles the server options with an injectable provider
+// builder (provedoresReais in production). It returns the plugin closer so the
+// caller owns the child lifecycle, and closes it itself when a later boot step
+// fails after the provider was created.
+func montarOpcoesServer(database *db.DB, provedores provedoresBuilder) ([]server.Option, providerCloser, error) {
+	searchOpts, pluginCloser, err := opcoesBusca(database, provedores)
+	if err != nil {
+		return nil, nil, err
+	}
+	fail := func(err error) ([]server.Option, providerCloser, error) {
+		closeProviderCloser(pluginCloser)
+		return nil, nil, err
+	}
+	opts := searchOpts
 
 	// Foundation of integrations configurable through the UI/database
 	// (ADR-0023): registers the field schema of every provider that takes a
@@ -268,14 +324,14 @@ func opcoesServer(database *db.DB) ([]server.Option, error) {
 
 	dir, err := resolveAssetsDir()
 	if err != nil {
-		return nil, err
+		return fail(err)
 	}
 	log.Printf("mymediadb: diretório de assets em %q", dir)
 	opts = append(opts, server.WithAssetsDir(dir))
 
 	backupDir, err := resolveBackupDir()
 	if err != nil {
-		return nil, err
+		return fail(err)
 	}
 	log.Printf("mymediadb: diretório de backups em %q (job backup_vacuum)", backupDir)
 	opts = append(opts, server.WithJobHandlers(backup.New(database.Write, backupDir)))
@@ -290,7 +346,7 @@ func opcoesServer(database *db.DB) ([]server.Option, error) {
 	// (montarServicos).
 	ytdlpDir, err := resolveYtdlpDir()
 	if err != nil {
-		return nil, err
+		return fail(err)
 	}
 	log.Printf("mymediadb: diretório do yt-dlp em %q", ytdlpDir)
 	opts = append(opts, server.WithYtdlp(ytdlp.Novo(ytdlpDir, os.Getenv("MYMEDIADB_YTDLP_PATH"))))
@@ -314,7 +370,7 @@ func opcoesServer(database *db.DB) ([]server.Option, error) {
 	// EntityLister/TrailerTemaBaixador.
 	opts = append(opts, server.WithTrailerTemaJob())
 
-	return opts, nil
+	return opts, pluginCloser, nil
 }
 
 // opcoesBusca assembles the option for the external sources: it REGISTERS each
@@ -327,11 +383,15 @@ func opcoesServer(database *db.DB) ([]server.Option, error) {
 // With NO credential at all, it registers no provider (external search off — not an error;
 // enrich/import are off too). It NEVER logs the credential value, only on/off.
 //
+// MYMEDIADB_TMDB_PLUGIN=1 swaps only the TMDB implementation for the bundled plugin
+// subprocess; the name "tmdb", the priority order, the integration descriptor and the
+// live credential source (ADR-0056) stay the same.
+//
 // MYMEDIADB_FAKE_PROVIDER=1 takes PRECEDENCE and injects the deterministic fixtures
 // provider, EXCLUSIVELY: the binary runs the whole flow with no real source and no
 // secret, for the E2E tests (Layer 2) and manual inspection. The images come from
 // MYMEDIADB_FAKE_IMAGE_BASE (a fixtures server); empty => no poster.
-func opcoesBusca(database *db.DB) []server.Option {
+func opcoesBusca(database *db.DB, provedores provedoresBuilder) ([]server.Option, providerCloser, error) {
 	if os.Getenv("MYMEDIADB_FAKE_PROVIDER") == "1" {
 		log.Printf("mymediadb: PROVIDER FAKE de fixtures habilitado (E2E; sem fonte real)")
 		// The music fake runs alongside the movie/series fake under
@@ -341,14 +401,144 @@ func opcoesBusca(database *db.DB) []server.Option {
 		return []server.Option{server.WithSearchProvider(
 			fake.New(os.Getenv("MYMEDIADB_FAKE_IMAGE_BASE")),
 			fake.NewMusicbrainz(),
-		)}
+		)}, nil, nil
 	}
-	provs := provedoresReais(context.Background(), integration.NovoResolver(database))
+	provs, pluginCloser, err := provedores(context.Background(), integration.NovoResolver(database))
+	if err != nil {
+		return nil, nil, err
+	}
 	if len(provs) == 0 {
 		log.Printf("mymediadb: busca externa desabilitada (sem credencial)")
-		return nil
+		return nil, pluginCloser, nil
 	}
-	return []server.Option{server.WithSearchProvider(provs...)}
+	return []server.Option{server.WithSearchProvider(provs...)}, pluginCloser, nil
+}
+
+// tmdbPluginEnabled reports whether TMDB is served by the bundled plugin
+// subprocess. Opt-in only: unset (or any value other than "1") keeps the
+// in-process client.
+func tmdbPluginEnabled() bool {
+	return os.Getenv("MYMEDIADB_TMDB_PLUGIN") == "1"
+}
+
+// minimalPluginEnv builds the child environment explicitly: PATH/HOME/TZ are
+// enough for the runtime and os.Executable, and the host's environment (which
+// may hold MYMEDIADB_* credentials) is not dumped into the child. Proxy and
+// TLS trust settings ARE forwarded (upper and lower case forms) because the
+// child's TMDB HTTP client reads them from the environment like the
+// in-process client does; stripping them would break proxied or private-CA
+// deployments. None of these carry credentials. The slice is non-nil even
+// when empty so plugin.Client does not fall back to os.Environ().
+func minimalPluginEnv() []string {
+	keys := []string{
+		"PATH", "HOME", "TZ", "TMPDIR",
+		"HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "ALL_PROXY",
+		"https_proxy", "http_proxy", "no_proxy", "all_proxy",
+		"SSL_CERT_FILE", "SSL_CERT_DIR",
+	}
+	env := make([]string, 0, len(keys))
+	for _, key := range keys {
+		if value, ok := os.LookupEnv(key); ok {
+			env = append(env, key+"="+value)
+		}
+	}
+	return env
+}
+
+func tmdbCredentialSource(resolver *integration.Resolver) func() tmdb.Credencial {
+	desc := tmdb.NovoDescriptorIntegracao()
+	return func() tmdb.Credencial {
+		ef := resolver.Valores(context.Background(), desc.Slug(), desc.Campos())
+		return tmdb.Credencial{Token: ef["token"], APIKey: ef["api_key"]}
+	}
+}
+
+// tmdbPluginConfig returns the live configuration supplier for the plugin.
+// pluginhost sends the returned JSON as ConfigureParams.Config whenever its
+// digest changes; the handler parses the same {token, api_key} shape.
+func tmdbPluginConfig(source func() tmdb.Credencial) func() json.RawMessage {
+	return func() json.RawMessage {
+		cred := source()
+		raw, err := json.Marshal(tmdbplugin.Config{Token: cred.Token, APIKey: cred.APIKey})
+		if err != nil {
+			return nil
+		}
+		return raw
+	}
+}
+
+func tmdbPluginHostOptions(executable string, env []string, config func() json.RawMessage) pluginhost.Options {
+	return pluginhost.Options{
+		Path:        executable,
+		Args:        []string{"plugin", tmdbplugin.Name},
+		Env:         env,
+		Config:      config,
+		CallTimeout: tmdbPluginCallTimeout,
+	}
+}
+
+// pluginProvider is the provider surface plus Close needed by the boot to reap
+// the plugin child. pluginhost.Host satisfies it; tests use a stub.
+type pluginProvider interface {
+	provider.Provider
+	Close() error
+}
+
+// providerCloser is the optional lifecycle handle returned alongside providers
+// that own a child process; nil means there is nothing to close (the default
+// in-process client).
+type providerCloser interface {
+	Close() error
+}
+
+// provedoresBuilder builds the real providers and returns the optional closer
+// for any child process they own.
+type provedoresBuilder func(context.Context, *integration.Resolver) ([]provider.Provider, providerCloser, error)
+
+// closeProviderCloser closes the plugin child when one was opened, logging a
+// failure without overriding the caller's outcome. nil is a no-op and
+// pluginhost.Close is idempotent, so it is safe on every exit path.
+func closeProviderCloser(c providerCloser) {
+	if c == nil {
+		return
+	}
+	if err := c.Close(); err != nil {
+		log.Printf("mymediadb: erro ao fechar plugin tmdb: %v", err)
+	}
+}
+
+func openTMDBPluginHost(ctx context.Context, config func() json.RawMessage) (pluginProvider, error) {
+	executable, err := os.Executable()
+	if err != nil {
+		return nil, fmt.Errorf("resolve plugin executable: %w", err)
+	}
+	host, err := pluginhost.Open(ctx, tmdbPluginHostOptions(executable, minimalPluginEnv(), config))
+	if err != nil {
+		return nil, fmt.Errorf("start tmdb plugin: %w", err)
+	}
+	return host, nil
+}
+
+// tmdbProviderFor selects the TMDB provider implementation. pluginMode is the
+// testable seam; tmdbProvider derives it from MYMEDIADB_TMDB_PLUGIN. The
+// returned closer is non-nil only for the plugin host, whose child must be
+// closed by the caller.
+func tmdbProviderFor(ctx context.Context, resolver *integration.Resolver, pluginMode bool, open func(context.Context, func() json.RawMessage) (pluginProvider, error)) (provider.Provider, providerCloser, error) {
+	source := tmdbCredentialSource(resolver)
+	if pluginMode {
+		log.Printf("mymediadb: provider TMDB registrado como plugin (MYMEDIADB_TMDB_PLUGIN=1)")
+		host, err := open(ctx, tmdbPluginConfig(source))
+		if err != nil {
+			return nil, nil, err
+		}
+		return host, host, nil
+	}
+	log.Printf("mymediadb: provider TMDB registrado (credencial resolvida a cada chamada)")
+	return tmdb.New(tmdb.Credencial{}, nil, "").ComFonteDeCredencial(source), nil, nil
+}
+
+func tmdbProvider(ctx context.Context, resolver *integration.Resolver) (provider.Provider, providerCloser, error) {
+	return tmdbProviderFor(ctx, resolver, tmdbPluginEnabled(), openTMDBPluginHost)
 }
 
 // provedoresReais builds the real providers in the default priority order. EVERY
@@ -357,7 +547,7 @@ func opcoesBusca(database *db.DB) []server.Option {
 // nothing is frozen at boot -- a key saved in the Integrations screen applies without a
 // restart. The providers are ALWAYS registered; a missing credential makes them answer
 // "nothing" instead of turning them into an error.
-func provedoresReais(ctx context.Context, resolver *integration.Resolver) []provider.Provider {
+func provedoresReais(ctx context.Context, resolver *integration.Resolver) ([]provider.Provider, providerCloser, error) {
 	var provs []provider.Provider
 
 	// EVERY provider is registered UNCONDITIONALLY, with a credential SOURCE resolved on
@@ -370,13 +560,11 @@ func provedoresReais(ctx context.Context, resolver *integration.Resolver) []prov
 	//
 	// The credential resolves ENVIRONMENT FIRST, database second: the deployment is the
 	// machine's truth, and the database is the convenience for a machine with no env.
-	descTmdb := tmdb.NovoDescriptorIntegracao()
-	fonteTmdb := func() tmdb.Credencial {
-		ef := resolver.Valores(context.Background(), descTmdb.Slug(), descTmdb.Campos())
-		return tmdb.Credencial{Token: ef["token"], APIKey: ef["api_key"]}
+	tmdbProvider, pluginCloser, err := tmdbProvider(ctx, resolver)
+	if err != nil {
+		return nil, nil, err
 	}
-	log.Printf("mymediadb: provider TMDB registrado (credencial resolvida a cada chamada)")
-	provs = append(provs, tmdb.New(tmdb.Credencial{}, nil, "").ComFonteDeCredencial(fonteTmdb))
+	provs = append(provs, tmdbProvider)
 
 	descTvdb := tvdb.NovoDescriptorIntegracao()
 	fonteTvdb := func() tvdb.Credencial {
@@ -428,7 +616,7 @@ func provedoresReais(ctx context.Context, resolver *integration.Resolver) []prov
 		provs = append(provs, acoustid.New(credAcoustid, nil, ""))
 	}
 
-	return provs
+	return provs, pluginCloser, nil
 }
 
 // provedoresConhecidos builds ALL the providers the binary knows how to

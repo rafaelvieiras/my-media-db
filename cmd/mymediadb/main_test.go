@@ -31,10 +31,14 @@ func setupBancoTeste(t *testing.T) *db.DB {
 // resolved per call — a provider that disappears from the registry when the key is missing
 // could never come back without a restart. Without a key it answers "nothing" instead.
 func TestProvedoresReaisSempreRegistrados(t *testing.T) {
+	t.Setenv("MYMEDIADB_TMDB_PLUGIN", "")
 	database := setupBancoTeste(t)
 	resolver := integration.NovoResolver(database)
 
-	provs := provedoresReais(context.Background(), resolver)
+	provs, _, err := provedoresReais(context.Background(), resolver)
+	if err != nil {
+		t.Fatalf("provedoresReais: %v", err)
+	}
 	nomes := map[string]bool{}
 	for _, p := range provs {
 		nomes[p.Nome()] = true
@@ -54,6 +58,7 @@ func TestProvedoresReaisSempreRegistrados(t *testing.T) {
 // provedoresReais()-equivalent against a database with integration_config
 // populated" that the ADR called for.
 func TestProvedoresReaisUsaCredencialDoBanco(t *testing.T) {
+	t.Setenv("MYMEDIADB_TMDB_PLUGIN", "")
 	database := setupBancoTeste(t)
 	ctx := context.Background()
 
@@ -65,7 +70,10 @@ func TestProvedoresReaisUsaCredencialDoBanco(t *testing.T) {
 	}
 
 	resolver := integration.NovoResolver(database)
-	provs := provedoresReais(ctx, resolver)
+	provs, _, err := provedoresReais(ctx, resolver)
+	if err != nil {
+		t.Fatalf("provedoresReais: %v", err)
+	}
 
 	nomes := map[string]bool{}
 	for _, p := range provs {
@@ -84,6 +92,7 @@ func TestProvedoresReaisUsaCredencialDoBanco(t *testing.T) {
 func TestProvedoresReaisBancoTemPrecedenciaSobreEnv(t *testing.T) {
 	database := setupBancoTeste(t)
 	ctx := context.Background()
+	t.Setenv("MYMEDIADB_TMDB_PLUGIN", "")
 	t.Setenv("MYMEDIADB_TMDB_TOKEN", "do-ambiente")
 
 	if _, err := sqlcgen.New(database.Write).UpsertIntegrationConfig(ctx, sqlcgen.UpsertIntegrationConfigParams{
@@ -94,7 +103,10 @@ func TestProvedoresReaisBancoTemPrecedenciaSobreEnv(t *testing.T) {
 	}
 
 	resolver := integration.NovoResolver(database)
-	provs := provedoresReais(ctx, resolver)
+	provs, _, err := provedoresReais(ctx, resolver)
+	if err != nil {
+		t.Fatalf("provedoresReais: %v", err)
+	}
 	nomes := map[string]bool{}
 	for _, p := range provs {
 		nomes[p.Nome()] = true
