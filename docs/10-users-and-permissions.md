@@ -22,3 +22,13 @@
 
 - Token scheme (JWT vs opaque + table), expiration, rotation.
 - First boot: creation of the initial admin.
+
+## Plugin management (ADR-0062)
+
+Installing, uninstalling, enabling, disabling, configuring and restarting a
+plugin are **admin** actions. Until the user/token model lands, the instance is
+single-operator and has no accounts: the operator of the UI is the admin.
+Plugin manifests declare their own permissions (`network`, `secrets`), which
+the admin approves at install; `secrets` is enforced by the host (secret config
+fields are only sent to the child when granted), while `network` is a consent
+declaration because the host does not sandbox the plugin process.

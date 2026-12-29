@@ -30,16 +30,16 @@ they will be implemented. The foundation was already designed to accommodate the
   (music videos? music? games? books? comics?) and with which providers.
   Prioritize by the **real gap** in the owner's server. The model already accommodates them via
   `extension_data` without touching the core ([ADR-0005](adr/0005-uniform-composition-through-extension-data.md)).
-- **Plugin system** *(post-MVP)*: the model already supports it (`extension_data`
-  namespaced + schema), but the **machinery** (manifest, registry, lifecycle
-  install/enable/disable/purge, execution sandbox, dynamic frontend widgets)
-  is left for after the base stabilizes. Firm principles: **a plugin never changes the
-  core schema** and **untrusted code runs isolated**. A first concrete piece
-  of that machinery already exists outside the plugins MVP itself:
-  the **integration config** registry (`internal/integration.Registry`,
-  [ADR-0023](adr/0023-integration-config-through-the-ui-wins-over-env.md))
-  is the same mold a real plugin would use to declare credentials — without
-  loading third-party code dynamically.
+- **Plugin system** *(implemented in phases)*: the model supports plugins
+  (`extension_data` namespaced + schema). The stdio contract and bundled TMDB
+  plugin are in [ADR-0061](adr/0061-a-provider-can-run-as-a-bundled-stdio-plugin.md);
+  third-party manifest, one-process-per-plugin lifecycle, declared permissions,
+  checksum pin, Plugins page and in-app restart are in
+  [ADR-0062](adr/0062-plugin-management-permissions-and-third-party-plugins.md).
+  Still open: OS-level sandboxing (Landlock/seccomp or separate uid/container),
+  signature verification and a plugin catalog, uploading plugin archives from
+  the browser, hot-swap without restart, and migrating the remaining in-process
+  integrations (TVDB, fanart.tv, AcoustID) to plugins.
 - **Authentication/permissions** *(Phase 4)*: token scheme and scopes
   (see [10](10-users-and-permissions.md)).
 - **Exact scope of the TMDB routes to mirror** *(Phase 4)*: movie, tv, search,
