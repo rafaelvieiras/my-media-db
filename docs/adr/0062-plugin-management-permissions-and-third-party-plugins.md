@@ -53,7 +53,9 @@ The security research behind the decision:
    with `MYMEDIADB_PLUGINS_DIR`), each with a `manifest.json` and a binary
    inside that directory. A built-in plugin is compiled into the binary
    (`tmdb` today) and never needs a directory. A plugin id is a lowercase slug;
-   external manifests cannot shadow built-in ids.
+   external manifests cannot shadow built-in ids (reserved: `tmdb`, `tvdb`,
+   `fanarttv`, `musicbrainz`, `acoustid`) and must return a handshake name equal
+   to the pinned id.
 2. **One OS process per plugin.** Every enabled plugin gets its own child from
    `internal/plugin`/`internal/provider/pluginhost`; a crash fails only that
    plugin and never the server. Plugin failure at boot does not abort the
@@ -89,8 +91,9 @@ The security research behind the decision:
 5. **Install is an explicit admin trust decision with a checksum pin.**
    Discovery scans the directory and lists valid manifests as `discovered`
    without running them. Installing validates the manifest, pins the binary's
-   SHA-256 and the declared permissions in the database, and makes the plugin
-   eligible to run. On every boot the hash is recomputed; a mismatch blocks
+   SHA-256 and **grants all permissions the manifest declared** (the admin
+   approves that list by clicking Install; there is no per-permission deny in
+   this phase) in the database, and makes the plugin eligible to run. On every boot the hash is recomputed; a mismatch blocks
    the start (`integrity_failed`) until the admin installs/updates again (which
    re-pins the new hash and manifest). Uninstall removes the registration and
    its configuration and leaves the files on disk. There is no signature or
@@ -145,6 +148,11 @@ The security research behind the decision:
 - New schema (migration 0034): `plugin` and `plugin_config` tables. The old
   integrations remain; TVDB, fanart.tv and AcoustID are still configured in
   the legacy screen and still run in-process.
+- The plugin management and restart routes use the same surface as every other
+  write route: unauthenticated in this phase because the app has no accounts
+  yet. On an untrusted network the operator must put it behind the existing
+  network boundary; the admin scope from [10](../10-users-and-permissions.md)
+  will cover these routes when accounts land.
 - Out of scope for this phase: signature verification or a plugin catalog,
   upload of archives from the browser, hot-swap without restart, OS-level
   sandboxing (Landlock/seccomp/separate uid/container), multi-user roles,

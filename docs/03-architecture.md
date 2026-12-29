@@ -197,9 +197,9 @@ manifest-declared permissions and a pinned binary checksum; OS-level sandboxing
 
 One concrete extension point already exists for **integration config**:
 `internal/integration.Registry`, the same shape as the provider registry, maps one
-`Descriptor` per integration. Today only TMDB, TheTVDB, and fanart.tv register
-there, but a future plugin would register the same way with no change in the core.
-Credentials written through the UI win over the bootstrap environment variable
-([ADR-0023](adr/0023-integration-config-through-the-ui-wins-over-env.md)); the
-Plugins page is the home for plugin config and the old `/dashboard/integrations`
-screen is legacy while integrations migrate to plugins.
+`Descriptor` per legacy in-process integration. Today TheTVDB, fanart.tv and
+AcoustID register there; TMDB moved to the Plugins page (ADR-0062), which stores
+its credential in `integration_config` under slug `tmdb` and follows the same
+resolver. The environment wins over the database in that resolver (ADR-0056).
+The old `/dashboard/integrations` screen is legacy while the remaining
+integrations migrate to plugins.
