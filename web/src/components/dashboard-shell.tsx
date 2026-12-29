@@ -39,7 +39,7 @@ const ITENS: {
     | '/dashboard/jobs'
     | '/dashboard/queue'
     | '/dashboard/settings'
-    | '/dashboard/integrations'
+    | '/dashboard/plugins'
     | '/dashboard/webhook'
     | '/dashboard/historico-orfaos'
     | '/dashboard/health'
@@ -56,12 +56,13 @@ const ITENS: {
     label: 'nav.dashboard.settings',
     icon: Settings,
   },
-  // Integrações: between Configurações and Webhook -- the same area
+  // Plugins (ADR-0062): between Configurações and Webhook -- the same area
   // of "provider credentials/config", before the more operational areas
-  // (Webhook/Eventos sem item/Saúde).
+  // (Webhook/Eventos sem item/Saúde). The legacy integrations screen is
+  // reached through the link on the Plugins page, not the sidebar.
   {
-    to: '/dashboard/integrations',
-    label: 'nav.dashboard.integrations',
+    to: '/dashboard/plugins',
+    label: 'nav.dashboard.plugins',
     icon: Plug,
   },
   { to: '/dashboard/webhook', label: 'nav.dashboard.webhook', icon: Webhook },

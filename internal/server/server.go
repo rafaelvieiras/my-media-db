@@ -26,6 +26,7 @@ import (
 	"github.com/rafaelvieiras/my-media-db/internal/job/midiasfaltantes"
 	"github.com/rafaelvieiras/my-media-db/internal/job/trailertema"
 	"github.com/rafaelvieiras/my-media-db/internal/library"
+	"github.com/rafaelvieiras/my-media-db/internal/pluginapi"
 	"github.com/rafaelvieiras/my-media-db/internal/provider"
 	"github.com/rafaelvieiras/my-media-db/internal/scanner"
 	"github.com/rafaelvieiras/my-media-db/internal/telemetry"
@@ -36,7 +37,11 @@ import (
 // Server aggregates the dependencies needed to build the HTTP handler.
 type Server struct {
 	version string
-	db      *db.DB
+	// bootID identifies the current application boot (GET /api/v1/health
+	// boot_id). Empty until WithBootID is applied; omitted from the health
+	// response in that case so existing callers keep the same body.
+	bootID string
+	db     *db.DB
 	// library is the datasource service (/api/v1/library). Nil when no database
 	// is injected (e.g.: some route tests); the handlers degrade with 503.
 	library *library.Service
@@ -164,6 +169,14 @@ type Server struct {
 	// Disponivel() and degrades with 503 when the ffmpeg binary is not in the
 	// environment.
 	audioTagWriter *audiotag.Writer
+	// plugins is the plugin manager (ADR-0062) consumed by /plugins in
+	// plugins.go. Nil until WithPluginManager is applied; the plugin handlers
+	// degrade with 503 unavailable in that case.
+	plugins pluginapi.Manager
+	// restartRequest asks the main loop to restart the application (ADR-0062),
+	// triggered by POST /system/restart after the 202 response is written. Nil
+	// until WithRestartRequest is applied; the endpoint degrades with 503.
+	restartRequest pluginapi.RestartTrigger
 }
 
 // Option optionally configures the Server at construction, preserving the base
@@ -219,6 +232,34 @@ func WithIntegrations(descs ...integration.Descriptor) Option {
 		for _, d := range descs {
 			s.integrations.Registrar(d)
 		}
+	}
+}
+
+// WithBootID injects the identifier of the current boot (GET /api/v1/health
+// boot_id). main generates a fresh random id per boot so the UI can tell an
+// old pre-restart health response from the new instance. Empty keeps the field
+// omitted from the response.
+func WithBootID(id string) Option {
+	return func(s *Server) {
+		s.bootID = id
+	}
+}
+
+// WithPluginManager injects the plugin manager (ADR-0062) consumed by the
+// /plugins management routes (plugins.go). Without it those routes degrade
+// with 503 unavailable.
+func WithPluginManager(m pluginapi.Manager) Option {
+	return func(s *Server) {
+		s.plugins = m
+	}
+}
+
+// WithRestartRequest injects the callback that asks the main loop to restart
+// the application (ADR-0062), triggered by POST /system/restart. Without it
+// the restart endpoint degrades with 503 unavailable.
+func WithRestartRequest(fn pluginapi.RestartTrigger) Option {
+	return func(s *Server) {
+		s.restartRequest = fn
 	}
 }
 
@@ -708,6 +749,17 @@ func (s *Server) Handler() (http.Handler, error) {
 				ig.Get("/{slug}", s.getIntegration)
 				ig.Put("/{slug}", s.putIntegration)
 			})
+
+			// Plugin management (ADR-0062): inventory, detail, install,
+			// uninstall, enable/disable, live config and the in-app restart.
+			// Handlers in plugins.go; the Manager contract is internal/pluginapi.
+			v1.Get("/plugins", s.listPlugins)
+			v1.Get("/plugins/{id}", s.getPlugin)
+			v1.Post("/plugins/{id}/install", s.installPlugin)
+			v1.Delete("/plugins/{id}", s.uninstallPlugin)
+			v1.Put("/plugins/{id}/enabled", s.setPluginEnabled)
+			v1.Put("/plugins/{id}/config", s.putPluginConfig)
+			v1.Post("/system/restart", s.postSystemRestart)
 
 			// Library datasources. Writes (POST/PATCH/DELETE) through the write
 			// connection, reads (GET) through the pool — encapsulated in the

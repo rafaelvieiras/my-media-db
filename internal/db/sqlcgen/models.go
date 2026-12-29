@@ -244,6 +244,29 @@ type Person struct {
 	PayloadJson sql.NullString
 }
 
+type Plugin struct {
+	ID               string
+	Name             string
+	Description      string
+	Version          string
+	Protocol         int64
+	ManifestJson     string
+	BinaryPath       string
+	BinarySha256     string
+	CapabilitiesJson string
+	PermissionsJson  string
+	Enabled          int64
+	Builtin          int64
+	InstalledAt      string
+	UpdatedAt        string
+}
+
+type PluginConfig struct {
+	PluginID   string
+	ValuesJson string
+	UpdatedAt  string
+}
+
 type QueueItem struct {
 	ID              string
 	Kind            string

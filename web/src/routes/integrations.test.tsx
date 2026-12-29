@@ -38,6 +38,23 @@ afterEach(() => {
 })
 
 describe('IntegrationsListScreen', () => {
+  it('shows the legacy banner linking to the Plugins page', async () => {
+    vi.stubGlobal(
+      'fetch',
+      fetchRouter(() => okJson({ integrations: [integracao()] })),
+    )
+    renderWithClient(<IntegrationsListScreen />)
+
+    expect(
+      await screen.findByText('Integrations are legacy'),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(/New sources are plugins; configure them on Plugins/),
+    ).toBeInTheDocument()
+    const link = screen.getByRole('link', { name: 'Go to Plugins' })
+    expect(link).toHaveAttribute('href', '/dashboard/plugins')
+  })
+
   it('shows the heading and the TMDB card with the "Not configured" badge', async () => {
     vi.stubGlobal(
       'fetch',

@@ -16,6 +16,12 @@ paths:
     get:
       operationId: getHealth
       summary: Service health.
+      description: >
+        Liveness/readiness probe. `boot_id` identifies the current application
+        boot (absent in older binaries): after POST /api/v1/system/restart,
+        poll until `status` is `ok` AND `boot_id` differs from the value read
+        before the restart (or, on older servers without `boot_id`, wait one
+        interval and accept a successful probe).
       tags: [meta]
       responses:
         "200":
@@ -540,6 +546,196 @@ paths:
         "404":
           $ref: "#/components/responses/Error"
         "422":
+          $ref: "#/components/responses/Error"
+
+  /api/v1/plugins:
+    get:
+      operationId: listPlugins
+      summary: Lists installed plugins plus discovered/invalid directories (ADR-0062).
+      description: >
+        Inventory of the plugin manager: installed plugins (built-in or external,
+        with runtime status) plus valid discovered manifests and invalid plugin
+        directories. `restart_required` is the global pending-restart flag (any
+        install/uninstall/enable/disable since boot); `plugins_dir` is the
+        directory scanned for external plugins.
+      tags: [plugins]
+      responses:
+        "200":
+          description: Plugin inventory.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PluginListResult" }
+        "500":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+
+  /api/v1/plugins/{id}:
+    get:
+      operationId: getPlugin
+      summary: One plugin summary plus config schema and effective values (ADR-0062).
+      description: >
+        Returns the summary (metadata, status, permissions, capabilities,
+        checksum), the config field schema with effective values (secrets never
+        return `value`, only `defined`/`source`) and the global
+        `restart_required` flag. 404 when no installed row and no discovered
+        directory with that id exist.
+      tags: [plugins]
+      parameters:
+        - $ref: "#/components/parameters/PluginId"
+      responses:
+        "200":
+          description: Plugin detail.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PluginDetail" }
+        "404":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: uninstallPlugin
+      summary: Uninstalls an installed external plugin (ADR-0062).
+      description: >
+        Removes the installed registration and its stored configuration,
+        leaving the files on disk. Built-in plugins cannot be uninstalled (409);
+        an unknown or not-installed plugin is 404. 204 on success.
+      tags: [plugins]
+      parameters:
+        - $ref: "#/components/parameters/PluginId"
+      responses:
+        "204":
+          description: Plugin uninstalled.
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+
+  /api/v1/plugins/{id}/install:
+    post:
+      operationId: installPlugin
+      summary: Installs a discovered plugin or re-pins a changed installed plugin (ADR-0062).
+      description: >
+        Registers a discovered plugin (validating the manifest and pinning the
+        binary SHA-256 and declared permissions) or re-pins an installed plugin
+        whose files changed (version, checksum, permissions or manifest),
+        preserving the enabled flag and config. 404 when not discovered; 422
+        when the manifest or binary is invalid; 409 when the plugin conflicts
+        with the installed topology.
+      tags: [plugins]
+      parameters:
+        - $ref: "#/components/parameters/PluginId"
+      responses:
+        "200":
+          description: Plugin detail after installing/re-pinning.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PluginDetail" }
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+
+  /api/v1/plugins/{id}/enabled:
+    put:
+      operationId: setPluginEnabled
+      summary: Enables or disables an installed plugin (ADR-0062).
+      description: >
+        Persists the enabled flag. A lifecycle change: the plugin topology takes
+        effect after restarting the application (`restart_required` in the
+        response). 400 invalid body; 404 when not installed.
+      tags: [plugins]
+      parameters:
+        - $ref: "#/components/parameters/PluginId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PutPluginEnabledRequest" }
+      responses:
+        "200":
+          description: Plugin detail after the write.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PluginDetail" }
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+
+  /api/v1/plugins/{id}/config:
+    put:
+      operationId: putPluginConfig
+      summary: Applies a partial config update to an installed plugin (ADR-0062).
+      description: >
+        PARTIAL update of the plugin config: only keys present in `values`
+        change and a `null` value removes the key. Applied live through
+        `configure` without a restart. Secret fields never echo a value in the
+        response. 400 invalid body; 404 when not installed; 422 unknown field
+        or malformed value.
+      tags: [plugins]
+      parameters:
+        - $ref: "#/components/parameters/PluginId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PutPluginConfigRequest" }
+      responses:
+        "200":
+          description: Plugin detail with secrets redacted.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PluginDetail" }
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+        "500":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+
+  /api/v1/system/restart:
+    post:
+      operationId: restartSystem
+      summary: Requests an in-app application restart (ADR-0062).
+      description: >
+        Asks the main loop to restart the application in the same process:
+        drains HTTP, stops the queue/scheduler/watchers, closes the database and
+        plugin children and starts a fresh instance. Answers `202` immediately;
+        poll GET /api/v1/health until it returns `ok` with a `boot_id` different
+        from the one observed before the restart (older servers without
+        `boot_id`: accept `ok` after a short delay). 503 when the restart
+        trigger is not configured.
+      tags: [system]
+      responses:
+        "202":
+          description: Restart accepted.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SystemRestartResponse" }
+        "503":
+          $ref: "#/components/responses/Error"
+        "500":
           $ref: "#/components/responses/Error"
 
   /api/v1/schema/entity-fields:
@@ -2877,6 +3073,14 @@ components:
         Stable integration slug (URL and registry key in
         `integration_config`, e.g. `"tmdb"` — briefing 0095).
       schema: { type: string }
+    PluginId:
+      name: id
+      in: path
+      required: true
+      description: >
+        Plugin id: lowercase slug (built-in id or directory name under the
+        plugins directory, e.g. `tmdb`).
+      schema: { type: string }
   responses:
     Error:
       description: "Error in the standard envelope { error: { code, message } }."
@@ -2900,10 +3104,17 @@ components:
               description: Human text (pt-BR).
     Health:
       type: object
+      description: >
+        Body of GET /api/v1/health. `boot_id` is an opaque identifier of the
+        current application boot: it changes after an in-process restart so
+        clients can tell the fresh instance apart from the draining one.
       required: [status, version]
       properties:
         status: { type: string }
         version: { type: string }
+        boot_id:
+          type: string
+          description: Opaque boot identifier; omitted by older binaries.
     SystemHealth:
       type: object
       description: >
@@ -4709,6 +4920,160 @@ components:
           description: Map field-name → new value (string) or `null` (remove).
           additionalProperties:
             type: [string, "null"]
+    PluginPermission:
+      type: object
+      description: >
+        One permission declared by a plugin manifest. `granted` tells whether
+        the admin approved it at install time. The host enforces what it can
+        (capabilities and secret delivery); `network` is a consent declaration.
+      required: [name, description, granted]
+      properties:
+        name: { type: string }
+        description: { type: string }
+        granted: { type: boolean }
+    PluginOption:
+      type: object
+      description: One option of a `select`/`multi` config field.
+      required: [value, label]
+      properties:
+        value: { type: string }
+        label: { type: string }
+    PluginConfigField:
+      type: object
+      description: >
+        One configurable field of a plugin. Secret fields never carry `value`
+        in the response, only `defined`/`source`. `source` is `env` or
+        `database` when a value exists (absent otherwise). `overridden_by_env`
+        is true when the environment defines the field and the database value
+        is ignored (ADR-0056).
+      required: [name, label, type, required, defined]
+      properties:
+        name: { type: string }
+        label: { type: string }
+        type:
+          type: string
+          enum: [text, secret, select, bool, number, multi]
+        required: { type: boolean }
+        help: { type: string }
+        placeholder: { type: string }
+        options:
+          type: array
+          items: { $ref: "#/components/schemas/PluginOption" }
+        defined: { type: boolean }
+        source:
+          type: string
+          enum: [env, database]
+        value:
+          type: string
+          nullable: true
+        overridden_by_env: { type: boolean }
+    PluginSummary:
+      type: object
+      description: >
+        ONE item of GET /api/v1/plugins. `status` is one of discovered,
+        invalid, disabled, running, stopped, error, integrity_failed, missing.
+      required:
+        [
+          id,
+          name,
+          description,
+          version,
+          protocol,
+          builtin,
+          installed,
+          enabled,
+          status,
+          configured,
+          restarts,
+          capabilities,
+          permissions,
+        ]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        description: { type: string }
+        version: { type: string }
+        protocol: { type: integer }
+        builtin: { type: boolean }
+        installed: { type: boolean }
+        enabled: { type: boolean }
+        status:
+          type: string
+          enum:
+            [
+              discovered,
+              invalid,
+              disabled,
+              running,
+              stopped,
+              error,
+              integrity_failed,
+              missing,
+            ]
+        configured: { type: boolean }
+        error: { type: string }
+        restarts: { type: integer }
+        last_error: { type: string }
+        started_at: { type: string }
+        capabilities:
+          type: array
+          items: { type: string }
+        permissions:
+          type: array
+          items: { $ref: "#/components/schemas/PluginPermission" }
+        checksum: { type: string }
+        installed_at: { type: string }
+        updated_at: { type: string }
+    PluginDetail:
+      description: >
+        Body of GET /api/v1/plugins/{id} and of the write echoes: the summary
+        plus the config schema with effective values and the global
+        `restart_required` flag.
+      allOf:
+        - $ref: "#/components/schemas/PluginSummary"
+        - type: object
+          required: [config_fields, restart_required]
+          properties:
+            config_fields:
+              type: array
+              items: { $ref: "#/components/schemas/PluginConfigField" }
+            restart_required: { type: boolean }
+    PluginListResult:
+      type: object
+      description: Body of GET /api/v1/plugins.
+      required: [plugins, restart_required, plugins_dir]
+      properties:
+        plugins:
+          type: array
+          items: { $ref: "#/components/schemas/PluginSummary" }
+        restart_required: { type: boolean }
+        plugins_dir: { type: string }
+    PutPluginEnabledRequest:
+      type: object
+      description: Body of PUT /api/v1/plugins/{id}/enabled.
+      required: [enabled]
+      properties:
+        enabled: { type: boolean }
+    PutPluginConfigRequest:
+      type: object
+      description: >
+        Body of PUT /api/v1/plugins/{id}/config: PARTIAL update — only keys
+        present in `values` change; a `null` value removes the key; absent keys
+        are untouched.
+      required: [values]
+      properties:
+        values:
+          type: object
+          additionalProperties:
+            type: [string, "null"]
+    SystemRestartResponse:
+      type: object
+      description: Body of POST /api/v1/system/restart (202 Accepted).
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [restarting]
     LanguageSettings:
       type: object
       description: >

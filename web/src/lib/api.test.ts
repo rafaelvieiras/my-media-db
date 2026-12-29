@@ -19,7 +19,7 @@ afterEach(() => {
 
 describe('getHealth', () => {
   it('retorna o corpo em resposta 2xx', async () => {
-    const body = { status: 'ok', version: '1.2.3' }
+    const body = { status: 'ok', version: '1.2.3', boot_id: 'boot-1' }
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
       status: 200,
@@ -31,7 +31,9 @@ describe('getHealth', () => {
 
     expect(health).toEqual(body)
     // Relative path (empty base by default): /api/v1/health.
-    expect(fetchMock).toHaveBeenCalledWith('/api/v1/health')
+    expect(fetchMock).toHaveBeenCalledWith('/api/v1/health', {
+      signal: undefined,
+    })
   })
 
   it('lança em resposta não-2xx', async () => {

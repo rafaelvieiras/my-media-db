@@ -192,6 +192,12 @@ func TestMigrateDown(t *testing.T) {
 	// migration the moment a new one is added (which is exactly what happened
 	// with 0030 -- the whole cascade shifted by one and every assertion failed).
 	// Down reverts one migration at a time, from the top down to the base.
+	downPara(t, d, 33) // 0034: removes the plugin management tables (ADR-0062).
+	querFalha(t, d, "SELECT 1 FROM plugin",
+		"tabela plugin ainda existe após o down do 0034")
+	querFalha(t, d, "SELECT 1 FROM plugin_config",
+		"tabela plugin_config ainda existe após o down do 0034")
+
 	downPara(t, d, 32) // 0033: removes attach_finding (the attach that could not prove identity).
 	querFalha(t, d, "SELECT reason FROM attach_finding",
 		"tabela attach_finding ainda existe após o down do 0033")

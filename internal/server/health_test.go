@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/rafaelvieiras/my-media-db/internal/db"
@@ -84,5 +85,36 @@ func TestHealthSemBanco(t *testing.T) {
 	}
 	if got.DB.OK {
 		t.Error("db.ok = true sem banco, quero false")
+	}
+}
+
+// TestHealthResponseWithoutBootIDKeepsExistingBytes proves the omitempty field
+// does not change the JSON body for callers that did not configure a boot id.
+func TestHealthResponseWithoutBootIDKeepsExistingBytes(t *testing.T) {
+	s := New("v-teste", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/health", nil)
+	rec := httptest.NewRecorder()
+	s.healthHandler(rec, req)
+	body := strings.TrimSpace(rec.Body.String())
+	if strings.Contains(body, "boot_id") {
+		t.Errorf("health body contains boot_id without WithBootID: %s", body)
+	}
+	want := `{"status":"ok","version":"v-teste","db":{"ok":false,"schema":0}}`
+	if body != want {
+		t.Errorf("health body = %s, want %s", body, want)
+	}
+}
+
+func TestHealthIncludesBootIDWhenConfigured(t *testing.T) {
+	s := New("v-teste", nil, WithBootID("boot-abc123"))
+	got := doHealth(t, s)
+	if got.BootID != "boot-abc123" {
+		t.Errorf("boot_id = %q, want boot-abc123", got.BootID)
+	}
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/health", nil)
+	rec := httptest.NewRecorder()
+	s.healthHandler(rec, req)
+	if !strings.Contains(rec.Body.String(), `"boot_id":"boot-abc123"`) {
+		t.Errorf("health body missing boot_id: %s", rec.Body.String())
 	}
 }

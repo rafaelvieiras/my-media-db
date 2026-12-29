@@ -6,10 +6,14 @@ import (
 )
 
 // healthResponse is the JSON body returned by GET /api/v1/health.
+// BootID identifies one in-process boot so the UI can detect that the server
+// restarted and discard a pre-restart response. It is omitted when unset,
+// keeping the existing response shape unchanged for callers without WithBootID.
 type healthResponse struct {
 	Status  string   `json:"status"`
 	Version string   `json:"version"`
 	DB      dbHealth `json:"db"`
+	BootID  string   `json:"boot_id,omitempty"`
 }
 
 // dbHealth reports the state of the persistence foundation: whether the ping answered and
@@ -28,6 +32,7 @@ func (s *Server) healthHandler(w http.ResponseWriter, r *http.Request) {
 		Status:  "ok",
 		Version: s.version,
 		DB:      s.checkDB(r),
+		BootID:  s.bootID,
 	}
 
 	w.Header().Set("Content-Type", "application/json")

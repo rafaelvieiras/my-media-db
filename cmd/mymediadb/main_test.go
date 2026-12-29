@@ -11,9 +11,12 @@ import (
 	"github.com/rafaelvieiras/my-media-db/internal/integration"
 )
 
-// setupBancoTeste starts a migrated test database, isolated per test.
+// setupBancoTeste starts a migrated test database, isolated per test, and
+// isolates the plugins directory so plugin manager creation never touches the
+// repository's tmp/ directory.
 func setupBancoTeste(t *testing.T) *db.DB {
 	t.Helper()
+	t.Setenv("MYMEDIADB_PLUGINS_DIR", t.TempDir())
 	dbPath := filepath.Join(t.TempDir(), "mymediadb.sqlite")
 	database, err := db.Open(db.Config{Path: dbPath})
 	if err != nil {

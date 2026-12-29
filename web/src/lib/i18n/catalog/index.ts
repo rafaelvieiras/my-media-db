@@ -12,6 +12,7 @@ import { jobs } from './jobs'
 import { library } from './library'
 import { media } from './media'
 import { nav } from './nav'
+import { plugins } from './plugins'
 import { queue } from './queue'
 import { review } from './review'
 import { settings } from './settings'
@@ -30,6 +31,7 @@ export const CATALOGS = {
   en: {
     common: common.en,
     nav: nav.en,
+    plugins: plugins.en,
     library: library.en,
     entity: entity.en,
     review: review.en,
@@ -42,6 +44,7 @@ export const CATALOGS = {
   'pt-BR': {
     common: common['pt-BR'],
     nav: nav['pt-BR'],
+    plugins: plugins['pt-BR'],
     library: library['pt-BR'],
     entity: entity['pt-BR'],
     review: review['pt-BR'],
@@ -54,6 +57,7 @@ export const CATALOGS = {
   es: {
     common: common.es,
     nav: nav.es,
+    plugins: plugins.es,
     library: library.es,
     entity: entity.es,
     review: review.es,

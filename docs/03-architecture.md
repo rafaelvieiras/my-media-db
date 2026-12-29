@@ -187,14 +187,19 @@ including in Jellyfin.
 
 The core gives no privilege to "movie" or "series". It knows a **generic entity**
 with namespaced **extension data** (see [04](04-data-model.md)). That is what allows
-new verticals and third-party **plugins** later without a core schema change. The
-plugin machinery itself — registry, lifecycle, sandbox — stays **outside the MVP**
-(see [11](11-open-decisions.md)).
+new verticals and third-party **plugins** later without a core schema change. The plugin
+machinery (manifest, registry, lifecycle, permissions) is documented in
+[ADR-0061](adr/0061-a-provider-can-run-as-a-bundled-stdio-plugin.md) and
+[ADR-0062](adr/0062-plugin-management-permissions-and-third-party-plugins.md):
+third-party plugins run as one isolated process each over stdio JSON-RPC, with
+manifest-declared permissions and a pinned binary checksum; OS-level sandboxing
+(Landlock/seccomp or a separate uid/container) is future hardening.
 
 One concrete extension point already exists for **integration config**:
 `internal/integration.Registry`, the same shape as the provider registry, maps one
-`Descriptor` per integration. Today only TMDB, TheTVDB, and fanart.tv register
-there, but a future plugin would register the same way with no change in the core.
-Credentials written through the UI (`/dashboard/integrations`) win over the
-bootstrap environment variable
-([ADR-0023](adr/0023-integration-config-through-the-ui-wins-over-env.md)).
+`Descriptor` per legacy in-process integration. Today TheTVDB, fanart.tv and
+AcoustID register there; TMDB moved to the Plugins page (ADR-0062), which stores
+its credential in `integration_config` under slug `tmdb` and follows the same
+resolver. The environment wins over the database in that resolver (ADR-0056).
+The old `/dashboard/integrations` screen is legacy while the remaining
+integrations migrate to plugins.

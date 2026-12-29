@@ -11,7 +11,10 @@ export interface paths {
       path?: never
       cookie?: never
     }
-    /** Service health. */
+    /**
+     * Service health.
+     * @description Liveness/readiness probe. `boot_id` identifies the current application boot (absent in older binaries): after POST /api/v1/system/restart, poll until `status` is `ok` AND `boot_id` differs from the value read before the restart (or, on older servers without `boot_id`, wait one interval and accept a successful probe).
+     */
     get: operations['getHealth']
     put?: never
     post?: never
@@ -291,6 +294,130 @@ export interface paths {
      */
     put: operations['putIntegration']
     post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/plugins': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Lists installed plugins plus discovered/invalid directories (ADR-0062).
+     * @description Inventory of the plugin manager: installed plugins (built-in or external, with runtime status) plus valid discovered manifests and invalid plugin directories. `restart_required` is the global pending-restart flag (any install/uninstall/enable/disable since boot); `plugins_dir` is the directory scanned for external plugins.
+     */
+    get: operations['listPlugins']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/plugins/{id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * One plugin summary plus config schema and effective values (ADR-0062).
+     * @description Returns the summary (metadata, status, permissions, capabilities, checksum), the config field schema with effective values (secrets never return `value`, only `defined`/`source`) and the global `restart_required` flag. 404 when no installed row and no discovered directory with that id exist.
+     */
+    get: operations['getPlugin']
+    put?: never
+    post?: never
+    /**
+     * Uninstalls an installed external plugin (ADR-0062).
+     * @description Removes the installed registration and its stored configuration, leaving the files on disk. Built-in plugins cannot be uninstalled (409); an unknown or not-installed plugin is 404. 204 on success.
+     */
+    delete: operations['uninstallPlugin']
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/plugins/{id}/install': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Installs a discovered plugin or re-pins a changed installed plugin (ADR-0062).
+     * @description Registers a discovered plugin (validating the manifest and pinning the binary SHA-256 and declared permissions) or re-pins an installed plugin whose files changed (version, checksum, permissions or manifest), preserving the enabled flag and config. 404 when not discovered; 422 when the manifest or binary is invalid; 409 when the plugin conflicts with the installed topology.
+     */
+    post: operations['installPlugin']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/plugins/{id}/enabled': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    /**
+     * Enables or disables an installed plugin (ADR-0062).
+     * @description Persists the enabled flag. A lifecycle change: the plugin topology takes effect after restarting the application (`restart_required` in the response). 400 invalid body; 404 when not installed.
+     */
+    put: operations['setPluginEnabled']
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/plugins/{id}/config': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    /**
+     * Applies a partial config update to an installed plugin (ADR-0062).
+     * @description PARTIAL update of the plugin config: only keys present in `values` change and a `null` value removes the key. Applied live through `configure` without a restart. Secret fields never echo a value in the response. 400 invalid body; 404 when not installed; 422 unknown field or malformed value.
+     */
+    put: operations['putPluginConfig']
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/api/v1/system/restart': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Requests an in-app application restart (ADR-0062).
+     * @description Asks the main loop to restart the application in the same process: drains HTTP, stops the queue/scheduler/watchers, closes the database and plugin children and starts a fresh instance. Answers `202` immediately; poll GET /api/v1/health until it returns `ok` with a `boot_id` different from the one observed before the restart (older servers without `boot_id`: accept `ok` after a short delay). 503 when the restart trigger is not configured.
+     */
+    post: operations['restartSystem']
     delete?: never
     options?: never
     head?: never
@@ -1653,9 +1780,12 @@ export interface components {
         message: string
       }
     }
+    /** @description Body of GET /api/v1/health. `boot_id` is an opaque identifier of the current application boot: it changes after an in-process restart so clients can tell the fresh instance apart from the draining one. */
     Health: {
       status: string
       version: string
+      /** @description Opaque boot identifier; omitted by older binaries. */
+      boot_id?: string
     }
     /** @description Snapshot of the GET /api/v1/health/system telemetry (briefing 0055): database + operational portrait + storage per source. */
     SystemHealth: {
@@ -2535,6 +2665,90 @@ export interface components {
         [key: string]: string | null
       }
     }
+    /** @description One permission declared by a plugin manifest. `granted` tells whether the admin approved it at install time. The host enforces what it can (capabilities and secret delivery); `network` is a consent declaration. */
+    PluginPermission: {
+      name: string
+      description: string
+      granted: boolean
+    }
+    /** @description One option of a `select`/`multi` config field. */
+    PluginOption: {
+      value: string
+      label: string
+    }
+    /** @description One configurable field of a plugin. Secret fields never carry `value` in the response, only `defined`/`source`. `source` is `env` or `database` when a value exists (absent otherwise). `overridden_by_env` is true when the environment defines the field and the database value is ignored (ADR-0056). */
+    PluginConfigField: {
+      name: string
+      label: string
+      /** @enum {string} */
+      type: 'text' | 'secret' | 'select' | 'bool' | 'number' | 'multi'
+      required: boolean
+      help?: string
+      placeholder?: string
+      options?: components['schemas']['PluginOption'][]
+      defined: boolean
+      /** @enum {string} */
+      source?: 'env' | 'database'
+      value?: string | null
+      overridden_by_env?: boolean
+    }
+    /** @description ONE item of GET /api/v1/plugins. `status` is one of discovered, invalid, disabled, running, stopped, error, integrity_failed, missing. */
+    PluginSummary: {
+      id: string
+      name: string
+      description: string
+      version: string
+      protocol: number
+      builtin: boolean
+      installed: boolean
+      enabled: boolean
+      /** @enum {string} */
+      status:
+        | 'discovered'
+        | 'invalid'
+        | 'disabled'
+        | 'running'
+        | 'stopped'
+        | 'error'
+        | 'integrity_failed'
+        | 'missing'
+      configured: boolean
+      error?: string
+      restarts: number
+      last_error?: string
+      started_at?: string
+      capabilities: string[]
+      permissions: components['schemas']['PluginPermission'][]
+      checksum?: string
+      installed_at?: string
+      updated_at?: string
+    }
+    /** @description Body of GET /api/v1/plugins/{id} and of the write echoes: the summary plus the config schema with effective values and the global `restart_required` flag. */
+    PluginDetail: components['schemas']['PluginSummary'] & {
+      config_fields: components['schemas']['PluginConfigField'][]
+      restart_required: boolean
+    }
+    /** @description Body of GET /api/v1/plugins. */
+    PluginListResult: {
+      plugins: components['schemas']['PluginSummary'][]
+      restart_required: boolean
+      plugins_dir: string
+    }
+    /** @description Body of PUT /api/v1/plugins/{id}/enabled. */
+    PutPluginEnabledRequest: {
+      enabled: boolean
+    }
+    /** @description Body of PUT /api/v1/plugins/{id}/config: PARTIAL update — only keys present in `values` change; a `null` value removes the key; absent keys are untouched. */
+    PutPluginConfigRequest: {
+      values: {
+        [key: string]: string | null
+      }
+    }
+    /** @description Body of POST /api/v1/system/restart (202 Accepted). */
+    SystemRestartResponse: {
+      /** @enum {string} */
+      status: 'restarting'
+    }
     /** @description Language config (ADR-0018): primary language, fallback and the set of allowed ones (BCP-47/TMDB codes). It is the PUT body and the response of GET/PUT /settings/languages. */
     LanguageSettings: {
       /** @description Primary language (read base, ∈ allowed). */
@@ -3161,6 +3375,8 @@ export interface components {
     LangQuery: string
     /** @description Stable integration slug (URL and registry key in `integration_config`, e.g. `"tmdb"` — briefing 0095). */
     IntegrationSlug: string
+    /** @description Plugin id: lowercase slug (built-in id or directory name under the plugins directory, e.g. `tmdb`). */
+    PluginId: string
   }
   requestBodies: never
   headers: never
@@ -3687,6 +3903,192 @@ export interface operations {
       400: components['responses']['Error']
       404: components['responses']['Error']
       422: components['responses']['Error']
+    }
+  }
+  listPlugins: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Plugin inventory. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PluginListResult']
+        }
+      }
+      500: components['responses']['Error']
+      503: components['responses']['Error']
+    }
+  }
+  getPlugin: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        /** @description Plugin id: lowercase slug (built-in id or directory name under the plugins directory, e.g. `tmdb`). */
+        id: components['parameters']['PluginId']
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Plugin detail. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PluginDetail']
+        }
+      }
+      404: components['responses']['Error']
+      500: components['responses']['Error']
+      503: components['responses']['Error']
+    }
+  }
+  uninstallPlugin: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        /** @description Plugin id: lowercase slug (built-in id or directory name under the plugins directory, e.g. `tmdb`). */
+        id: components['parameters']['PluginId']
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Plugin uninstalled. */
+      204: {
+        headers: {
+          [name: string]: unknown
+        }
+        content?: never
+      }
+      404: components['responses']['Error']
+      409: components['responses']['Error']
+      500: components['responses']['Error']
+      503: components['responses']['Error']
+    }
+  }
+  installPlugin: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        /** @description Plugin id: lowercase slug (built-in id or directory name under the plugins directory, e.g. `tmdb`). */
+        id: components['parameters']['PluginId']
+      }
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Plugin detail after installing/re-pinning. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PluginDetail']
+        }
+      }
+      404: components['responses']['Error']
+      409: components['responses']['Error']
+      422: components['responses']['Error']
+      500: components['responses']['Error']
+      503: components['responses']['Error']
+    }
+  }
+  setPluginEnabled: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        /** @description Plugin id: lowercase slug (built-in id or directory name under the plugins directory, e.g. `tmdb`). */
+        id: components['parameters']['PluginId']
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PutPluginEnabledRequest']
+      }
+    }
+    responses: {
+      /** @description Plugin detail after the write. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PluginDetail']
+        }
+      }
+      400: components['responses']['Error']
+      404: components['responses']['Error']
+      500: components['responses']['Error']
+      503: components['responses']['Error']
+    }
+  }
+  putPluginConfig: {
+    parameters: {
+      query?: never
+      header?: never
+      path: {
+        /** @description Plugin id: lowercase slug (built-in id or directory name under the plugins directory, e.g. `tmdb`). */
+        id: components['parameters']['PluginId']
+      }
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PutPluginConfigRequest']
+      }
+    }
+    responses: {
+      /** @description Plugin detail with secrets redacted. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['PluginDetail']
+        }
+      }
+      400: components['responses']['Error']
+      404: components['responses']['Error']
+      422: components['responses']['Error']
+      500: components['responses']['Error']
+      503: components['responses']['Error']
+    }
+  }
+  restartSystem: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Restart accepted. */
+      202: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['SystemRestartResponse']
+        }
+      }
+      500: components['responses']['Error']
+      503: components['responses']['Error']
     }
   }
   getEntityFieldsSchema: {

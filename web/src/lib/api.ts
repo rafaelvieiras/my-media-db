@@ -104,11 +104,11 @@ export type HistoricoEventoOrfao = components['schemas']['HistoricoEventoOrfao']
 export type HistoricoEventoOrfaoList =
   components['schemas']['HistoricoEventoOrfaoList']
 
-// Shape of the body of `GET /api/v1/health`.
-export interface Health {
-  status: string
-  version: string
-}
+// Shape of the body of `GET /api/v1/health` (generated from openapi.yaml).
+// `boot_id` is an opaque identifier of the current application boot, absent
+// in older binaries; it lets a restart flow distinguish the fresh instance
+// from the draining old one.
+export type Health = components['schemas']['Health']
 
 // Typed error of the standard envelope `{ error: { code, message } }`. It carries
 // the stable `code` (to branch on) and the pt-BR `message` (to show inline).
@@ -147,8 +147,8 @@ async function lerJson<T>(res: Response): Promise<T> {
 
 // getHealth queries the health endpoint. It throws on a non-2xx HTTP status or on a
 // network failure, so that TanStack Query treats it as an error state.
-export async function getHealth(): Promise<Health> {
-  const res = await fetch(`${base}/api/v1/health`)
+export async function getHealth(signal?: AbortSignal): Promise<Health> {
+  const res = await fetch(`${base}/api/v1/health`, { signal })
   if (!res.ok) {
     throw new Error(`health respondeu HTTP ${res.status}`)
   }
@@ -866,6 +866,100 @@ export async function putIntegration(
     },
   )
   return lerJson<IntegrationDetail>(res)
+}
+
+// ── Plugins management (ADR-0062) ─────────────────────────────────────────────
+
+export type PluginPermission = components['schemas']['PluginPermission']
+export type PluginOption = components['schemas']['PluginOption']
+export type PluginConfigField = components['schemas']['PluginConfigField']
+export type PluginSummary = components['schemas']['PluginSummary']
+export type PluginDetail = components['schemas']['PluginDetail']
+export type PluginListResult = components['schemas']['PluginListResult']
+export type PutPluginEnabledRequest =
+  components['schemas']['PutPluginEnabledRequest']
+export type PutPluginConfigRequest =
+  components['schemas']['PutPluginConfigRequest']
+export type SystemRestartResponse =
+  components['schemas']['SystemRestartResponse']
+
+// Inventory of installed plugins plus discovered/invalid directories, with the
+// global pending-restart flag and the scanned plugins directory.
+export async function listPlugins(): Promise<PluginListResult> {
+  return lerJson<PluginListResult>(await fetch(`${base}/api/v1/plugins`))
+}
+
+// Summary + config schema (effective values, secrets redacted) + global
+// pending-restart flag of ONE plugin.
+export async function getPlugin(id: string): Promise<PluginDetail> {
+  return lerJson<PluginDetail>(
+    await fetch(`${base}/api/v1/plugins/${encodeURIComponent(id)}`),
+  )
+}
+
+// Installs a discovered plugin or re-pins a changed installed external plugin
+// (version/checksum/permissions/manifest changed). Returns the fresh detail.
+export async function installPlugin(id: string): Promise<PluginDetail> {
+  const res = await fetch(
+    `${base}/api/v1/plugins/${encodeURIComponent(id)}/install`,
+    { method: 'POST' },
+  )
+  return lerJson<PluginDetail>(res)
+}
+
+// Uninstalls an installed external plugin: removes the registration and its
+// stored configuration, leaving the files on disk. 204 on success.
+export async function uninstallPlugin(id: string): Promise<void> {
+  const res = await fetch(`${base}/api/v1/plugins/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  })
+  if (!res.ok) {
+    throw await erroDaResposta(res)
+  }
+}
+
+// Persists the enabled flag of an installed plugin. Lifecycle change: the
+// response carries the global `restart_required` flag.
+export async function setPluginEnabled(
+  id: string,
+  enabled: boolean,
+): Promise<PluginDetail> {
+  const body: PutPluginEnabledRequest = { enabled }
+  const res = await fetch(
+    `${base}/api/v1/plugins/${encodeURIComponent(id)}/enabled`,
+    {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    },
+  )
+  return lerJson<PluginDetail>(res)
+}
+
+// PARTIAL config update: only keys present in `values` change; `null` removes
+// the key. Applied live through `configure`; the echo has secrets redacted.
+export async function putPluginConfig(
+  id: string,
+  values: Record<string, string | null>,
+): Promise<PluginDetail> {
+  const body: PutPluginConfigRequest = { values }
+  const res = await fetch(
+    `${base}/api/v1/plugins/${encodeURIComponent(id)}/config`,
+    {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    },
+  )
+  return lerJson<PluginDetail>(res)
+}
+
+// Requests the in-app restart (ADR-0062): the main loop restarts the
+// application in the same process. 202 + `{status:"restarting"}`; the caller
+// polls GET /api/v1/health until it answers `ok` again.
+export async function restartSystem(): Promise<SystemRestartResponse> {
+  const res = await fetch(`${base}/api/v1/system/restart`, { method: 'POST' })
+  return lerJson<SystemRestartResponse>(res)
 }
 
 // ── Settings of cataloging completeness ──────────────────────────────────────

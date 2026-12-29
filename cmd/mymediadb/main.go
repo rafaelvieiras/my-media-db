@@ -5,7 +5,8 @@ package main
 
 import (
 	"context"
-	"encoding/json"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log"
@@ -14,6 +15,8 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strconv"
+	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -22,6 +25,7 @@ import (
 	"github.com/rafaelvieiras/my-media-db/internal/fingerprint"
 	"github.com/rafaelvieiras/my-media-db/internal/integration"
 	"github.com/rafaelvieiras/my-media-db/internal/job/backup"
+	"github.com/rafaelvieiras/my-media-db/internal/pluginmgr"
 	"github.com/rafaelvieiras/my-media-db/internal/provider"
 	"github.com/rafaelvieiras/my-media-db/internal/provider/acoustid"
 	"github.com/rafaelvieiras/my-media-db/internal/provider/fake"
@@ -47,14 +51,13 @@ var version = "dev"
 // during shutdown.
 const shutdownTimeout = 10 * time.Second
 
+// workerShutdownTimeout bounds how long the cleanup waits for the queue and
+// scheduler workers to stop before logging a warning and continuing, so an
+// in-app restart can never hang forever on a stuck worker.
+const workerShutdownTimeout = 5 * time.Second
+
 // migrateTimeout caps how long the migrations may take at boot.
 const migrateTimeout = 30 * time.Second
-
-// tmdbPluginCallTimeout bounds the pure provider methods that carry no caller
-// context (MapearDetalhe, Similares, TvdbIDDoDetalheSerie). They run in the
-// plugin child without network and the handler caches repeated payloads, so
-// 10s is generous and below the pluginhost 15s default.
-const tmdbPluginCallTimeout = 10 * time.Second
 
 func main() {
 	subcommand, err := parseSubcommand(os.Args[1:])
@@ -89,13 +92,32 @@ func parseSubcommand(args []string) (string, error) {
 }
 
 func run() error {
+	for {
+		restart, err := runOnce()
+		if err != nil {
+			return err
+		}
+		if !restart {
+			return nil
+		}
+		log.Printf("mymediadb: restarting application in-process")
+	}
+}
+
+// runOnce performs one complete boot: open/migrate the database, assemble the
+// server and its plugin manager, start the queue, scheduler, watchers and HTTP
+// listener and wait for a termination signal, an in-process restart request or
+// a listener error. Every resource opened here is released by its defers before
+// returning. The restart flag asks run to boot a fresh instance in the same
+// process (ADR-0062).
+func runOnce() (restart bool, err error) {
 	addr := ":" + resolvePort()
 
 	// Opens the database and applies the migrations BEFORE accepting traffic. A
 	// failure to open or to migrate aborts the boot (fail-fast — ADR-0017).
 	database, err := openAndMigrate()
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer func() {
 		if cerr := database.Close(); cerr != nil {
@@ -117,13 +139,23 @@ func run() error {
 
 	opts, pluginCloser, err := opcoesServer(database)
 	if err != nil {
-		return err
+		return false, err
 	}
-	// The plugin child is closed on every exit path after it was created: a
-	// graceful SIGINT/SIGTERM shutdown (after the HTTP server drains), a
-	// ListenAndServe error, or any later boot failure. Close is idempotent.
+	// The plugin manager and any provider closer are closed on every exit path
+	// after creation: a graceful signal shutdown (after the HTTP server
+	// drains), an in-process restart, a ListenAndServe error or a later boot
+	// failure. Close is idempotent.
 	defer closeProviderCloser(pluginCloser)
-	opts = append(opts, server.WithExecQueue(fila))
+
+	// Channel for POST /api/v1/system/restart to ask this boot loop to restart.
+	// Buffered so the HTTP handler never blocks on the callback and repeated
+	// requests coalesce into one pending restart.
+	restartCh := make(chan struct{}, 1)
+	opts = append(opts,
+		server.WithExecQueue(fila),
+		server.WithRestartRequest(newRestartTrigger(restartCh)),
+		server.WithBootID(newBootID()),
+	)
 	srv := server.New(version, database, opts...)
 	// srv.Jobs() is never nil here — database (above) is always non-nil when
 	// the boot reaches this point, and opcoesServer always includes
@@ -132,7 +164,7 @@ func run() error {
 
 	handler, err := srv.Handler()
 	if err != nil {
-		return err
+		return false, err
 	}
 
 	httpServer := &http.Server{
@@ -142,9 +174,17 @@ func run() error {
 
 	// Termination signal (SIGINT/SIGTERM) — the SAME ctx stops the queue
 	// worker (fila.Run, below), the jobs scheduler (RunScheduler) and the
-	// HTTP shutdown.
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	// HTTP shutdown. The derived cancel lets the restart path stop the same
+	// workers without delivering a process signal.
+	sigCtx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	ctx, cancel := context.WithCancel(sigCtx)
+	defer cancel()
+
+	// Workers started for this boot; waited on before the database and plugin
+	// resources are released so a restart never overlaps two instances.
+	var workers sync.WaitGroup
+	workers.Add(2)
 
 	// Sequential worker of the unified queue (ADR-0028): consumes scan and job
 	// in FIFO order, concurrency 1. It starts BEFORE the RunScheduler below
@@ -153,25 +193,46 @@ func run() error {
 	// (scan and job) were already registered above (WithExecQueue /
 	// ConfigurarFila), so there is no race between "worker starts processing"
 	// and "runner is registered".
-	go fila.Run(ctx)
+	go func() {
+		defer workers.Done()
+		fila.Run(ctx)
+	}()
 
 	// Embedded jobs scheduler: it fires BEFORE ListenAndServe, so the HTTP boot
 	// does not delay the first tick. It exits on its own when ctx is canceled
 	// (the same signal as the HTTP shutdown).
-	go srv.Jobs().RunScheduler(ctx)
+	go func() {
+		defer workers.Done()
+		srv.Jobs().RunScheduler(ctx)
+	}()
 
 	// Optional per-source filesystem watch: registers the fsnotify watcher of
 	// each library_source with watch_enabled=1 BEFORE ListenAndServe (the same
 	// spirit as RunScheduler above — it does not delay the HTTP boot;
 	// best-effort, it never aborts because of ONE source).
 	// FecharWatchers on the graceful shutdown, below.
-	srv.IniciarWatchers(context.Background())
-	defer srv.FecharWatchers()
+	srv.IniciarWatchers(ctx)
+	// Single cleanup registered after IniciarWatchers so it runs before the
+	// plugin manager and database are released: close the filesystem watchers
+	// first, then cancel the boot context and wait a bounded time for the queue
+	// and scheduler workers. If the workers do not stop within the bound, return
+	// an error so run() exits the process instead of booting a second instance
+	// over a worker that is still running.
+	defer func() {
+		srv.FecharWatchers()
+		cancel()
+		if !waitGroupTimeout(&workers, workerShutdownTimeout) {
+			log.Printf("mymediadb: error: background workers did not stop within %s; aborting boot loop", workerShutdownTimeout)
+			err = fmt.Errorf("background workers did not stop within %s", workerShutdownTimeout)
+			restart = false
+		}
+	}()
 
 	// Channel to propagate a ListenAndServe error to the main flow.
 	serverErr := make(chan error, 1)
-
+	serverDone := make(chan struct{})
 	go func() {
+		defer close(serverDone)
 		log.Printf("mymediadb: iniciando (versão=%s) escutando em %s", version, addr)
 		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			serverErr <- err
@@ -180,21 +241,124 @@ func run() error {
 		serverErr <- nil
 	}()
 
-	select {
-	case err := <-serverErr:
-		return err
-	case <-ctx.Done():
+	shutdown := func() error {
+		shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), shutdownTimeout)
+		defer cancelShutdown()
+		return httpServer.Shutdown(shutdownCtx)
+	}
+
+	event, err := awaitBootEvent(serverErr, restartCh, ctx.Done())
+	if err != nil {
+		return false, err
+	}
+	switch event {
+	case bootEventServerStopped:
+		return false, nil
+	case bootEventRestart:
+		if sigCtx.Err() != nil {
+			// A termination signal raced with the restart request: the signal wins.
+			stop()
+			log.Printf("mymediadb: sinal recebido, encerrando (graceful shutdown, timeout=%s)", shutdownTimeout)
+			if err := shutdown(); err != nil {
+				return false, err
+			}
+			<-serverDone
+			log.Printf("mymediadb: encerrado com sucesso")
+			return false, nil
+		}
+		log.Printf("mymediadb: restart requested; shutting down for in-process restart (graceful shutdown, timeout=%s)", shutdownTimeout)
+		cancel()
+		if err := shutdown(); err != nil {
+			return false, err
+		}
+		<-serverDone
+		if sigCtx.Err() != nil {
+			// A termination signal arrived during the restart shutdown: do not
+			// boot another instance.
+			stop()
+			log.Printf("mymediadb: signal received during restart shutdown; exiting")
+			return false, nil
+		}
+		log.Printf("mymediadb: shutdown complete; restarting application")
+		return true, nil
+	default: // bootEventSignal
 		stop() // restores the default signal behavior
 		log.Printf("mymediadb: sinal recebido, encerrando (graceful shutdown, timeout=%s)", shutdownTimeout)
-
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
-		defer cancel()
-
-		if err := httpServer.Shutdown(shutdownCtx); err != nil {
-			return err
+		if err := shutdown(); err != nil {
+			return false, err
 		}
+		<-serverDone
 		log.Printf("mymediadb: encerrado com sucesso")
-		return nil
+		return false, nil
+	}
+}
+
+// waitGroupTimeout waits up to timeout for wg to reach zero. It reports true
+// when every worker finished in time and false when the timeout expired, so
+// shutdown can warn and continue without blocking forever.
+func waitGroupTimeout(wg *sync.WaitGroup, timeout time.Duration) bool {
+	done := make(chan struct{})
+	go func() {
+		wg.Wait()
+		close(done)
+	}()
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case <-done:
+		return true
+	case <-timer.C:
+		return false
+	}
+}
+
+// bootIDFallbackCounter keeps the fallback boot id unique within a process if
+// crypto/rand ever fails.
+var bootIDFallbackCounter atomic.Uint64
+
+// newBootID returns a fresh identifier for one application boot: 16 random
+// bytes as lowercase hex, with a time-and-counter fallback. It is passed to
+// server.WithBootID so the UI can discard a pre-restart health response.
+func newBootID() string {
+	var buf [16]byte
+	if _, err := rand.Read(buf[:]); err == nil {
+		return hex.EncodeToString(buf[:])
+	}
+	return fmt.Sprintf("boot-%d-%d", time.Now().UnixNano(), bootIDFallbackCounter.Add(1))
+}
+
+// bootEvent is the reason a boot loop iteration stopped waiting.
+type bootEvent int
+
+const (
+	bootEventServerStopped bootEvent = iota
+	bootEventRestart
+	bootEventSignal
+)
+
+// awaitBootEvent is the testable select of runOnce: it waits for the HTTP
+// listener error, an in-process restart request or the cancellation of the
+// signal context.
+func awaitBootEvent(serverErr <-chan error, restartCh <-chan struct{}, ctxDone <-chan struct{}) (bootEvent, error) {
+	select {
+	case err := <-serverErr:
+		return bootEventServerStopped, err
+	case <-restartCh:
+		return bootEventRestart, nil
+	case <-ctxDone:
+		return bootEventSignal, nil
+	}
+}
+
+// newRestartTrigger returns the non-blocking callback installed through
+// server.WithRestartRequest: POST /api/v1/system/restart asks the boot loop to
+// restart and never blocks on a slow or already-signaled consumer.
+func newRestartTrigger(ch chan<- struct{}) func() {
+	return func() {
+		select {
+		case ch <- struct{}{}:
+		default:
+		}
 	}
 }
 
@@ -272,42 +436,76 @@ func copiarAntesDeMigrar(database *db.DB, ctx context.Context, atual, alvo int64
 	return nil
 }
 
-// opcoesServer assembles the server options: the external search/enrich, the
-// assets directory, the seed jobs backup_vacuum, saude_biblioteca and
-// midias_faltantes + filesystem watch. It only errors while creating the
-// directories (assets/backups).
+// opcoesServer assembles the server options: the plugin manager, the external
+// search/enrich, the assets directory, the seed jobs backup_vacuum,
+// saude_biblioteca and midias_faltantes + filesystem watch. It errors when the
+// plugins directory, the plugin manager or the other data directories cannot
+// be created.
 func opcoesServer(database *db.DB) ([]server.Option, providerCloser, error) {
 	return montarOpcoesServer(database, provedoresReais)
 }
 
 // montarOpcoesServer assembles the server options with an injectable provider
-// builder (provedoresReais in production). It returns the plugin closer so the
-// caller owns the child lifecycle, and closes it itself when a later boot step
-// fails after the provider was created.
+// builder (provedoresReais in production). It creates the plugin manager that
+// owns plugin discovery, boot and provider instances (ADR-0062) and returns a
+// combined closer for the manager and any builder-owned child so the caller
+// owns the lifecycle. Any later failure closes both before returning.
 func montarOpcoesServer(database *db.DB, provedores provedoresBuilder) ([]server.Option, providerCloser, error) {
-	search, err := buildSearchOptions(database, provedores)
+	pluginsDir, err := resolvePluginsDir()
 	if err != nil {
+		return nil, nil, err
+	}
+	log.Printf("mymediadb: plugin directory at %q", pluginsDir)
+
+	resolver := integration.NovoResolver(database)
+	fakeMode := fakeProviderEnabled()
+	mgr, err := pluginmgr.New(context.Background(), pluginmgr.Config{
+		DB:               database,
+		Dir:              pluginsDir,
+		Version:          version,
+		Resolver:         resolver,
+		LegacyTMDBPlugin: tmdbPluginEnabled() && !fakeMode,
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+
+	search, err := buildSearchOptions(database, provedores, resolver)
+	if err != nil {
+		// The builder may have opened a child before failing: reap both it and
+		// the manager, and return no closer (the caller has nothing to close).
 		closeProviderCloser(search.closer)
+		closeProviderCloser(mgr)
 		return nil, nil, err
 	}
-	pluginCloser := search.closer
+	closers := &closerGroup{closers: []providerCloser{mgr, search.closer}}
 	fail := func(err error) ([]server.Option, providerCloser, error) {
-		closeProviderCloser(pluginCloser)
+		closeProviderCloser(closers)
 		return nil, nil, err
 	}
-	opts := search.options
+	opts := make([]server.Option, 0, 16)
+	opts = append(opts, server.WithPluginManager(mgr))
+
+	// Plugin providers are the ONLY source of plugin-backed sources: the
+	// built-in TMDB when enabled (replacing the in-process client in place) and
+	// external enabled plugins in manager order (builtin first, external sorted).
+	// Without a plugin-backed TMDB the in-process fallback built by
+	// provedoresReais stays in place. Fake mode keeps its fake-only search
+	// registry (E2E fixtures) without merging manager providers.
+	merged := searchProvidersFor(search, mgr.Providers())
+	if len(merged) > 0 {
+		opts = append(opts, server.WithSearchProvider(merged...))
+	} else if !search.fake {
+		log.Printf("mymediadb: external search disabled (no provider)")
+	}
 
 	// Foundation of integrations configurable through the UI/database
-	// (ADR-0023): registers the field schema of every provider that takes a
-	// credential in the Registry consumed by GET/PUT /api/v1/integrations --
-	// TMDB, TheTVDB, fanart.tv and AcoustID. Before this, TVDB and fanart.tv
-	// read os.Getenv directly at boot, so the Integrations screen could not see
-	// them nor override them: the owner had to edit the container environment to
-	// change a key the UI already documents for TMDB. The Integrations UI
-	// inherits each entry "for free" through the generic dynamic form, with no
-	// dedicated screen code.
+	// (ADR-0023): registers the field schema of the remaining in-process
+	// providers that take a credential in the Registry consumed by GET/PUT
+	// /api/v1/integrations -- TheTVDB, fanart.tv and AcoustID. TMDB config now
+	// lives in the Plugins page/API (ADR-0062), backed by integration_config
+	// under the built-in tmdb plugin, so it is no longer listed here.
 	opts = append(opts, server.WithIntegrations(
-		tmdb.NovoDescriptorIntegracao(),
 		tvdb.NovoDescriptorIntegracao(),
 		fanarttv.NovoDescriptorIntegracao(),
 		acoustid.NovoDescriptorIntegracao(),
@@ -317,14 +515,13 @@ func montarOpcoesServer(database *db.DB, provedores provedoresBuilder) ([]server
 	// only enables the capability of INTERPRETING an already cached payload
 	// (never a live search), so that cataloged data survives the absence or
 	// revocation of a key. It REUSES the instances already registered for
-	// search: with MYMEDIADB_TMDB_PLUGIN=1 the parse path then travels through
-	// the same plugin host (one child, one live config) instead of a second
-	// TMDB implementation. OUTSIDE fake mode (E2E): there the search registry
-	// (fake.New, in opcoesBusca) already answers for "tmdb" on its own --
-	// registering the real tmdb codec here as well would make codecPara
-	// prioritize it over the fake and break the parsing of the fixtures.
-	if os.Getenv("MYMEDIADB_FAKE_PROVIDER") != "1" {
-		opts = append(opts, server.WithCodecRegistry(codecProviders(search.providers)...))
+	// search, including a plugin-backed TMDB (wrapped by parseFallback) and
+	// external plugin providers. OUTSIDE fake mode (E2E): there the search
+	// registry (fake.New) already answers for "tmdb" on its own -- registering
+	// the real tmdb codec here as well would make codecPara prioritize it over
+	// the fake and break the parsing of the fixtures.
+	if !search.fake {
+		opts = append(opts, server.WithCodecRegistry(codecProviders(merged)...))
 	}
 
 	dir, err := resolveAssetsDir()
@@ -375,125 +572,54 @@ func montarOpcoesServer(database *db.DB, provedores provedoresBuilder) ([]server
 	// EntityLister/TrailerTemaBaixador.
 	opts = append(opts, server.WithTrailerTemaJob())
 
-	return opts, pluginCloser, nil
+	return opts, closers, nil
 }
 
-// opcoesBusca assembles the option for the external sources: it REGISTERS each
-// configured provider in the multi-provider registry. TMDB and TheTVDB can COEXIST (the
-// search queries both and merges; the rest picks the source by name).
-//
-// - TMDB: MYMEDIADB_TMDB_TOKEN (Read Access Token v4, preferred) or MYMEDIADB_TMDB_API_KEY (v3).
-// - TheTVDB: MYMEDIADB_TTDB_API_KEY (project apikey, v4 login).
-//
-// Providers are registered UNCONDITIONALLY since ADR-0056 (a missing credential makes
-// them answer "nothing", it does not remove them), so the empty-registry branch here
-// only protects a custom builder. It NEVER logs the credential value, only on/off.
-//
-// MYMEDIADB_TMDB_PLUGIN=1 swaps only the TMDB implementation for the bundled plugin
-// subprocess; the name "tmdb", the priority order, the integration descriptor and the
-// live credential source (ADR-0056) stay the same.
+// buildSearchOptions assembles the external-source providers. In normal mode the
+// provider builder supplies the in-process providers (TMDB, TheTVDB, fanart.tv,
+// MusicBrainz, AcoustID); plugin providers are merged later by montarOpcoesServer
+// from the plugin manager (ADR-0062). The empty-provider case only protects a
+// custom builder.
 //
 // MYMEDIADB_FAKE_PROVIDER=1 takes PRECEDENCE and injects the deterministic fixtures
 // provider, EXCLUSIVELY: the binary runs the whole flow with no real source and no
 // secret, for the E2E tests (Layer 2) and manual inspection. The images come from
 // MYMEDIADB_FAKE_IMAGE_BASE (a fixtures server); empty => no poster.
-func buildSearchOptions(database *db.DB, provedores provedoresBuilder) (searchOptions, error) {
-	if os.Getenv("MYMEDIADB_FAKE_PROVIDER") == "1" {
+func buildSearchOptions(database *db.DB, provedores provedoresBuilder, resolver *integration.Resolver) (searchOptions, error) {
+	if fakeProviderEnabled() {
 		log.Printf("mymediadb: PROVIDER FAKE de fixtures habilitado (E2E; sem fonte real)")
 		// The music fake runs alongside the movie/series fake under
 		// Nome()="musicbrainz" — the same fixed data source that
 		// internal/e2e uses in Layer 1, now also reachable from the real
 		// binary that Layer 2 (Playwright) drives.
-		return searchOptions{options: []server.Option{server.WithSearchProvider(
-			fake.New(os.Getenv("MYMEDIADB_FAKE_IMAGE_BASE")),
-			fake.NewMusicbrainz(),
-		)}}, nil
+		return searchOptions{
+			providers: []provider.Provider{
+				fake.New(os.Getenv("MYMEDIADB_FAKE_IMAGE_BASE")),
+				fake.NewMusicbrainz(),
+			},
+			fake: true,
+		}, nil
 	}
-	provs, pluginCloser, err := provedores(context.Background(), integration.NovoResolver(database))
+	provs, pluginCloser, err := provedores(context.Background(), resolver)
 	if err != nil {
 		// The builder may have opened a child before failing: hand the closer
 		// back so the caller reaps it.
 		return searchOptions{closer: pluginCloser}, err
 	}
-	if len(provs) == 0 {
-		log.Printf("mymediadb: busca externa desabilitada (sem credencial)")
-		return searchOptions{closer: pluginCloser}, nil
-	}
-	return searchOptions{
-		providers: provs,
-		options:   []server.Option{server.WithSearchProvider(provs...)},
-		closer:    pluginCloser,
-	}, nil
+	return searchOptions{providers: provs, closer: pluginCloser}, nil
 }
 
-// tmdbPluginEnabled reports whether TMDB is served by the bundled plugin
-// subprocess. Opt-in only: unset (or any value other than "1") keeps the
-// in-process client.
+// tmdbPluginEnabled reports whether the legacy bootstrap seed enables the bundled
+// TMDB plugin when its row is first created (ADR-0062). Once the plugin row exists
+// the database is authoritative; the plugin manager owns booting the plugin.
 func tmdbPluginEnabled() bool {
 	return os.Getenv("MYMEDIADB_TMDB_PLUGIN") == "1"
 }
 
-// minimalPluginEnv builds the child environment explicitly: PATH/HOME/TZ are
-// enough for the runtime and os.Executable, and the host's environment (which
-// may hold MYMEDIADB_* credentials) is not dumped into the child. Proxy and
-// TLS trust settings ARE forwarded (upper and lower case forms) because the
-// child's TMDB HTTP client reads them from the environment like the
-// in-process client does; stripping them would break proxied or private-CA
-// deployments. None of these carry credentials. The slice is non-nil even
-// when empty so plugin.Client does not fall back to os.Environ().
-func minimalPluginEnv() []string {
-	keys := []string{
-		"PATH", "HOME", "TZ", "TMPDIR",
-		"HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "ALL_PROXY",
-		"https_proxy", "http_proxy", "no_proxy", "all_proxy",
-		"SSL_CERT_FILE", "SSL_CERT_DIR",
-	}
-	env := make([]string, 0, len(keys))
-	for _, key := range keys {
-		if value, ok := os.LookupEnv(key); ok {
-			env = append(env, key+"="+value)
-		}
-	}
-	return env
-}
-
-func tmdbCredentialSource(resolver *integration.Resolver) func() tmdb.Credencial {
-	desc := tmdb.NovoDescriptorIntegracao()
-	return func() tmdb.Credencial {
-		ef := resolver.Valores(context.Background(), desc.Slug(), desc.Campos())
-		return tmdb.Credencial{Token: ef["token"], APIKey: ef["api_key"]}
-	}
-}
-
-// tmdbPluginConfig returns the live configuration supplier for the plugin.
-// pluginhost sends the returned JSON as ConfigureParams.Config whenever its
-// digest changes; the handler parses the same {token, api_key} shape.
-func tmdbPluginConfig(source func() tmdb.Credencial) func() json.RawMessage {
-	return func() json.RawMessage {
-		cred := source()
-		raw, err := json.Marshal(tmdbplugin.Config{Token: cred.Token, APIKey: cred.APIKey})
-		if err != nil {
-			return nil
-		}
-		return raw
-	}
-}
-
-func tmdbPluginHostOptions(executable string, env []string, config func() json.RawMessage) pluginhost.Options {
-	return pluginhost.Options{
-		Path:        executable,
-		Args:        []string{"plugin", tmdbplugin.Name},
-		Env:         env,
-		Config:      config,
-		CallTimeout: tmdbPluginCallTimeout,
-	}
-}
-
-// pluginProvider is the provider surface plus Close needed by the boot to reap
-// the plugin child. pluginhost.Host satisfies it; tests use a stub.
-type pluginProvider interface {
-	provider.Provider
-	Close() error
+// fakeProviderEnabled reports whether the deterministic fixtures provider mode
+// is active (MYMEDIADB_FAKE_PROVIDER=1).
+func fakeProviderEnabled() bool {
+	return os.Getenv("MYMEDIADB_FAKE_PROVIDER") == "1"
 }
 
 // providerCloser is the optional lifecycle handle returned alongside providers
@@ -503,71 +629,108 @@ type providerCloser interface {
 	Close() error
 }
 
-// provedoresBuilder builds the real providers and returns the optional closer
-// for any child process they own.
-type provedoresBuilder func(context.Context, *integration.Resolver) ([]provider.Provider, providerCloser, error)
-
-// searchOptions is the assembled external-source setup: the providers created, the
-// server option that registers them for search, and the optional closer of a plugin
-// child (nil in-process).
-type searchOptions struct {
-	providers []provider.Provider
-	options   []server.Option
-	closer    providerCloser
+// closerGroup combines the plugin manager closer and an optional provider
+// builder closer so the caller closes both on every boot exit path. It is
+// idempotent: the first Close closes every non-nil member and later calls
+// return the same aggregated error.
+type closerGroup struct {
+	once    sync.Once
+	closers []providerCloser
+	err     error
 }
 
-// closeProviderCloser closes the plugin child when one was opened, logging a
-// failure without overriding the caller's outcome. nil is a no-op and
-// pluginhost.Close is idempotent, so it is safe on every exit path.
+func (g *closerGroup) Close() error {
+	if g == nil {
+		return nil
+	}
+	g.once.Do(func() {
+		var errs []error
+		for _, closer := range g.closers {
+			if closer == nil {
+				continue
+			}
+			if err := closer.Close(); err != nil {
+				errs = append(errs, err)
+			}
+		}
+		g.err = errors.Join(errs...)
+	})
+	return g.err
+}
+
+// provedoresBuilder builds the in-process providers and returns the optional
+// closer for any child process they own.
+type provedoresBuilder func(context.Context, *integration.Resolver) ([]provider.Provider, providerCloser, error)
+
+// searchOptions is the assembled external-source setup: the base providers, an
+// optional builder closer and whether fake mode is active.
+type searchOptions struct {
+	providers []provider.Provider
+	closer    providerCloser
+	fake      bool
+}
+
+// closeProviderCloser closes a plugin-host closer, logging a failure without
+// overriding the caller's outcome. nil is a no-op and grouped closes are
+// idempotent, so it is safe on every exit path.
 func closeProviderCloser(c providerCloser) {
 	if c == nil {
 		return
 	}
 	if err := c.Close(); err != nil {
-		log.Printf("mymediadb: erro ao fechar plugin tmdb: %v", err)
+		log.Printf("mymediadb: error closing plugin resources: %v", err)
 	}
 }
 
-func openTMDBPluginHost(ctx context.Context, config func() json.RawMessage) (pluginProvider, error) {
-	executable, err := os.Executable()
-	if err != nil {
-		return nil, fmt.Errorf("resolve plugin executable: %w", err)
+// searchProvidersFor picks the effective search provider list: in fake mode the
+// fake-only list is returned untouched even if the plugin manager opened
+// providers (the Plugins API/UI still uses the manager); otherwise plugin
+// providers are merged over the base providers.
+func searchProvidersFor(search searchOptions, pluginProviders []provider.Provider) []provider.Provider {
+	if search.fake {
+		return search.providers
 	}
-	host, err := pluginhost.Open(ctx, tmdbPluginHostOptions(executable, minimalPluginEnv(), config))
-	if err != nil {
-		return nil, fmt.Errorf("start tmdb plugin: %w", err)
-	}
-	return host, nil
+	return mergeProviders(search.providers, pluginProviders)
 }
 
-// tmdbProviderFor selects the TMDB provider implementation. pluginMode is the
-// testable seam; tmdbProvider derives it from MYMEDIADB_TMDB_PLUGIN. The
-// returned closer is non-nil only for the plugin host, whose child must be
-// closed by the caller.
-func tmdbProviderFor(ctx context.Context, resolver *integration.Resolver, pluginMode bool, open func(context.Context, func() json.RawMessage) (pluginProvider, error)) (provider.Provider, providerCloser, error) {
-	source := tmdbCredentialSource(resolver)
-	if pluginMode {
-		log.Printf("mymediadb: provider TMDB registrado como plugin (MYMEDIADB_TMDB_PLUGIN=1)")
-		host, err := open(ctx, tmdbPluginConfig(source))
-		if err != nil {
-			return nil, nil, err
+// mergeProviders merges plugin manager providers into the base in-process
+// provider list. A plugin provider with the same Nome() replaces the base
+// provider in place (the built-in TMDB plugin replaces the in-process TMDB
+// client); any other plugin provider is appended in manager order (builtin
+// first, external sorted by id). Base providers keep their priority order.
+func mergeProviders(base, plugins []provider.Provider) []provider.Provider {
+	out := make([]provider.Provider, 0, len(base)+len(plugins))
+	index := make(map[string]int, len(base)+len(plugins))
+	add := func(p provider.Provider) {
+		if p == nil {
+			return
 		}
-		return host, host, nil
+		nome := p.Nome()
+		if i, ok := index[nome]; ok {
+			out[i] = p
+			return
+		}
+		index[nome] = len(out)
+		out = append(out, p)
 	}
-	log.Printf("mymediadb: provider TMDB registrado (credencial resolvida a cada chamada)")
-	return tmdb.New(tmdb.Credencial{}, nil, "").ComFonteDeCredencial(source), nil, nil
+	for _, p := range base {
+		add(p)
+	}
+	for _, p := range plugins {
+		add(p)
+	}
+	return out
 }
 
-func tmdbProvider(ctx context.Context, resolver *integration.Resolver) (provider.Provider, providerCloser, error) {
-	return tmdbProviderFor(ctx, resolver, tmdbPluginEnabled(), openTMDBPluginHost)
-}
-
-// provedoresReais builds the real providers in the default priority order. EVERY
-// credential resolves through integration.Resolver on each call (ADR-0056): the
+// provedoresReais builds the in-process providers in the default priority order.
+// EVERY credential resolves through integration.Resolver on each call (ADR-0056): the
 // environment variable wins, the database (integration_config) is the fallback, and
 // nothing is frozen at boot -- a key saved in the Integrations screen applies without a
 // restart. The providers are ALWAYS registered; a missing credential makes them answer
-// "nothing" instead of turning them into an error.
+// "nothing" instead of turning them into an error. Plugin-backed providers (the
+// built-in TMDB plugin when enabled and external plugins) are NOT built here: the
+// plugin manager owns them and montarOpcoesServer merges them over this base list
+// (ADR-0062). This always builds the in-process TMDB client as the fallback.
 func provedoresReais(ctx context.Context, resolver *integration.Resolver) ([]provider.Provider, providerCloser, error) {
 	var provs []provider.Provider
 
@@ -581,11 +744,13 @@ func provedoresReais(ctx context.Context, resolver *integration.Resolver) ([]pro
 	//
 	// The credential resolves ENVIRONMENT FIRST, database second: the deployment is the
 	// machine's truth, and the database is the convenience for a machine with no env.
-	tmdbProvider, pluginCloser, err := tmdbProvider(ctx, resolver)
-	if err != nil {
-		return nil, nil, err
+	descTmdb := tmdb.NovoDescriptorIntegracao()
+	fonteTmdb := func() tmdb.Credencial {
+		ef := resolver.Valores(context.Background(), descTmdb.Slug(), descTmdb.Campos())
+		return tmdb.Credencial{Token: ef["token"], APIKey: ef["api_key"]}
 	}
-	provs = append(provs, tmdbProvider)
+	log.Printf("mymediadb: provider TMDB registrado (credencial resolvida a cada chamada)")
+	provs = append(provs, tmdb.New(tmdb.Credencial{}, nil, "").ComFonteDeCredencial(fonteTmdb))
 
 	descTvdb := tvdb.NovoDescriptorIntegracao()
 	fonteTvdb := func() tvdb.Credencial {
@@ -637,28 +802,39 @@ func provedoresReais(ctx context.Context, resolver *integration.Resolver) ([]pro
 		provs = append(provs, acoustid.New(credAcoustid, nil, ""))
 	}
 
-	return provs, pluginCloser, nil
+	return provs, nil, nil
 }
 
 // codecProviders builds the codec registry (ADR-0024): the providers used ONLY
 // for the PARSE capability of an already cached payload
 // (MapearDetalhe/Similares/TvdbCruzadoProvider), never for a live search. A
-// provider ALREADY registered for search is reused as the same instance, so with
-// MYMEDIADB_TMDB_PLUGIN=1 the parse path travels through the same plugin host as
-// every other TMDB call (one child, one live config); with the default
-// in-process client nothing changes. A plugin-backed TMDB is wrapped in
-// parseFallback so a dead child never makes cached data unreadable (ADR-0061).
-// Any name still missing gets an in-process instance with an EMPTY credential, so
-// the registry is always populated regardless of configured keys and already
-// cataloged data survives the absence or revocation of a credential.
+// provider ALREADY registered for search is reused as the same instance, so a
+// plugin-backed TMDB (from the plugin manager, builtin or merged over the base
+// list) parses through the same plugin host as every other TMDB call (one child,
+// one live config); with the default in-process client nothing changes. A
+// plugin-backed TMDB is wrapped in parseFallback so a dead child never makes
+// cached data unreadable (ADR-0061). Any name still missing gets an in-process
+// instance with an EMPTY credential, so the registry is always populated
+// regardless of configured keys and already cataloged data survives the absence
+// or revocation of a credential. Registered providers whose Nome() is not one of
+// the fixed tmdb/tvdb/fanarttv codecs (e.g. external plugin providers) are
+// appended in registration order WITHOUT the tmdb parseFallback wrapper.
 func codecProviders(registered []provider.Provider) []provider.Provider {
 	// Last registration wins, matching provider.Registry.Registrar.
 	byName := make(map[string]provider.Provider, len(registered))
+	knownName := map[string]bool{"tmdb": true, "tvdb": true, "fanarttv": true}
+	extraOrder := make([]string, 0)
+	extraSeen := make(map[string]bool)
 	for _, p := range registered {
 		if p == nil {
 			continue
 		}
-		byName[p.Nome()] = p
+		nome := p.Nome()
+		byName[nome] = p
+		if !knownName[nome] && !extraSeen[nome] {
+			extraSeen[nome] = true
+			extraOrder = append(extraOrder, nome)
+		}
 	}
 	known := []struct {
 		name  string
@@ -668,7 +844,7 @@ func codecProviders(registered []provider.Provider) []provider.Provider {
 		{"tvdb", func() provider.Provider { return tvdb.New(tvdb.Credencial{}, nil, "") }},
 		{"fanarttv", func() provider.Provider { return fanarttv.New(fanarttv.Credencial{}, nil, "") }},
 	}
-	out := make([]provider.Provider, 0, len(known))
+	out := make([]provider.Provider, 0, len(known)+len(extraOrder))
 	for _, k := range known {
 		if p, ok := byName[k.name]; ok {
 			if k.name == "tmdb" {
@@ -681,7 +857,30 @@ func codecProviders(registered []provider.Provider) []provider.Provider {
 		}
 		out = append(out, k.build())
 	}
+	for _, nome := range extraOrder {
+		out = append(out, byName[nome])
+	}
 	return out
+}
+
+// resolvePluginsDir determines the plugins directory (ADR-0062): the env
+// MYMEDIADB_PLUGINS_DIR takes priority; when absent, it uses
+// dirname(DB)/plugins. The path is normalized to an absolute path and the
+// directory is created if missing (the plugin manager discovers plugins there
+// and the API reports it as plugins_dir).
+func resolvePluginsDir() (string, error) {
+	dir := os.Getenv("MYMEDIADB_PLUGINS_DIR")
+	if dir == "" {
+		dir = filepath.Join(filepath.Dir(resolveDBPath()), "plugins")
+	}
+	absolute, err := filepath.Abs(dir)
+	if err != nil {
+		return "", fmt.Errorf("plugins dir %q: %w", dir, err)
+	}
+	if err := os.MkdirAll(absolute, 0o755); err != nil {
+		return "", fmt.Errorf("plugins dir %q: %w", absolute, err)
+	}
+	return absolute, nil
 }
 
 // resolveAssetsDir determines the image cache directory: the env
