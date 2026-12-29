@@ -147,8 +147,8 @@ async function lerJson<T>(res: Response): Promise<T> {
 
 // getHealth queries the health endpoint. It throws on a non-2xx HTTP status or on a
 // network failure, so that TanStack Query treats it as an error state.
-export async function getHealth(): Promise<Health> {
-  const res = await fetch(`${base}/api/v1/health`)
+export async function getHealth(signal?: AbortSignal): Promise<Health> {
+  const res = await fetch(`${base}/api/v1/health`, { signal })
   if (!res.ok) {
     throw new Error(`health respondeu HTTP ${res.status}`)
   }

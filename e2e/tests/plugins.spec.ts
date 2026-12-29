@@ -1,4 +1,50 @@
+import type { APIRequestContext } from "@playwright/test";
 import { expect, test } from "../fixtures";
+
+// Bring the persisted TMDB row AND the running boot snapshot to disabled.
+// Works even while the server is restarting or while the DB row and the boot
+// snapshot drifted (enabled false with restart_required true). Used by the
+// afterEach cleanup and by the restart journey before it starts.
+async function settleDisabled(request: APIRequestContext): Promise<void> {
+  for (let attempt = 0; attempt < 240; attempt++) {
+    let state: { enabled: boolean; restart_required: boolean } | undefined;
+    try {
+      const res = await request.get("/api/v1/plugins/tmdb");
+      if (res.ok()) {
+        state = (await res.json()) as {
+          enabled: boolean;
+          restart_required: boolean;
+        };
+      }
+    } catch {
+      // server is restarting: keep polling
+    }
+    if (state) {
+      if (!state.enabled && !state.restart_required) return;
+      if (state.enabled) {
+        try {
+          const put = await request.put("/api/v1/plugins/tmdb/enabled", {
+            data: { enabled: false },
+          });
+          if (put.ok()) state = { ...state, enabled: false };
+        } catch {
+          // server went down between GET and PUT: the next loop retries
+        }
+      }
+      if (state.restart_required) {
+        try {
+          // 202 asks the boot loop to restart; 503 means it is already going
+          // down. Either way wait and re-check on the next loop.
+          await request.post("/api/v1/system/restart");
+        } catch {
+          // restarting: keep polling
+        }
+      }
+    }
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  throw new Error("TMDB plugin did not settle to disabled");
+}
 
 // Plugins management journeys (ADR-0062): the Plugins page replaces the legacy
 // Integrations screen as the home for provider configuration. The e2e server
@@ -7,12 +53,12 @@ import { expect, test } from "../fixtures";
 // from the UI, which exercises the in-app restart and the plugin child boot.
 
 test.describe("Plugins page", () => {
-  test.afterEach(async ({ request }) => {
-    // Never leave the bundled plugin enabled for the journeys that follow,
-    // even if a step failed before the UI restored the disabled state.
-    await request.put("/api/v1/plugins/tmdb/enabled", {
-      data: { enabled: false },
-    });
+  test.afterEach(async ({ request }, testInfo) => {
+    testInfo.setTimeout(120_000);
+    // Never leave the bundled plugin enabled (or with a stale boot snapshot)
+    // for the journeys that follow, even if a step failed before the UI
+    // restored the disabled state.
+    await settleDisabled(request);
   });
 
   test("list shows built-in TMDB and the trust warning, links to the legacy screen and redirects the old TMDB route", async ({
@@ -131,37 +177,11 @@ test.describe("Plugins page", () => {
     page,
     request,
   }) => {
-    test.setTimeout(90_000);
+    test.setTimeout(150_000);
 
-    // Start from a disabled plugin in the database. If an interrupted run left
-    // it enabled, disable it first so the UI offers Enable.
-    const beforeRes = await request.get("/api/v1/plugins/tmdb");
-    expect(beforeRes.ok()).toBeTruthy();
-    const before = (await beforeRes.json()) as { enabled: boolean };
-    if (before.enabled) {
-      const off = await request.put("/api/v1/plugins/tmdb/enabled", {
-        data: { enabled: false },
-      });
-      expect(off.ok()).toBeTruthy();
-      const restartRes = await request.post("/api/v1/system/restart");
-      expect(restartRes.status()).toBe(202);
-      await expect
-        .poll(
-          async () => {
-            const res = await request.get("/api/v1/plugins/tmdb");
-            if (!res.ok()) return "down";
-            const body = (await res.json()) as {
-              enabled: boolean;
-              restart_required: boolean;
-            };
-            return body.enabled === false && body.restart_required === false
-              ? "ready"
-              : "waiting";
-          },
-          { timeout: 30_000 },
-        )
-        .toBe("ready");
-    }
+    // Normalize both the row and the running boot snapshot so the UI offers
+    // Enable (reused persistent servers may have drifted after a failed run).
+    await settleDisabled(request);
 
     await page.goto("/dashboard/plugins/tmdb");
     await expect(
@@ -190,7 +210,7 @@ test.describe("Plugins page", () => {
     // The bootstrap boots the bundled plugin child (empty credentials are
     // valid); the UI settles on the fresh instance with the plugin running.
     await expect(page.getByRole("button", { name: "Disable" })).toBeVisible({
-      timeout: 30_000,
+      timeout: 65_000,
     });
     await expect(
       page.getByTestId("plugin-status-running").first(),
@@ -213,7 +233,7 @@ test.describe("Plugins page", () => {
     expect((await secondRestart).status()).toBe(202);
 
     await expect(page.getByRole("button", { name: "Enable" })).toBeVisible({
-      timeout: 30_000,
+      timeout: 65_000,
     });
     await expect(
       page.getByTestId("plugin-status-disabled").first(),

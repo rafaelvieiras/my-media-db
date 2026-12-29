@@ -31,7 +31,9 @@ describe('getHealth', () => {
 
     expect(health).toEqual(body)
     // Relative path (empty base by default): /api/v1/health.
-    expect(fetchMock).toHaveBeenCalledWith('/api/v1/health')
+    expect(fetchMock).toHaveBeenCalledWith('/api/v1/health', {
+      signal: undefined,
+    })
   })
 
   it('lança em resposta não-2xx', async () => {

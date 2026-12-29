@@ -175,37 +175,39 @@ func (m *Manager) seedBuiltin(ctx context.Context) error {
 		PermissionsJson:  string(permissionsJSON),
 		Builtin:          1,
 	}
-	existing, err := m.readQ().GetPlugin(ctx, builtinTMDBID)
-	switch {
-	case err == nil:
-		if existing.Name == desired.Name &&
-			existing.Description == desired.Description &&
-			existing.Version == desired.Version &&
-			existing.Protocol == desired.Protocol &&
-			existing.ManifestJson == desired.ManifestJson &&
-			existing.BinaryPath == desired.BinaryPath &&
-			existing.BinarySha256 == desired.BinarySha256 &&
-			existing.CapabilitiesJson == desired.CapabilitiesJson &&
-			existing.PermissionsJson == desired.PermissionsJson &&
-			existing.Builtin == desired.Builtin {
+	return m.withWriteTx(ctx, func(q *sqlcgen.Queries) error {
+		existing, err := q.GetPlugin(ctx, builtinTMDBID)
+		switch {
+		case err == nil:
+			if existing.Name == desired.Name &&
+				existing.Description == desired.Description &&
+				existing.Version == desired.Version &&
+				existing.Protocol == desired.Protocol &&
+				existing.ManifestJson == desired.ManifestJson &&
+				existing.BinaryPath == desired.BinaryPath &&
+				existing.BinarySha256 == desired.BinarySha256 &&
+				existing.CapabilitiesJson == desired.CapabilitiesJson &&
+				existing.PermissionsJson == desired.PermissionsJson &&
+				existing.Builtin == desired.Builtin {
+				return nil
+			}
+			desired.Enabled = existing.Enabled
+			if _, err := q.UpsertPlugin(ctx, desired); err != nil {
+				return fmt.Errorf("pluginmgr: refreshing built-in tmdb plugin: %w", err)
+			}
 			return nil
+		case !errors.Is(err, sql.ErrNoRows):
+			return fmt.Errorf("pluginmgr: reading built-in tmdb plugin: %w", err)
 		}
-		desired.Enabled = existing.Enabled
-		if _, err := m.writeQ().UpsertPlugin(ctx, desired); err != nil {
-			return fmt.Errorf("pluginmgr: refreshing built-in tmdb plugin: %w", err)
+		desired.Enabled = 0
+		if m.cfg.LegacyTMDBPlugin {
+			desired.Enabled = 1
+		}
+		if _, err := q.UpsertPlugin(ctx, desired); err != nil {
+			return fmt.Errorf("pluginmgr: seeding built-in tmdb plugin: %w", err)
 		}
 		return nil
-	case !errors.Is(err, sql.ErrNoRows):
-		return fmt.Errorf("pluginmgr: reading built-in tmdb plugin: %w", err)
-	}
-	desired.Enabled = 0
-	if m.cfg.LegacyTMDBPlugin {
-		desired.Enabled = 1
-	}
-	if _, err := m.writeQ().UpsertPlugin(ctx, desired); err != nil {
-		return fmt.Errorf("pluginmgr: seeding built-in tmdb plugin: %w", err)
-	}
-	return nil
+	})
 }
 
 // rowFingerprint captures the fields whose change requires a restart: enabled

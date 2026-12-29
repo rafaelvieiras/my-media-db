@@ -93,9 +93,10 @@ The security research behind the decision:
    without running them. Installing validates the manifest, pins the binary's
    SHA-256 and **grants all permissions the manifest declared** (the admin
    approves that list by clicking Install; there is no per-permission deny in
-   this phase) in the database, and makes the plugin eligible to run. On every boot the hash is recomputed; a mismatch blocks
-   the start (`integrity_failed`) until the admin installs/updates again (which
-   re-pins the new hash and manifest). Uninstall removes the registration and
+   this phase) in the database, and makes the plugin eligible to run. On every
+   boot the hash is recomputed; a mismatch blocks the start
+   (`integrity_failed`) until the admin installs/updates again (which re-pins
+   the new hash and manifest). Uninstall removes the registration and
    its configuration and leaves the files on disk. There is no signature or
    PKI requirement in this phase; the pin detects silent replacement and
    corruption, not a malicious first install. Signatures and a public plugin

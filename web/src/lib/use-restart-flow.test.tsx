@@ -4,6 +4,7 @@ import { act, renderHook } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
   RESTART_TIMEOUT_MS,
+  probeWithTimeout,
   useRestartFlow,
   waitForHealthy,
   type RestartHealthProbe,
@@ -168,8 +169,42 @@ describe('waitForHealthy', () => {
     })
 
     expect(ok).toBe(false)
-    expect(probe).toHaveBeenCalledTimes(5)
+    expect(probe).toHaveBeenCalledTimes(4)
     expect(sleep).toHaveBeenCalledTimes(5)
+  })
+
+  it('bounds a hanging probe with the probe timeout and aborts its signal', async () => {
+    const signals: Array<AbortSignal | undefined> = []
+    const probe = vi.fn<RestartHealthProbe>((signal) => {
+      signals.push(signal)
+      return new Promise(() => {})
+    })
+
+    await expect(probeWithTimeout(probe, 10)).rejects.toThrow(/timed out/)
+    expect(signals[0]?.aborted).toBe(true)
+  })
+
+  it('does not let a hanging probe exceed the overall deadline', async () => {
+    let clock = 0
+    const probe = vi.fn<RestartHealthProbe>(() => new Promise(() => {}))
+    const sleep = vi.fn(async (ms: number) => {
+      clock += ms
+    })
+
+    const ok = await waitForHealthy({
+      previousBootId: 'boot-old',
+      probe,
+      sleep,
+      now: () => clock,
+      intervalMs: 100,
+      timeoutMs: 150,
+      probeTimeoutMs: 100,
+    })
+
+    expect(ok).toBe(false)
+    expect(probe).toHaveBeenCalledTimes(1)
+    // The probe was bounded by the remaining deadline, not the larger budget.
+    expect(clock).toBeLessThan(300)
   })
 
   it('times out when health never recovers', async () => {
@@ -191,7 +226,7 @@ describe('waitForHealthy', () => {
     })
 
     expect(ok).toBe(false)
-    expect(probe).toHaveBeenCalledTimes(4)
+    expect(probe).toHaveBeenCalledTimes(3)
   })
 
   it('stops before waiting or probing when already cancelled', async () => {

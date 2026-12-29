@@ -59,7 +59,7 @@ import {
 // `['entities', params]`, `['entity', id]`, `['scan', id]`.
 export const healthQueryOptions = queryOptions({
   queryKey: ['health'],
-  queryFn: getHealth,
+  queryFn: ({ signal }) => getHealth(signal),
 })
 
 // System telemetry: its own key `['health', 'system']` — UNDER the

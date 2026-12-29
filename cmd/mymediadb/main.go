@@ -215,13 +215,16 @@ func runOnce() (restart bool, err error) {
 	// Single cleanup registered after IniciarWatchers so it runs before the
 	// plugin manager and database are released: close the filesystem watchers
 	// first, then cancel the boot context and wait a bounded time for the queue
-	// and scheduler workers. If the workers do not stop within the bound, log a
-	// warning and continue instead of hanging an in-app restart forever.
+	// and scheduler workers. If the workers do not stop within the bound, return
+	// an error so run() exits the process instead of booting a second instance
+	// over a worker that is still running.
 	defer func() {
 		srv.FecharWatchers()
 		cancel()
 		if !waitGroupTimeout(&workers, workerShutdownTimeout) {
-			log.Printf("mymediadb: warning: background workers did not stop within %s; continuing shutdown", workerShutdownTimeout)
+			log.Printf("mymediadb: error: background workers did not stop within %s; aborting boot loop", workerShutdownTimeout)
+			err = fmt.Errorf("background workers did not stop within %s", workerShutdownTimeout)
+			restart = false
 		}
 	}()
 

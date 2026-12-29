@@ -14,6 +14,9 @@ import { getHealth, restartSystem, type Health } from '@/lib/api'
 
 export const RESTART_INTERVAL_MS = 500
 export const RESTART_TIMEOUT_MS = 60_000
+// Each health probe is bounded so a socket that accepts but never answers
+// cannot keep the polling loop past the advertised restart timeout.
+export const RESTART_PROBE_TIMEOUT_MS = 5_000
 
 export type RestartState = 'idle' | 'restarting' | 'restarted' | 'failed'
 
@@ -26,7 +29,9 @@ export interface RestartFlow {
 
 // Minimal health shape the restart flow needs from GET /api/v1/health.
 export type RestartHealth = Pick<Health, 'status' | 'boot_id'>
-export type RestartHealthProbe = () => Promise<RestartHealth>
+export type RestartHealthProbe = (
+  signal?: AbortSignal,
+) => Promise<RestartHealth>
 
 function defaultSleep(ms: number): Promise<void> {
   return new Promise((resolve) => {
@@ -34,9 +39,32 @@ function defaultSleep(ms: number): Promise<void> {
   })
 }
 
+// probeWithTimeout bounds one health request. It aborts the fetch signal when
+// the budget expires and rejects, so callers can keep polling within the
+// overall restart timeout instead of waiting forever on a stuck socket.
+export async function probeWithTimeout(
+  probe: RestartHealthProbe,
+  timeoutMs: number,
+): Promise<RestartHealth> {
+  const controller = new AbortController()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      controller.abort()
+      reject(new Error(`health probe timed out after ${timeoutMs}ms`))
+    }, timeoutMs)
+  })
+  try {
+    return await Promise.race([probe(controller.signal), timeout])
+  } finally {
+    if (timer !== undefined) clearTimeout(timer)
+  }
+}
+
 export interface WaitForHealthyOptions {
   intervalMs?: number
   timeoutMs?: number
+  probeTimeoutMs?: number
   // boot_id observed before POST /restart. When present, a response with the
   // same boot_id is the draining old instance and must be ignored.
   previousBootId?: string
@@ -53,6 +81,7 @@ export interface WaitForHealthyOptions {
 export async function waitForHealthy({
   intervalMs = RESTART_INTERVAL_MS,
   timeoutMs = RESTART_TIMEOUT_MS,
+  probeTimeoutMs = RESTART_PROBE_TIMEOUT_MS,
   previousBootId,
   isCancelled,
   probe = getHealth,
@@ -64,11 +93,16 @@ export async function waitForHealthy({
     if (isCancelled?.()) return false
     // Always wait one interval first: gives the old instance time to stop
     // answering and is the "small delay" fallback for older servers that do
-    // not expose boot_id.
-    await sleep(intervalMs)
+    // not expose boot_id. Never sleep past the overall deadline.
+    await sleep(Math.min(intervalMs, Math.max(0, deadline - now())))
     if (isCancelled?.()) return false
+    if (now() >= deadline) break
     try {
-      const health = await probe()
+      const remaining = Math.max(1, deadline - now())
+      const health = await probeWithTimeout(
+        probe,
+        Math.min(probeTimeoutMs, remaining),
+      )
       if (health.status !== 'ok') continue
       // Same boot_id as before the restart: still the draining old instance.
       if (
@@ -91,6 +125,7 @@ export async function waitForHealthy({
 export interface RestartFlowOptions {
   intervalMs?: number
   timeoutMs?: number
+  probeTimeoutMs?: number
   probe?: RestartHealthProbe
   sleep?: (ms: number) => Promise<void>
   now?: () => number
@@ -101,6 +136,7 @@ export function useRestartFlow(options: RestartFlowOptions = {}): RestartFlow {
   const {
     intervalMs,
     timeoutMs,
+    probeTimeoutMs = RESTART_PROBE_TIMEOUT_MS,
     probe = getHealth,
     sleep = defaultSleep,
     now,
@@ -130,7 +166,7 @@ export function useRestartFlow(options: RestartFlowOptions = {}): RestartFlow {
       // falls back to accepting the first delayed `ok` response.
       let previousBootId: string | undefined
       try {
-        previousBootId = (await probe()).boot_id
+        previousBootId = (await probeWithTimeout(probe, probeTimeoutMs)).boot_id
       } catch {
         previousBootId = undefined
       }
@@ -139,6 +175,7 @@ export function useRestartFlow(options: RestartFlowOptions = {}): RestartFlow {
       const ok = await waitForHealthy({
         intervalMs,
         timeoutMs,
+        probeTimeoutMs,
         previousBootId,
         probe,
         sleep,
@@ -164,7 +201,16 @@ export function useRestartFlow(options: RestartFlowOptions = {}): RestartFlow {
     } finally {
       runningRef.current = false
     }
-  }, [queryClient, intervalMs, timeoutMs, probe, sleep, now, restartRequest])
+  }, [
+    queryClient,
+    intervalMs,
+    timeoutMs,
+    probeTimeoutMs,
+    probe,
+    sleep,
+    now,
+    restartRequest,
+  ])
 
   const reset = useCallback(() => {
     setState('idle')
