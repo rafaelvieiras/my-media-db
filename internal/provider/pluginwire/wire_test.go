@@ -280,6 +280,8 @@ func TestWireJSONFieldNames(t *testing.T) {
 		{"ArtworkParams", ArtworkParams{IDs: ExternalIDsFromProvider(fullExternalIDs()), Type: "movie", Langs: []string{"en"}}, []string{"ids", "type", "langs"}},
 		{"ArtworkAvailableParams", ArtworkAvailableParams{Type: "movie"}, []string{"type"}},
 		{"ArtworkAvailableResult", ArtworkAvailableResult{Available: true}, []string{"available"}},
+		{"ArtworkIDsUsableParams", ArtworkIDsUsableParams{IDs: ExternalIDsFromProvider(fullExternalIDs()), Type: "tv"}, []string{"ids", "type"}},
+		{"ArtworkIDsUsableResult", ArtworkIDsUsableResult{Usable: true}, []string{"usable"}},
 		{"ProviderErrorData", ProviderErrorData{Code: "c", Message: "m"}, []string{"code", "message"}},
 	}
 	for _, tc := range tests {
@@ -351,7 +353,7 @@ func TestProtocolAndCodeConstants(t *testing.T) {
 		MethodSearch, MethodDetail, MethodMapDetail, MethodCollection,
 		MethodAlternateTitles, MethodSeriesTree, MethodSeriesRich, MethodSimilar,
 		MethodTvdbIDFromDetail, MethodPersonFilmography, MethodResolveID,
-		MethodArtwork, MethodArtworkAvailable,
+		MethodArtwork, MethodArtworkAvailable, MethodArtworkIDsUsable,
 	} {
 		if m == "" {
 			t.Error("empty method name")

@@ -284,4 +284,40 @@ func TestSupportsArtworkType(t *testing.T) {
 	}
 	var _ provider.ArtworkTypeProvider = (*Client)(nil)
 	var _ provider.ArtworkAvailabilityProvider = (*Client)(nil)
+	var _ provider.ArtworkIDProvider = (*Client)(nil)
+}
+
+func TestArtworkIDsUsable(t *testing.T) {
+	ctx := context.Background()
+	c := New(Credencial{APIKey: "k"}, nil, "")
+	cases := []struct {
+		name string
+		ids  provider.ExternalIDs
+		tipo string
+		want bool
+	}{
+		{"movie tmdb", provider.ExternalIDs{Tmdb: "603"}, "movie", true},
+		{"movie imdb fallback", provider.ExternalIDs{Imdb: "tt1"}, "movie", true},
+		{"movie without id", provider.ExternalIDs{}, "movie", false},
+		{"tv tvdb", provider.ExternalIDs{Tvdb: "71663"}, "tv", true},
+		{"tv without tvdb", provider.ExternalIDs{Tmdb: "3370"}, "tv", false},
+		{"artista mbid", provider.ExternalIDs{Mbid: "mbid-1"}, "artista", true},
+		{"artista without mbid", provider.ExternalIDs{Tmdb: "1"}, "artista", false},
+		{"unsupported type", provider.ExternalIDs{Tmdb: "1"}, "album", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := c.ArtworkIDsUsable(ctx, tc.ids, tc.tipo); got != tc.want {
+				t.Errorf("ArtworkIDsUsable(%+v, %q) = %v, want %v", tc.ids, tc.tipo, got, tc.want)
+			}
+		})
+	}
+	noKey := New(Credencial{}, nil, "")
+	if noKey.ArtworkIDsUsable(ctx, provider.ExternalIDs{Tmdb: "603"}, "movie") {
+		t.Error("ArtworkIDsUsable without key = true, want false")
+	}
+	restricted := New(Credencial{APIKey: "k", Tipos: []string{"movie"}}, nil, "")
+	if restricted.ArtworkIDsUsable(ctx, provider.ExternalIDs{Tvdb: "71663"}, "tv") {
+		t.Error("ArtworkIDsUsable(tv) = true with tipos=movie, want false")
+	}
 }

@@ -838,6 +838,12 @@ func generoPrincipal(generos []generoMB) string {
 // Archive answers album covers only (other types belong to fanart.tv/TMDB).
 func (c *Client) SupportsArtworkType(entityType string) bool { return entityType == "album" }
 
+// ArtworkIDsUsable implements provider.ArtworkIDProvider: Cover Art Archive needs
+// the release-group MBID (ids.Mbid) and only serves albums.
+func (c *Client) ArtworkIDsUsable(_ context.Context, ids provider.ExternalIDs, entityType string) bool {
+	return entityType == "album" && ids.Mbid != ""
+}
+
 func (c *Client) BuscarArtes(ctx context.Context, ids provider.ExternalIDs, tipo string, langs []string) ([]provider.Arte, error) {
 	_ = langs
 	if tipo != "album" || ids.Mbid == "" {

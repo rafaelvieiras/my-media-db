@@ -1778,6 +1778,15 @@ func TestSupportsArtworkType(t *testing.T) {
 	if !c.SupportsArtworkType("album") {
 		t.Error("SupportsArtworkType(album) = false, want true")
 	}
+	if !c.ArtworkIDsUsable(context.Background(), provider.ExternalIDs{Mbid: "rg-1"}, "album") {
+		t.Error("ArtworkIDsUsable(album, mbid) = false, want true")
+	}
+	if c.ArtworkIDsUsable(context.Background(), provider.ExternalIDs{}, "album") {
+		t.Error("ArtworkIDsUsable(album, sem mbid) = true, want false")
+	}
+	if c.ArtworkIDsUsable(context.Background(), provider.ExternalIDs{Mbid: "rg-1"}, "movie") {
+		t.Error("ArtworkIDsUsable(movie) = true, want false")
+	}
 	for _, entityType := range []string{"movie", "tv", "artista", "season", "episode"} {
 		if c.SupportsArtworkType(entityType) {
 			t.Errorf("SupportsArtworkType(%q) = true, want false", entityType)
