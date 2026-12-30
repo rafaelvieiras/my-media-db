@@ -189,19 +189,6 @@ func (c *Client) ArtworkAvailableForType(entityType string) bool {
 	return c.credencialAtual().APIKey != "" && c.SupportsArtworkType(entityType)
 }
 
-// ArtworkIDsUsable implements provider.ArtworkIDProvider: fanart.tv needs a
-// usable id for the requested type (TMDB/IMDB for movie, TVDB for tv, MBID for
-// artista). Missing the id means there is nothing to query -- the caller must
-// skip without marking the entity as checked.
-func (c *Client) ArtworkIDsUsable(ids provider.ExternalIDs, entityType string) bool {
-	cred := c.credencialAtual()
-	if cred.APIKey == "" || !cred.Habilita(entityType) {
-		return false
-	}
-	_, _, ok := c.rotaETabela(ids, entityType)
-	return ok
-}
-
 // Buscar is NO-OP: fanart.tv is not a search source (it never pollutes the
 // results). Returns empty to satisfy the core provider.Provider.
 func (c *Client) Buscar(context.Context, string, string, string) ([]provider.ResultadoExterno, error) {

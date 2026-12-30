@@ -615,7 +615,15 @@ func (s *Servico) mesclarExternalIdSeAusente(ctx context.Context, entityID, chav
 	if valor == "" {
 		return nil
 	}
-	ent, err := s.leitura().ObterEntity(ctx, entityID)
+	// Atomic read-modify-write on the single write connection: a concurrent enrich or
+	// artwork refresh for the same entity cannot interleave and lose the merge.
+	tx, err := s.database.Write.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	q := sqlcgen.New(tx)
+	ent, err := q.ObterEntity(ctx, entityID)
 	if err != nil {
 		return err
 	}
@@ -638,10 +646,13 @@ func (s *Servico) mesclarExternalIdSeAusente(ctx context.Context, entityID, chav
 	if err != nil {
 		return err
 	}
-	if err := s.escrita().AtualizarExternalIds(ctx, sqlcgen.AtualizarExternalIdsParams{
+	if err := q.AtualizarExternalIds(ctx, sqlcgen.AtualizarExternalIdsParams{
 		ExternalIdsJson: nsValid(string(b)),
 		ID:              entityID,
 	}); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
 		return err
 	}
 	// Retroactive backfill: only the source that actually changed here (not the whole

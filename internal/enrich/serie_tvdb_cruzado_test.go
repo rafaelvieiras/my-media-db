@@ -9,7 +9,9 @@ package enrich
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"strconv"
 	"testing"
 
 	"github.com/rafaelvieiras/my-media-db/internal/db/sqlcgen"
@@ -136,10 +138,6 @@ func TestEnriquecerSerieSemTvdbIdempotente(t *testing.T) {
 	}
 }
 
-// TestSerieComTvdbConfiguradoNaoRegride (non-regression criterion): when the
-// base source of the tree IS ALREADY TVDB (the tvdb client does not implement TvdbCruzadoProvider),
-// mesclarTvdbCruzado is a no-op -- the tvdb keeps coming, as it always came, from
-// mesclarExternalIds(source="tvdb"). The fanart.tv inventory is still written normally.
 // TestRefreshArtworkInventoryRecoversTvdbFromCachedTMDB proves the legacy-series
 // recovery: the entity only has tmdb in external_ids_json, but the cached TMDB
 // payload already carries detail.external_ids.tvdb_id. The artwork refresh must
@@ -185,6 +183,57 @@ func TestRefreshArtworkInventoryRecoversTvdbFromCachedTMDB(t *testing.T) {
 	lerInventario(t, sqlcgen.New(database.Read), "s-cache")
 }
 
+// TestRefreshArtworkInventoryRejectsUnprovenCachedTVDB covers the identity
+// invariant: a cached row whose source_id does not match the current external id
+// (or is missing) is never trusted, and an existing tvdb is never overwritten.
+func TestRefreshArtworkInventoryRejectsUnprovenCachedTVDB(t *testing.T) {
+	cases := []struct {
+		name     string
+		sourceID sql.NullString
+		ext      string
+		payload  string
+		wantTVDB string
+	}{
+		{"mismatched source id", nsValid("9999"), `{"tmdb":"3370"}`, `{"detail":{"external_ids":{"tvdb_id":"76296"}}}`, ""},
+		{"missing source id", sql.NullString{}, `{"tmdb":"3370"}`, `{"detail":{"external_ids":{"tvdb_id":"76296"}}}`, ""},
+		{"malformed payload", nsValid("3370"), `{"tmdb":"3370"}`, `not-json`, ""},
+		{"existing tvdb preserved", nsValid("3370"), `{"tmdb":"3370","tvdb":"111"}`, `{"detail":{"external_ids":{"tvdb_id":"76296"}}}`, "111"},
+	}
+	for i, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			database := setupDB(t)
+			ctx := context.Background()
+			base := tmdbBaseComTvdbFake{imgURL: "http://example.invalid", tvdbID: "76296"}
+			arte := &fakeArteProvider{}
+			svc := New(database, provider.NovaRegistry(base, arte), t.TempDir())
+			id := "s-case-" + strconv.Itoa(i)
+			w := enrichWriteQueries(database)
+			if _, err := w.CriarEntity(ctx, sqlcgen.CriarEntityParams{
+				ID: id, Type: tipoSerie, Title: "Serie", ExternalIdsJson: nsValid(tc.ext),
+			}); err != nil {
+				t.Fatalf("CriarEntity: %v", err)
+			}
+			if _, err := w.UpsertMediaExternal(ctx, sqlcgen.UpsertMediaExternalParams{
+				ID: "me-" + id, EntityID: id, Source: "tmdb", SourceID: tc.sourceID, PayloadJson: nsValid(tc.payload),
+			}); err != nil {
+				t.Fatalf("UpsertMediaExternal: %v", err)
+			}
+			svc.RefreshArtworkInventory(ctx, id, tipoSerie, nil)
+			ent, err := sqlcgen.New(database.Read).ObterEntity(ctx, id)
+			if err != nil {
+				t.Fatalf("ObterEntity: %v", err)
+			}
+			if ent.ExternalIDTvdb.String != tc.wantTVDB {
+				t.Errorf("external_id_tvdb = %q, want %q", ent.ExternalIDTvdb.String, tc.wantTVDB)
+			}
+		})
+	}
+}
+
+// TestSerieComTvdbConfiguradoNaoRegride (non-regression criterion): when the
+// base source of the tree IS ALREADY TVDB (the tvdb client does not implement TvdbCruzadoProvider),
+// mesclarTvdbCruzado is a no-op -- the tvdb keeps coming, as it always came, from
+// mesclarExternalIds(source="tvdb"). The fanart.tv inventory is still written normally.
 func TestSerieComTvdbConfiguradoNaoRegride(t *testing.T) {
 	database := setupDB(t)
 	ctx := context.Background()

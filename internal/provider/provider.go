@@ -259,16 +259,6 @@ type ArtworkAvailabilityProvider interface {
 	ArtworkAvailableForType(entityType string) bool
 }
 
-// ArtworkIDProvider is an OPTIONAL CAPABILITY of an ArteProvider: it reports
-// whether the provider has a usable external id for `entityType` with `ids`,
-// before any HTTP call. A provider that does not implement it is treated as
-// having usable ids (the conservative default, keeping the legacy behavior).
-type ArtworkIDProvider interface {
-	// ArtworkIDsUsable reports whether `ids` contains the id the provider needs
-	// to look up artwork for `entityType`. It must not perform network calls.
-	ArtworkIDsUsable(ids ExternalIDs, entityType string) bool
-}
-
 type ArteProvider interface {
 	// BuscarArtes lists the arts of the item by the external ids it has (`ids`), filtering
 	// by `tipo` ("movie"|"tv"; since the music vertical, also "album" for the cover through

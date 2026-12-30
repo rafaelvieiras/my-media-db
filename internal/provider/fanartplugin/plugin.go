@@ -288,13 +288,6 @@ func (h *Handler) Handle(ctx context.Context, method string, params json.RawMess
 		}
 		return pluginwire.ArtworkAvailableResult{Available: h.availableForType(p.Type)}, nil
 
-	case pluginwire.MethodArtworkIDsUsable:
-		var p pluginwire.ArtworkIDsUsableParams
-		if err := decodeParams(params, &p); err != nil {
-			return nil, err
-		}
-		return pluginwire.ArtworkIDsUsableResult{Usable: h.client.ArtworkIDsUsable(p.IDs.ToProvider(), p.Type)}, nil
-
 	default:
 		return nil, &plugin.Error{Code: plugin.CodeMethodNotFound, Message: "unknown method " + method}
 	}

@@ -10,15 +10,13 @@ import (
 
 // artworkCapability is the combined optional artwork capability exposed by
 // the host facade. Embedding the provider interfaces makes type assertions for
-// provider.ArteProvider, provider.ArteProviderAtivo, provider.ArtworkTypeProvider,
-// provider.ArtworkAvailabilityProvider and provider.ArtworkIDProvider succeed
-// together.
+// provider.ArteProvider, provider.ArteProviderAtivo, provider.ArtworkTypeProvider
+// and provider.ArtworkAvailabilityProvider succeed together.
 type artworkCapability interface {
 	provider.ArteProvider
 	provider.ArteProviderAtivo
 	provider.ArtworkTypeProvider
 	provider.ArtworkAvailabilityProvider
-	provider.ArtworkIDProvider
 }
 
 // adapters holds one small adapter per provider interface. The generated
@@ -210,19 +208,4 @@ func (a *artworkAdapter) ArtesDisponiveis() bool {
 // the configured `tipos` list (ADR-0057).
 func (a *artworkAdapter) SupportsArtworkType(entityType string) bool {
 	return a.ArtworkAvailableForType(entityType)
-}
-
-// ArtworkIDsUsable implements provider.ArtworkIDProvider: one bounded RPC asks
-// whether the plugin has the external id it needs for this entity type. A
-// failed call degrades to true (legacy conservative behavior: a plugin without
-// the method keeps being queried and may mark empty).
-func (a *artworkAdapter) ArtworkIDsUsable(ids provider.ExternalIDs, entityType string) bool {
-	ctx, cancel := a.c.pureContext()
-	defer cancel()
-	var out pluginwire.ArtworkIDsUsableResult
-	params := pluginwire.ArtworkIDsUsableParams{IDs: pluginwire.ExternalIDsFromProvider(ids), Type: entityType}
-	if err := a.c.call(ctx, pluginwire.MethodArtworkIDsUsable, params, &out); err != nil {
-		return true
-	}
-	return out.Usable
 }

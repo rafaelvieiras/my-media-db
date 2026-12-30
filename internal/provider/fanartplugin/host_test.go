@@ -137,19 +137,6 @@ func TestHostFacadeAndRoundTrip(t *testing.T) {
 	if !availability.ArtworkAvailableForType("movie") || availability.ArtworkAvailableForType("album") {
 		t.Error("host facade must honor the plugin's type-aware availability")
 	}
-	idsProvider, ok := host.(provider.ArtworkIDProvider)
-	if !ok {
-		t.Fatal("host facade does not implement provider.ArtworkIDProvider")
-	}
-	if !idsProvider.ArtworkIDsUsable(provider.ExternalIDs{Tmdb: "603"}, "movie") {
-		t.Error("host facade should accept movie ids")
-	}
-	if idsProvider.ArtworkIDsUsable(provider.ExternalIDs{Tmdb: "3370"}, "tv") {
-		t.Error("host facade should reject tv without tvdb")
-	}
-	if !idsProvider.ArtworkIDsUsable(provider.ExternalIDs{Tvdb: "71663"}, "tv") {
-		t.Error("host facade should accept tv ids with tvdb")
-	}
 	if _, ok := host.(provider.ColecaoProvider); ok {
 		t.Error("artwork-only host should not implement collection capability")
 	}

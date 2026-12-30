@@ -114,10 +114,14 @@ func TestMigration0036ResetsFalseEmptyTVArtwork(t *testing.T) {
 		`UPDATE entity SET external_ids_json = '{"tvdb":"71663"}' WHERE id = 'tv-with-tvdb'`); err != nil {
 		t.Fatalf("set tvdb: %v", err)
 	}
+	if _, err := d.Write.ExecContext(ctx,
+		`INSERT INTO entity (id, type, title, artwork_checked_at, artwork_status, external_ids_json) VALUES ('tv-empty-tvdb', 'tv', 'T', '2026-12-30T00:00:00Z', 'empty', '{"tvdb":""}')`); err != nil {
+		t.Fatalf("insert empty tvdb: %v", err)
+	}
 	if err := d.Migrate(ctx); err != nil { // applies 0036
 		t.Fatalf("Migrate up 36: %v", err)
 	}
-	wantNull := map[string]bool{"tv-no-tvdb": true, "tv-with-tvdb": false, "movie-no-tvdb": false, "tv-found": false}
+	wantNull := map[string]bool{"tv-no-tvdb": true, "tv-empty-tvdb": true, "tv-with-tvdb": false, "movie-no-tvdb": false, "tv-found": false}
 	for id, wantNull := range wantNull {
 		var checked, status sql.NullString
 		if err := d.Read.QueryRowContext(ctx, `SELECT artwork_checked_at, artwork_status FROM entity WHERE id = ?`, id).Scan(&checked, &status); err != nil {

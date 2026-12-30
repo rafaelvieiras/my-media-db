@@ -11,7 +11,7 @@ SET artwork_checked_at = NULL,
     artwork_status = NULL
 WHERE type = 'tv'
   AND artwork_status = 'empty'
-  AND external_id_tvdb IS NULL;
+  AND COALESCE(TRIM(external_id_tvdb), '') = '';
 
 -- +goose Down
 -- Data-only repair: restoring the false empty rows would reintroduce the bug.
