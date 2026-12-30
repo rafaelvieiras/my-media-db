@@ -21,6 +21,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"sync"
 	"time"
@@ -207,6 +208,12 @@ type Manager struct {
 	prober Prober
 	novoID func() string
 	agora  func() time.Time
+	// wallClock measures the elapsed wall time of one Executar call for the
+	// per-source scan log. It is a test seam like agora (tests inject directly
+	// on the Manager), but it stays separate from agora because elapsed timing
+	// wants time.Now's monotonic reading, whereas agora returns UTC wall-clock
+	// timestamps for persisted metadata.
+	wallClock func() time.Time
 
 	// fila is the unified execution queue: Start enqueues into it instead of
 	// firing its own goroutine. nil only in an incomplete use of the package
@@ -355,6 +362,7 @@ func NewManagerComProber(database *db.DB, prober Prober) *Manager {
 		prober:          prober,
 		novoID:          func() string { return uuid.NewString() },
 		agora:           func() time.Time { return time.Now().UTC() },
+		wallClock:       time.Now,
 		storageNaoVideo: make(map[string]storageResultado),
 	}
 }
@@ -411,16 +419,23 @@ func mapTrigger(trigger string) string {
 // LibraryGetter and runs the usual scan pipeline, synchronous (the worker IS
 // the background goroutine already; the scanner no longer needs its own). A
 // panic inside the pipeline is recovered by the execqueue ITSELF
-// (executarComRecover) -- we do not duplicate recover here.
+// (executarComRecover) -- we do not duplicate recover here. Since that recovery
+// happens outside this function, a panicked run is outside the timing contract:
+// it does not produce a "scan finished" line.
 func (m *Manager) Executar(ctx context.Context, refID string, _ string, progresso execqueue.Registro) (string, error) {
+	startedAt := m.wallClock()
 	if m.library == nil {
-		return "", errors.New("scanner: library getter não configurado (ConfigurarLibrary)")
+		err := errors.New("scanner: library getter não configurado (ConfigurarLibrary)")
+		logScanDuration(refID, "", m.wallClock().Sub(startedAt), 0, err)
+		return "", err
 	}
 	source, err := m.library.Obter(ctx, refID)
 	if err != nil {
+		logScanDuration(refID, "", m.wallClock().Sub(startedAt), 0, err)
 		return "", err
 	}
 	problemas, err := m.executarScan(ctx, source, progresso)
+	logScanDuration(source.ID, source.Path, m.wallClock().Sub(startedAt), problemas, err)
 	if err != nil {
 		return "", err
 	}
@@ -431,6 +446,22 @@ func (m *Manager) Executar(ctx context.Context, refID string, _ string, progress
 		return fmt.Sprintf("%d file(s) could not be indexed", problemas), nil
 	}
 	return "", nil
+}
+
+// logScanDuration writes one line at the end of each scan with the source id
+// and path, the wall time elapsed, the result and the problems/error count.
+// result is "error" only when the scan itself failed (err != nil); a scan that
+// finishes with problems > 0 still logs result=ok, because the run succeeded as
+// a whole and the problem count is reported separately (issue #139).
+func logScanDuration(sourceID, path string, elapsed time.Duration, problems int, err error) {
+	result := "ok"
+	errText := ""
+	if err != nil {
+		result = "error"
+		errText = err.Error()
+	}
+	log.Printf("scanner: scan finished source_id=%q path=%q duration=%s result=%s problems=%d error=%q",
+		sourceID, path, elapsed.Round(time.Millisecond), result, problems, errText)
 }
 
 // Status returns the snapshot of the datasource scan (Existe=false if there has
