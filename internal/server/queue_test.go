@@ -335,7 +335,7 @@ func TestHistoricoExpoeDuracao(t *testing.T) {
 }
 
 // TestQueueViewRotuloDoItemAtual covers the HUMAN label of the current item: the
-// health job narrates the entity id it has at hand (reprocessar_artes.go,
+// health job narrates the entity id it has at hand (artwork_sweep.go,
 // reconcilia_orfaos.go, arte_local_musica.go) and the screen read "Now:
 // 78616b63-…". The API now sends current_label (the entity title) NEXT TO the
 // untouched current_item, so nothing that already consumes current_item breaks.

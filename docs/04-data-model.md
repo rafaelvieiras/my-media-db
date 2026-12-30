@@ -37,6 +37,8 @@ Core fields (common to any media):
 | `tags` | json[] | Free list |
 | `external_ids` | json | `{ "tmdb": "123", "imdb": "tt..." , … }` — **authoritative identity map** (see [External identity](#external-identity-external_ids-authoritative-vs-media_external-cache)) |
 | `extension_data` | json | Per-vertical data, *namespaced* — see below |
+| `artwork_checked_at` | timestamp? | Last real artwork inventory attempt (ADR-0064); never the metadata match attempt |
+| `artwork_status` | text? | Artwork check outcome: `found` / `empty` / `error` (ADR-0064) |
 | `created_at` / `updated_at` | timestamp | |
 
 Relationships and auxiliary items (people, companies, assets, files, relations

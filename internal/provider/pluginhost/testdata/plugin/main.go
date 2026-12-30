@@ -65,6 +65,24 @@ func main() {
 		}
 		return s
 	}
+	// configuredTypes returns the optional comma-separated `types` restriction
+	// of the fixture config: nil means every type is accepted (the generic
+	// behavior the pluginhost tests rely on).
+	configuredTypes := func() map[string]bool {
+		mu.Lock()
+		defer mu.Unlock()
+		raw, _ := config["types"].(string)
+		if raw == "" {
+			return nil
+		}
+		out := map[string]bool{}
+		for _, t := range strings.Split(raw, ",") {
+			if t = strings.TrimSpace(t); t != "" {
+				out[t] = true
+			}
+		}
+		return out
+	}
 	configCount := func() int {
 		mu.Lock()
 		defer mu.Unlock()
@@ -302,11 +320,23 @@ func main() {
 				}, nil
 
 			case pluginwire.MethodArtworkAvailable:
+				var p pluginwire.ArtworkAvailableParams
+				if len(params) > 0 && string(params) != "null" {
+					if err := json.Unmarshal(params, &p); err != nil {
+						return nil, err
+					}
+				}
 				if token() == "err" {
 					data, _ := json.Marshal(pluginwire.ProviderErrorData{Code: "fixture_error", Message: "availability failed"})
 					return nil, &plugin.Error{Code: pluginwire.CodeProviderError, Message: "provider failed", Data: data}
 				}
-				return pluginwire.ArtworkAvailableResult{Available: token() != "none"}, nil
+				available := token() != "none"
+				if available && p.Type != "" {
+					if types := configuredTypes(); types != nil && !types[p.Type] {
+						available = false
+					}
+				}
+				return pluginwire.ArtworkAvailableResult{Available: available}, nil
 
 			case pluginwire.MethodResolveID:
 				var p pluginwire.ResolveIDParams

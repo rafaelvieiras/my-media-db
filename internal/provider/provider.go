@@ -226,6 +226,32 @@ type ArteProviderAtivo interface {
 	ArtesDisponiveis() bool
 }
 
+// ArtworkTypeProvider is an OPTIONAL CAPABILITY of an ArteProvider: it declares
+// which entity types the provider can answer artwork for. It keeps the sweep
+// and the enrichment from asking a provider about a type it does not serve
+// (MusicBrainz only serves albums, fanart.tv serves movies, series, and music
+// artists). A provider that does not implement this capability is treated as
+// supporting every type (the conservative default, matching ArteProviderAtivo).
+type ArtworkTypeProvider interface {
+	// SupportsArtworkType reports whether the provider can answer an artwork
+	// lookup for the entity type `entityType` (movie, tv, artista, album, ...).
+	SupportsArtworkType(entityType string) bool
+}
+
+// ArtworkAvailabilityProvider is an OPTIONAL CAPABILITY of an ArteProvider that
+// answers availability for one entity type in a single call: it reports whether
+// the provider has a usable credential right now AND is allowed to serve that
+// type (for example, the configured fanart.tv `tipos` list, ADR-0057). It is
+// the fast path for callers that would otherwise have to combine
+// ArtworkTypeProvider and ArteProviderAtivo, which costs two round trips when
+// the provider lives behind the plugin boundary. A provider without it falls
+// back to those two optional capabilities.
+type ArtworkAvailabilityProvider interface {
+	// ArtworkAvailableForType reports whether the provider can answer an
+	// artwork lookup for `entityType` right now.
+	ArtworkAvailableForType(entityType string) bool
+}
+
 type ArteProvider interface {
 	// BuscarArtes lists the arts of the item by the external ids it has (`ids`), filtering
 	// by `tipo` ("movie"|"tv"; since the music vertical, also "album" for the cover through

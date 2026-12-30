@@ -829,6 +829,10 @@ func generoPrincipal(generos []generoMB) string {
 // confirms returns the SAME JSON shape as /release/{mbid}, aggregating the art of any release of
 // the group, without requiring the caller to choose a specific release. Without an id or without
 // a match (404): (nil, nil), gracefully. A real error propagates.
+// SupportsArtworkType implements provider.ArtworkTypeProvider: the Cover Art
+// Archive answers album covers only (other types belong to fanart.tv/TMDB).
+func (c *Client) SupportsArtworkType(entityType string) bool { return entityType == "album" }
+
 func (c *Client) BuscarArtes(ctx context.Context, ids provider.ExternalIDs, tipo string, langs []string) ([]provider.Arte, error) {
 	_ = langs
 	if tipo != "album" || ids.Mbid == "" {

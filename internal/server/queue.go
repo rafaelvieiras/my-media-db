@@ -194,7 +194,7 @@ func (s *Server) queueItemDetail(w http.ResponseWriter, r *http.Request) {
 
 // currentItemLabel turns a current_item that is only an ENTITY ID into the title
 // the owner recognises. Some steps of the health job narrate the id they had at
-// hand (internal/server/reprocessar_artes.go, reconcilia_orfaos.go,
+// hand (internal/server/artwork_sweep.go, reconcilia_orfaos.go,
 // arte_local_musica.go) and the queue screen read "Now: 78616b63-…". The queue
 // itself cannot resolve it -- it stores what the runner reported and knows
 // nothing about entities (same reason ref_id becomes ref_label right here).

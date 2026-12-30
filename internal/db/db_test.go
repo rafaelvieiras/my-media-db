@@ -192,6 +192,19 @@ func TestMigrateDown(t *testing.T) {
 	// migration the moment a new one is added (which is exactly what happened
 	// with 0030 -- the whole cascade shifted by one and every assertion failed).
 	// Down reverts one migration at a time, from the top down to the base.
+	downPara(t, d, 34) // 0035: removes the artwork status columns and the artwork_sweep seed (ADR-0064).
+	querFalha(t, d, "SELECT artwork_checked_at FROM entity",
+		"artwork_checked_at column still exists after down of 0035")
+	querFalha(t, d, "SELECT artwork_status FROM entity",
+		"artwork_status column still exists after down of 0035")
+	var artworkJob int
+	if err := d.Read.QueryRowContext(context.Background(),
+		"SELECT count(*) FROM job_definition WHERE id = 'artwork_sweep'").Scan(&artworkJob); err != nil {
+		t.Fatalf("count artwork_sweep job: %v", err)
+	} else if artworkJob != 0 {
+		t.Error("artwork_sweep job still exists after down of 0035")
+	}
+
 	downPara(t, d, 33) // 0034: removes the plugin management tables (ADR-0062).
 	querFalha(t, d, "SELECT 1 FROM plugin",
 		"tabela plugin ainda existe após o down do 0034")

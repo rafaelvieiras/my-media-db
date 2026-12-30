@@ -51,8 +51,10 @@ func helperEnvSlice(baseURL string) []string {
 func capabilityAsserts(p provider.Provider) map[string]bool {
 	_, artwork := p.(provider.ArteProvider)
 	_, active := p.(provider.ArteProviderAtivo)
+	_, artworkType := p.(provider.ArtworkTypeProvider)
+	_, availability := p.(provider.ArtworkAvailabilityProvider)
 	return map[string]bool{
-		pluginwire.CapabilityArtwork: artwork && active,
+		pluginwire.CapabilityArtwork: artwork && active && artworkType && availability,
 	}
 }
 
@@ -117,6 +119,23 @@ func TestHostFacadeAndRoundTrip(t *testing.T) {
 	active, ok := host.(provider.ArteProviderAtivo)
 	if !ok {
 		t.Fatal("host facade does not implement provider.ArteProviderAtivo")
+	}
+	artType, ok := host.(provider.ArtworkTypeProvider)
+	if !ok {
+		t.Fatal("host facade does not implement provider.ArtworkTypeProvider")
+	}
+	availability, ok := host.(provider.ArtworkAvailabilityProvider)
+	if !ok {
+		t.Fatal("host facade does not implement provider.ArtworkAvailabilityProvider")
+	}
+	if !artType.SupportsArtworkType("movie") || !artType.SupportsArtworkType("tv") || !artType.SupportsArtworkType("artista") {
+		t.Error("host facade should accept the types fanart.tv serves and the config enables")
+	}
+	if artType.SupportsArtworkType("album") || artType.SupportsArtworkType("custom-type") {
+		t.Error("host facade must report types outside fanart.tv/tipos unavailable")
+	}
+	if !availability.ArtworkAvailableForType("movie") || availability.ArtworkAvailableForType("album") {
+		t.Error("host facade must honor the plugin's type-aware availability")
 	}
 	if _, ok := host.(provider.ColecaoProvider); ok {
 		t.Error("artwork-only host should not implement collection capability")
@@ -196,6 +215,24 @@ func TestHostFacadeAndRoundTrip(t *testing.T) {
 	}
 	if !active.ArtesDisponiveis() {
 		t.Error("ArtesDisponiveis() = false after configuring a new key")
+	}
+	if !availability.ArtworkAvailableForType("movie") {
+		t.Error("ArtworkAvailableForType(movie) = false with tipos=movie and a key")
+	}
+	if availability.ArtworkAvailableForType("tv") || availability.ArtworkAvailableForType("artista") ||
+		availability.ArtworkAvailableForType("album") {
+		t.Error("ArtworkAvailableForType must be false for types outside the configured tipos")
+	}
+	if !artType.SupportsArtworkType("movie") || artType.SupportsArtworkType("tv") {
+		t.Error("host facade SupportsArtworkType must honor the plugin's configured tipos")
+	}
+
+	setConfig(`{"api_key":"","tipos":"movie"}`)
+	if active.ArtesDisponiveis() {
+		t.Error("ArtesDisponiveis() = true after clearing the key")
+	}
+	if availability.ArtworkAvailableForType("movie") || artType.SupportsArtworkType("movie") {
+		t.Error("type-aware availability must be false without a configured key")
 	}
 }
 

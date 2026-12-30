@@ -792,6 +792,7 @@ func TestImplementaInterfaces(t *testing.T) {
 	var _ provider.MusicaProvider = (*Client)(nil)
 	var _ provider.MusicaAlbumProvider = (*Client)(nil)
 	var _ provider.ArteProvider = (*Client)(nil)
+	var _ provider.ArtworkTypeProvider = (*Client)(nil)
 	var _ provider.FaixaResolverProvider = (*Client)(nil)
 }
 
@@ -1767,5 +1768,19 @@ func TestReleaseContemFaixaAlvoDesempataPorDisco(t *testing.T) {
 	// one").
 	if releaseContemFaixaAlvo(faixas, provider.AlvoFaixaAlbum{FaixaTitulo: "Pale Shelter"}) {
 		t.Fatal("releaseContemFaixaAlvo = true sem posicao, esperava false (empate ambiguo)")
+	}
+}
+
+// TestSupportsArtworkType checks that MusicBrainz/Cover Art Archive only serves
+// album artwork; it must never count as an artwork provider for movie/tv/artist.
+func TestSupportsArtworkType(t *testing.T) {
+	c := novoClientDeTeste("", "")
+	if !c.SupportsArtworkType("album") {
+		t.Error("SupportsArtworkType(album) = false, want true")
+	}
+	for _, entityType := range []string{"movie", "tv", "artista", "season", "episode"} {
+		if c.SupportsArtworkType(entityType) {
+			t.Errorf("SupportsArtworkType(%q) = true, want false", entityType)
+		}
 	}
 }

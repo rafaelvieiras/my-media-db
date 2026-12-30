@@ -33,7 +33,7 @@ const limiteReconciliacaoOrfaosPorExecucao = 15
 // after DescobrirArteLocalMusica). err is ONLY a real database error in the
 // LISTING; a failure in an individual item is absorbed (best-effort, it logs and
 // moves on). reconciliados only counts SUCCESS (linked==true) -- unlike
-// ReprocessarArtesFaltantes/EnriquecerRetroativo, which count every attempt:
+// the artwork sweep/EnriquecerRetroativo, which count every attempt:
 // the final message of this step has to say how many items actually left the
 // review queue, not how many were merely checked.
 func (s *Server) ReconciliarFilhosOrfaos(ctx context.Context, registro execqueue.Registro) (reconciliados int, err error) {
@@ -89,7 +89,7 @@ func (s *Server) ReconciliarFilhosOrfaos(ctx context.Context, registro execqueue
 
 // reconciliarECarimbar calls `tentar` (Manager.ReconciliarFaixaDraft or
 // Manager.ReconciliarSerieDraft) for ONE item, logs a best-effort failure and
-// always STAMPS the attempt (same pattern as ReprocessarArtesFaltantes/
+// always STAMPS the attempt (same pattern as the artwork sweep/
 // EnriquecerRetroativo: the item was checked in this run, even without having
 // relinked -- otherwise the next batch would try again the next day, without
 // respecting the throttle). `rotulo` is only for the log message ("faixa"/

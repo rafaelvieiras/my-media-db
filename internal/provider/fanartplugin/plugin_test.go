@@ -319,6 +319,49 @@ func TestArtworkAvailable(t *testing.T) {
 	}
 }
 
+// TestArtworkAvailableHonorsConfiguredTypes proves the plugin boundary honors
+// the configured `tipos` list (ADR-0057): with tipos="movie" the plugin reports
+// movie available and tv/artist/album unavailable, and without a key every type
+// is unavailable.
+func TestArtworkAvailableHonorsConfiguredTypes(t *testing.T) {
+	h, _ := newTestHandler(t)
+	if err := h.Configure(json.RawMessage(`{"api_key":"key-movie","tipos":"movie"}`)); err != nil {
+		t.Fatalf("Configure: %v", err)
+	}
+	cases := []struct {
+		entityType string
+		want       bool
+	}{
+		{"movie", true},
+		{"tv", false},
+		{"artista", false},
+		{"album", false},
+		{"", true}, // generic availability: key configured
+	}
+	for _, tc := range cases {
+		out, err := callHandler(t, h, pluginwire.MethodArtworkAvailable, pluginwire.ArtworkAvailableParams{Type: tc.entityType})
+		if err != nil {
+			t.Fatalf("artwork_available(%q): %v", tc.entityType, err)
+		}
+		if res, ok := out.(pluginwire.ArtworkAvailableResult); !ok || res.Available != tc.want {
+			t.Errorf("artwork_available(%q) = %#v, want available=%v", tc.entityType, out, tc.want)
+		}
+	}
+
+	if err := h.Configure(json.RawMessage(`{"api_key":"","tipos":"movie"}`)); err != nil {
+		t.Fatalf("Configure without key: %v", err)
+	}
+	for _, entityType := range []string{"movie", "tv", "artista", ""} {
+		out, err := callHandler(t, h, pluginwire.MethodArtworkAvailable, pluginwire.ArtworkAvailableParams{Type: entityType})
+		if err != nil {
+			t.Fatalf("artwork_available(%q) without key: %v", entityType, err)
+		}
+		if res, ok := out.(pluginwire.ArtworkAvailableResult); !ok || res.Available {
+			t.Errorf("artwork_available(%q) without key = %#v, want false", entityType, out)
+		}
+	}
+}
+
 func TestConfigureRejectsMalformedConfig(t *testing.T) {
 	for _, raw := range []string{
 		``, `{}`, `null`, `{"other":"value"}`, `not-json`, `{"api_key":123}`,

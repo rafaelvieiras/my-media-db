@@ -87,6 +87,8 @@ type Entity struct {
 	ResumePositionSeconds      sql.NullFloat64
 	ResumeTotalSeconds         sql.NullFloat64
 	ExternalIDMbid             sql.NullString
+	ArtworkCheckedAt           sql.NullString
+	ArtworkStatus              sql.NullString
 }
 
 type EntityCatalogCompleteness struct {

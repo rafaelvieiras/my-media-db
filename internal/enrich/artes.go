@@ -19,48 +19,157 @@ import (
 	"github.com/rafaelvieiras/my-media-db/internal/provider"
 )
 
-// AtualizarInventarioArtes is the PUBLIC wrapper of enriquecerArtes (the "Baixar Artes
-// Faltantes" action of the Gerenciar menu): it allows the caller (the HTTP handler of
-// POST /entities/{id}/materialize-missing-media) to trigger a new query to the
-// registered ArteProvider(s) WITHOUT going through the whole Enriquecer (which would also
-// re-pull metadata/tree). It delegates entirely to the existing function — without
-// duplicating logic. Best-effort by nature (same contract as enriquecerArtes): it never
-// returns an error, since the absence of an external id/capability/match is the expected
-// silent degradation (AGENTS.md §6). The returned `error` exists only for a stable
-// signature in case a real error (e.g.: database down) needs to propagate in the future;
-// today it is always nil.
+// Artwork inventory status values written to entity.artwork_status after a real
+// artwork attempt.
+const (
+	ArtworkStatusFound = "found"
+	ArtworkStatusEmpty = "empty"
+	ArtworkStatusError = "error"
+)
+
+// ArtworkRefreshResult reports the outcome of ONE artwork inventory refresh.
+// Attempted is false when the entity had no usable external ids or no active
+// provider supports its type -- in that case the entity is left untouched so
+// it becomes eligible when a provider or key appears.
+type ArtworkRefreshResult struct {
+	Attempted bool
+	Status    string
+}
+
+// AtualizarInventarioArtes is the PUBLIC wrapper of enriquecerArtes (the
+// "Download Missing Artwork" action): it lets a caller trigger a new query to
+// the registered artwork providers without going through the whole Enriquecer
+// (which would also re-pull metadata/tree). It delegates entirely to the
+// existing function -- without duplicating logic. Best-effort by nature: it
+// never returns an error, since the absence of an external id, capability or
+// match is the expected silent degradation (AGENTS.md section 6). The returned
+// error exists only for a stable signature in case a real error needs to
+// propagate in the future; today it is always nil.
 func (s *Servico) AtualizarInventarioArtes(ctx context.Context, entityID, tipo string, langs []string) error {
 	s.enriquecerArtes(ctx, entityID, tipo, langs)
 	return nil
 }
 
-// enriquecerArtes fetches and persists the artwork inventory of `entityID` (type
-// movie|tv) in each provider with the ArteProvider capability. Best-effort: an
-// error/absence degrades silently. It is called after the primary import of the movie and
-// after the series tree (when the seasons already exist, so that the season artworks can
-// be routed).
-func (s *Servico) enriquecerArtes(ctx context.Context, entityID, tipo string, langs []string) {
-	ids, ok := s.idsExternosDe(ctx, entityID)
-	if !ok {
-		return // no external id at all: nothing to cross
+// RefreshArtworkInventory is the PUBLIC entry point for the artwork sweep: it
+// runs the SAME artwork fetch path as import/enrich and returns whether a real
+// attempt happened and its status (found/empty/error). It is best-effort, like
+// enriquecerArtes.
+func (s *Servico) RefreshArtworkInventory(ctx context.Context, entityID, entityType string, langs []string) ArtworkRefreshResult {
+	return s.enriquecerArtes(ctx, entityID, entityType, langs)
+}
+
+// HasActiveArtworkProvider reports whether any registered artwork provider
+// supports `entityType` AND is available right now. It is the single filtering
+// helper reused by the artwork sweep and by the post-scan trigger.
+func (s *Servico) HasActiveArtworkProvider(entityType string) bool {
+	return len(s.activeArtworkProvidersForType(entityType)) > 0
+}
+
+// HasActiveArtworkProviderForAnyType reports whether at least one artwork type
+// in `entityTypes` has an active provider right now.
+func (s *Servico) HasActiveArtworkProviderForAnyType(entityTypes ...string) bool {
+	for _, entityType := range entityTypes {
+		if s.HasActiveArtworkProvider(entityType) {
+			return true
+		}
 	}
+	return false
+}
+
+// activeArtworkProvidersForType filters the registry to the providers that can
+// answer artwork for `entityType` right now. A provider must implement
+// provider.ArteProvider. When it implements provider.ArtworkAvailabilityProvider,
+// one call answers both availability and type support (the fast path behind the
+// plugin boundary). Otherwise it falls back to provider.ArtworkTypeProvider
+// (absent means every type) and provider.ArteProviderAtivo (absent means
+// enabled), the conservative defaults.
+func (s *Servico) activeArtworkProvidersForType(entityType string) []provider.Provider {
+	if s == nil {
+		return nil
+	}
+	var out []provider.Provider
 	for _, prov := range s.providers.All() {
-		ap, ok := prov.(provider.ArteProvider)
-		if !ok {
+		if _, ok := prov.(provider.ArteProvider); !ok {
 			continue
 		}
+		if avail, ok := prov.(provider.ArtworkAvailabilityProvider); ok {
+			if !avail.ArtworkAvailableForType(entityType) {
+				continue
+			}
+			out = append(out, prov)
+			continue
+		}
+		if tp, ok := prov.(provider.ArtworkTypeProvider); ok && !tp.SupportsArtworkType(entityType) {
+			continue
+		}
+		if ativo, ok := prov.(provider.ArteProviderAtivo); ok && !ativo.ArtesDisponiveis() {
+			continue
+		}
+		out = append(out, prov)
+	}
+	return out
+}
+
+// enriquecerArtes fetches and persists the artwork inventory of `entityID` in
+// each active provider that supports its type. After a REAL attempt it records
+// artwork_checked_at/artwork_status on the entity: found (at least one provider
+// returned and persisted artwork), empty (active providers answered with no
+// art) or error (no art and at least one provider failed). Without usable
+// external ids or an active provider for the type it does not mark the entity,
+// so it stays eligible when a provider or key appears. Best-effort: an
+// error/absence degrades silently. It is called after the primary import of the
+// movie, after the series tree (when the seasons already exist, so that the
+// season artworks can be routed), and by the artwork sweep.
+func (s *Servico) enriquecerArtes(ctx context.Context, entityID, tipo string, langs []string) ArtworkRefreshResult {
+	ids, ok := s.idsExternosDe(ctx, entityID)
+	if !ok {
+		return ArtworkRefreshResult{} // no usable external id: nothing to cross
+	}
+	providers := s.activeArtworkProvidersForType(tipo)
+	if len(providers) == 0 {
+		return ArtworkRefreshResult{} // no active provider for this type: do not mark
+	}
+	found := false
+	failed := false
+	for _, prov := range providers {
+		ap := prov.(provider.ArteProvider)
 		artes, err := ap.BuscarArtes(ctx, ids, tipo, langs)
 		if err != nil {
-			log.Printf("enrich: artes de %s na fonte %q falharam (segue): %v", entityID, prov.Nome(), err)
+			log.Printf("enrich: artwork lookup for %s at source %q failed (continuing): %v", entityID, prov.Nome(), err)
+			failed = true
 			continue
 		}
 		if len(artes) == 0 {
 			continue
 		}
-		if err := s.persistirInventarioArtes(ctx, entityID, prov.Nome(), artes); err != nil {
-			log.Printf("enrich: persistir inventario de artes de %s (fonte %q) falhou (segue): %v", entityID, prov.Nome(), err)
+		persisted, perr := s.persistirInventarioArtes(ctx, entityID, prov.Nome(), artes)
+		if perr != nil {
+			log.Printf("enrich: persist artwork inventory for %s (source %q) failed (continuing): %v", entityID, prov.Nome(), perr)
+			failed = true
+		}
+		if persisted {
+			found = true
 		}
 	}
+	status := ArtworkStatusEmpty
+	if found {
+		status = ArtworkStatusFound
+	} else if failed {
+		status = ArtworkStatusError
+	}
+	if err := s.recordArtworkStatus(ctx, entityID, status); err != nil {
+		log.Printf("enrich: record artwork status for %s failed (continuing): %v", entityID, err)
+	}
+	return ArtworkRefreshResult{Attempted: true, Status: status}
+}
+
+// recordArtworkStatus writes artwork_checked_at=now and artwork_status on the
+// entity. Best-effort: the caller logs and carries on when it fails.
+func (s *Servico) recordArtworkStatus(ctx context.Context, entityID, status string) error {
+	return s.escrita().UpdateEntityArtworkStatus(ctx, sqlcgen.UpdateEntityArtworkStatusParams{
+		ArtworkStatus: nsValid(status),
+		ID:            entityID,
+	})
 }
 
 // idsExternosDe reads the external_ids of the entity and builds the provider.ExternalIDs
@@ -94,15 +203,17 @@ func (s *Servico) idsExternosDe(ctx context.Context, entityID string) (provider.
 // persistirInventarioArtes groups the artworks by TARGET entity (the entity itself for
 // the general and "all" artworks; the season entity for the artworks with a numeric
 // Season) and writes one inventory envelope per target, under the artwork source
-// `source`. Idempotent by (entity_id, source).
-func (s *Servico) persistirInventarioArtes(ctx context.Context, entityID, source string, artes []provider.Arte) error {
+// `source`. Idempotent by (entity_id, source). It reports whether at least one
+// envelope was persisted.
+func (s *Servico) persistirInventarioArtes(ctx context.Context, entityID, source string, artes []provider.Arte) (bool, error) {
 	porAlvo := s.agruparArtesPorAlvo(ctx, entityID, artes)
+	persisted := false
 	for alvo, lista := range porAlvo {
 		payload, err := json.Marshal(map[string]any{
 			provider.ChaveEnvelopeInventarioArtes: inventarioPorKind(lista),
 		})
 		if err != nil {
-			return err
+			return persisted, err
 		}
 		if _, err := s.escrita().UpsertMediaExternal(ctx, sqlcgen.UpsertMediaExternalParams{
 			ID:          s.novoID(),
@@ -111,10 +222,11 @@ func (s *Servico) persistirInventarioArtes(ctx context.Context, entityID, source
 			SourceID:    nsValid(""),
 			PayloadJson: nsValid(string(payload)),
 		}); err != nil {
-			return err
+			return persisted, err
 		}
+		persisted = true
 	}
-	return nil
+	return persisted, nil
 }
 
 // agruparArtesPorAlvo maps each artwork to the TARGET entity: an artwork WITHOUT Season

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -101,10 +102,6 @@ type matcherFake struct {
 	errRetroativo          error
 	chamadasRetroativo     int
 
-	artesProcessadas       int
-	errArtes               error
-	chamadasReprocessArtes int
-
 	arteLocalEncontrada int
 	errArteLocal        error
 	chamadasArteLocal   int
@@ -113,7 +110,7 @@ type matcherFake struct {
 	errReconciliar      error
 	chamadasReconciliar int
 
-	// registroDasEtapas is the registrar the job handed to the sweeps of steps 5-8: they
+	// registroDasEtapas is the registrar the job handed to the sweeps of steps 5-7: they
 	// must receive the SAME registrar of the run (ADR-0040), otherwise those steps narrate
 	// nothing and the screen freezes on the previous step's item (issue #98).
 	registroDasEtapas execqueue.Registro
@@ -127,12 +124,6 @@ func (m *matcherFake) AutoMatchElegiveis(context.Context, execqueue.Registro) (i
 func (m *matcherFake) EnriquecerRetroativo(context.Context, execqueue.Registro) (int, int, error) {
 	m.chamadasRetroativo++
 	return m.aplicados, m.sinalizados, m.errRetroativo
-}
-
-func (m *matcherFake) ReprocessarArtesFaltantes(_ context.Context, registro execqueue.Registro) (int, error) {
-	m.chamadasReprocessArtes++
-	m.registroDasEtapas = registro
-	return m.artesProcessadas, m.errArtes
 }
 
 func (m *matcherFake) DescobrirArteLocalMusica(_ context.Context, registro execqueue.Registro) (int, error) {
@@ -189,6 +180,22 @@ func TestNome(t *testing.T) {
 	h := New(&libraryFake{}, newScanFake(), &contadorFake{}, &matcherFake{}, nil)
 	if h.Nome() != "saude_biblioteca" {
 		t.Fatalf("Nome() = %q, quero saude_biblioteca", h.Nome())
+	}
+}
+
+// TestHealthStepsWithoutArtworkSweep locks that the artwork sweep is no longer
+// a step of the library health job: it moved to its own job (ADR-0064).
+func TestHealthStepsWithoutArtworkSweep(t *testing.T) {
+	if passosSaude != 7 {
+		t.Errorf("passosSaude = %d, want 7 (artwork sweep moved to its own job)", passosSaude)
+	}
+	h := New(&libraryFake{}, newScanFake(), &contadorFake{}, &matcherFake{}, nil)
+	msg, err := h.Executar(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("Executar: %v", err)
+	}
+	if strings.Contains(msg, "inventário de arte") {
+		t.Errorf("message still mentions artwork reprocessing: %q", msg)
 	}
 }
 
@@ -464,84 +471,9 @@ func TestExecutarSemMatcherNaoRodaEnriquecimentoRetroativo(t *testing.T) {
 	}
 }
 
-// TestExecutarAcionaReprocessamentoArtesEReflete covers the central criterion of
-// the art reprocessing: after the retroactive enrichment, the job calls
-// ReprocessarArtesFaltantes and the final message gains the clause "<N>
-// "entities" com inventário de arte reprocessado".
-func TestExecutarAcionaReprocessamentoArtesEReflete(t *testing.T) {
-	cont := &contadorFake{revisao: 4, orfas: 2}
-	matcher := &matcherFake{artesProcessadas: 7}
-	h := New(&libraryFake{}, newScanFake(), cont, matcher, nil)
-
-	msg, err := h.Executar(context.Background(), nil)
-	if err != nil {
-		t.Fatalf("Executar: %v", err)
-	}
-	quero := "nenhuma fonte de biblioteca cadastrada; 4 em revisão, 2 órfãs; 7 entities com inventário de arte reprocessado"
-	if msg != quero {
-		t.Fatalf("mensagem = %q, quero %q", msg, quero)
-	}
-	if matcher.chamadasReprocessArtes != 1 {
-		t.Errorf("ReprocessarArtesFaltantes chamado %d vez(es), quero exatamente 1", matcher.chamadasReprocessArtes)
-	}
-}
-
-// TestExecutarReprocessamentoArtesOmiteClausulaQuandoZero covers the omission
-// criterion: with no entity reprocessed, the final message does NOT gain the
-// extra clause.
-func TestExecutarReprocessamentoArtesOmiteClausulaQuandoZero(t *testing.T) {
-	cont := &contadorFake{revisao: 4, orfas: 2}
-	matcher := &matcherFake{}
-	h := New(&libraryFake{}, newScanFake(), cont, matcher, nil)
-
-	msg, err := h.Executar(context.Background(), nil)
-	if err != nil {
-		t.Fatalf("Executar: %v", err)
-	}
-	quero := "nenhuma fonte de biblioteca cadastrada; 4 em revisão, 2 órfãs"
-	if msg != quero {
-		t.Fatalf("mensagem = %q, quero %q", msg, quero)
-	}
-}
-
-// TestExecutarFalhaDoReprocessamentoArtesNaoAbortaJob covers the best-effort
-// criterion: a failure of the Matcher in this step does not bring the job
-// down -- the original summary (without the extra clause) still comes out.
-func TestExecutarFalhaDoReprocessamentoArtesNaoAbortaJob(t *testing.T) {
-	cont := &contadorFake{revisao: 4, orfas: 2}
-	matcher := &matcherFake{errArtes: errors.New("erro simulado no reprocessamento de artes")}
-	h := New(&libraryFake{}, newScanFake(), cont, matcher, nil)
-
-	msg, err := h.Executar(context.Background(), nil)
-	if err != nil {
-		t.Fatalf("Executar não deveria falhar por causa do reprocessamento de artes (best-effort): %v", err)
-	}
-	quero := "nenhuma fonte de biblioteca cadastrada; 4 em revisão, 2 órfãs"
-	if msg != quero {
-		t.Fatalf("mensagem = %q, quero %q", msg, quero)
-	}
-}
-
-// TestExecutarSemMatcherNaoRodaReprocessamentoArtes covers the matcher==nil
-// guard (the same guard as
-// rodarAutoMatch/rodarEnriquecimentoRetroativo): with no Matcher injected, the
-// step degrades to 0 without panicking.
-func TestExecutarSemMatcherNaoRodaReprocessamentoArtes(t *testing.T) {
-	h := New(&libraryFake{}, newScanFake(), &contadorFake{revisao: 1, orfas: 0}, nil, nil)
-
-	msg, err := h.Executar(context.Background(), nil)
-	if err != nil {
-		t.Fatalf("Executar: %v", err)
-	}
-	quero := "nenhuma fonte de biblioteca cadastrada; 1 em revisão, 0 órfãs"
-	if msg != quero {
-		t.Fatalf("mensagem = %q, quero %q", msg, quero)
-	}
-}
-
 // TestExecutarAcionaDescobertaArteLocalMusicaEReflete covers the central
-// criterion of the local music art discovery: after the art reprocessing, the
-// job calls DescobrirArteLocalMusica and the final message gains the clause
+// criterion of the local music art discovery: after the retroactive
+// enrichment, the job calls DescobrirArteLocalMusica and the final message gains the clause
 // "<N> entities" de música com pôster local encontrado".
 func TestExecutarAcionaDescobertaArteLocalMusicaEReflete(t *testing.T) {
 	cont := &contadorFake{revisao: 4, orfas: 2}
@@ -845,8 +777,8 @@ func TestExecutarStorageMantemUltimoValorDeFonteOffline(t *testing.T) {
 	}
 }
 
-// TestExecutarNarraAsEtapasFinais: steps 5 to 8 iterate real items (art inventory, local
-// music artwork, orphan children, completeness) and used to receive no registrar at all, so
+// TestExecutarNarraAsEtapasFinais: steps 5 to 7 iterate real items (local music
+// artwork, orphan children, completeness) and used to receive no registrar at all, so
 // the queue screen showed no progress bar and the item of the previous step -- measured in
 // production as "step 6/8: discovering local music artwork · now: <file name of an episode>"
 // (a file name from the scan). They must receive the registrar of the RUN.
@@ -865,6 +797,6 @@ func TestExecutarNarraAsEtapasFinais(t *testing.T) {
 		t.Error("as etapas 5-7 receberam registro nil: a barra e o item desta etapa nao chegam a fila")
 	}
 	if comp.registro == nil {
-		t.Error("a etapa 8 (completude) recebeu registro nil: 34 mil itens sem narracao")
+		t.Error("step 7 (completeness) received a nil registrar: 34000 items without narration")
 	}
 }

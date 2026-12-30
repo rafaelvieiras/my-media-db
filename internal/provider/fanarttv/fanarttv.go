@@ -169,6 +169,26 @@ func (c *Client) Nome() string { return nomeFonte }
 // visits — must skip instead of marking the whole library as "verified" with no key.
 func (c *Client) ArtesDisponiveis() bool { return c.credencialAtual().APIKey != "" }
 
+// SupportsArtworkType implements provider.ArtworkTypeProvider: fanart.tv serves
+// movies, series, and music artists only (seasons arrive inside the series
+// answer and albums inside the artist answer), subject to the configured
+// `tipos` list (ADR-0057).
+func (c *Client) SupportsArtworkType(entityType string) bool {
+	switch entityType {
+	case "movie", "tv", "artista":
+		return c.credencialAtual().Habilita(entityType)
+	default:
+		return false
+	}
+}
+
+// ArtworkAvailableForType implements provider.ArtworkAvailabilityProvider: the
+// provider is usable for `entityType` only when an API key is configured AND
+// the type is enabled in the credential (ADR-0057).
+func (c *Client) ArtworkAvailableForType(entityType string) bool {
+	return c.credencialAtual().APIKey != "" && c.SupportsArtworkType(entityType)
+}
+
 // Buscar is NO-OP: fanart.tv is not a search source (it never pollutes the
 // results). Returns empty to satisfy the core provider.Provider.
 func (c *Client) Buscar(context.Context, string, string, string) ([]provider.ResultadoExterno, error) {

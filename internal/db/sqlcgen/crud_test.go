@@ -522,18 +522,21 @@ func TestCRUDLibrarySourcePathRecasco(t *testing.T) {
 }
 
 // TestCRUDJob covers the jobs schema: the seed definitions
-// (backup_vacuum and saude_biblioteca from migration 0011, midias_faltantes from
-// migration 0016, trailer_tema_faltantes from migration
-// 0022), the schedulable query, the lifecycle of one execution and the
-// history pruning by count.
+// (backup_vacuum/saude_biblioteca from 0011/0012, midias_faltantes from 0016,
+// trailer_tema_faltantes from 0022, sugerir_identidades from 0031 and
+// artwork_sweep from 0035), the schedulable query, the lifecycle of one
+// execution and the history pruning by count.
 func TestCRUDJob(t *testing.T) {
 	q := setup(t)
 	ctx := context.Background()
 
 	defs, err := q.ListarJobDefinitions(ctx)
 	check(t, err, "ListarJobDefinitions")
-	if len(defs) != 5 || defs[0].ID != "backup_vacuum" || defs[1].ID != "saude_biblioteca" || defs[2].ID != "midias_faltantes" || defs[3].ID != "trailer_tema_faltantes" || defs[4].ID != "sugerir_identidades" {
-		t.Fatalf("ListarJobDefinitions = %+v, quero 5 linhas (backup_vacuum, saude_biblioteca, midias_faltantes, trailer_tema_faltantes, sugerir_identidades)", defs)
+	if len(defs) != 6 || defs[0].ID != "backup_vacuum" || defs[1].ID != "saude_biblioteca" || defs[2].ID != "midias_faltantes" || defs[3].ID != "trailer_tema_faltantes" || defs[4].ID != "sugerir_identidades" || defs[5].ID != "artwork_sweep" {
+		t.Fatalf("ListarJobDefinitions = %+v, want 6 rows including artwork_sweep", defs)
+	}
+	if defs[5].Enabled != 1 || !defs[5].ScheduleCron.Valid || defs[5].ScheduleCron.String != "30 4 * * *" {
+		t.Errorf("seed artwork_sweep = %+v, want enabled=1 schedule='30 4 * * *'", defs[5])
 	}
 	if defs[0].Enabled != 0 || !defs[0].ScheduleCron.Valid || defs[0].ScheduleCron.String != "0 3 * * *" {
 		t.Errorf("seed backup_vacuum = %+v, quero enabled=0 schedule='0 3 * * *'", defs[0])
