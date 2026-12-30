@@ -3445,10 +3445,12 @@ components:
         catalog_completeness:
           description: >
             Catalog completeness of the item (0058) against the ruler configured
-            in /settings (0057). `null` when the item is a draft (never matched) OR
-            when it has not gone through the first run of the `saude_biblioteca`
-            job that fills the cache yet (0053) — this field is read
-            from a persisted cache, recomputed in batch, so it can become
+            in /settings (0057). `null` when the item is a draft (never matched),
+            when its `entity.type` is absent from the configured ruler (the batch
+            sweep only evaluates configured types, so an unconfigured type gets no
+            cache row), OR when it has not gone through the first run of the
+            `saude_biblioteca` job that fills the cache yet (0053) — this field is
+            read from a persisted cache, recomputed in batch, so it can become
             outdated with respect to the config until the next run of the job
             (unlike `ResolvedEntity.catalog_completeness`, computed live
             on every request).
@@ -3481,7 +3483,7 @@ components:
       properties:
         complete:
           type: boolean
-          description: true when the item satisfies the whole ruler, or when the type has no entry in the config (a type without a ruler is never incomplete).
+          description: true when the item satisfies the whole ruler, or -- on the live detail path -- when the type has no entry in the config (a type without a ruler is never incomplete); the listing cache has no row (`null`) for unconfigured types because the batch sweep only evaluates configured types.
         missing:
           type: array
           description: >
@@ -5198,8 +5200,9 @@ components:
         seasons the owner HAS on disk, `web/src/lib/entity-badges.ts`). Top-level
         key = `entity.type` — OPEN (today only `movie`/`tv` have UI, but the schema
         does not fix an enum, since `entity.type` is free TEXT). A type absent from the
-        object means "nothing required" for that type. It is the PUT body and the
-        response of GET/PUT /settings/catalog-completeness.
+        object means "nothing required" for that type, and the batch cache sweep does
+        not evaluate it (cards of that type have `catalog_completeness: null`). It is
+        the PUT body and the response of GET/PUT /settings/catalog-completeness.
       additionalProperties:
         $ref: "#/components/schemas/TypeCompletenessConfig"
     TypeCompletenessConfig:

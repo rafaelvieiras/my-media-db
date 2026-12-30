@@ -218,13 +218,10 @@ func (r *scanRun) resolverFaixa(ctx context.Context, path string, tags mediainfo
 		}
 	}
 
-	// The album of this file was already resolved in THIS scan (another file of the
-	// same album came first): the track is picked from the tracklist already in
-	// memory and created locally -- zero requests (ADR-0042).
-	if id, ok := r.matchPorAlbumEmCache(ctx, tags, duracaoSegundos, langs); ok {
-		return id, confMusicaTextual
-	}
-
+	// The album of this file may already be resolved in THIS scan (another file of
+	// the same album came first): matchTextual checks the album cache first and
+	// resolves the track from the tracklist already in memory -- zero requests
+	// (ADR-0042).
 	if id, ok := r.matchTextual(ctx, tags, duracaoSegundos, langs); ok {
 		return id, confMusicaTextual
 	}
@@ -299,15 +296,40 @@ func (r *scanRun) resolverArtistaMBID(ctx context.Context, tags mediainfo.AudioT
 }
 
 // matchTextual is the FALLBACK without an embedded MBID (the dominant case in the
-// owner's real files, see AGENTS.md) -- a thin pass-through to
-// Manager.matchTextualFaixa, extracted so it can be reused by the reconciliation
-// of draft tracks outside a scanRun (reconciliar.go).
+// owner's real files, see AGENTS.md) -- it shares the album cache of this scan
+// with Manager.matchTextualComCache, so the reconciliation of draft tracks
+// outside a scanRun (reconciliar.go) runs the exact same pipeline. Inside a scan
+// a temporarily unavailable provider still degrades to the next step (fingerprint
+// or draft); only the reconciliation propagates ErrProviderUnavailable.
 func (r *scanRun) matchTextual(ctx context.Context, tags mediainfo.AudioTags, duracaoSegundos float64, langs []string) (string, bool) {
-	faixaID, album, ok := r.m.matchTextualFaixa(ctx, tags, duracaoSegundos, langs, r.albuns)
-	if ok && album != nil {
-		r.albuns.guardarResolvido(chaveDoAlbum(tags), *album)
+	id, ok, err := r.m.matchTextualComCache(ctx, tags, duracaoSegundos, langs, r.albuns)
+	if err != nil {
+		log.Printf("scanner: textual match deferred while provider unavailable: %v", err)
+		return "", false
 	}
-	return faixaID, ok
+	return id, ok
+}
+
+// matchTextualComCache runs the textual fallback with an explicit album cache:
+// when the album is already resolved in this cache the track comes from the
+// tracklist in memory (zero requests); otherwise it delegates to
+// matchTextualFaixa and remembers the resolved album for the next file. Shared by
+// the scan (r.albuns) and by the reconciliation batch (reconciliar.go). It returns
+// a non-nil error only for provider-unavailable failures (wrapping
+// ErrProviderUnavailable and provider.ErrUnavailable); every normal match failure
+// keeps returning ok=false with a nil error.
+func (m *Manager) matchTextualComCache(ctx context.Context, tags mediainfo.AudioTags, duracaoSegundos float64, langs []string, cache *cacheDeAlbuns) (string, bool, error) {
+	if id, ok := m.matchPorAlbumEmCache(ctx, tags, duracaoSegundos, langs, cache); ok {
+		return id, true, nil
+	}
+	faixaID, album, ok, err := m.matchTextualFaixa(ctx, tags, duracaoSegundos, langs, cache)
+	if err != nil {
+		return "", false, err
+	}
+	if ok && album != nil {
+		cache.guardarResolvido(chaveDoAlbum(tags), *album)
+	}
+	return faixaID, ok, nil
 }
 
 // chaveDoAlbum is the cache key of an album inside one scan: the album ARTIST plus the
@@ -388,15 +410,18 @@ func (c *cacheDeAlbuns) guardarAlbumDoArtista(artistaMBID, chave, albumID string
 }
 
 // matchPorAlbumEmCache is the check BEFORE any request: if this album was already
-// resolved in this scan, the track is picked from the tracklist already in memory
+// resolved in this cache, the track is picked from the tracklist already in memory
 // (escolherFaixaAlvo, the same selection the first file of the album used) and
 // created locally through the enrich. Zero network.
-func (r *scanRun) matchPorAlbumEmCache(ctx context.Context, tags mediainfo.AudioTags, duracaoSegundos float64, langs []string) (string, bool) {
+func (m *Manager) matchPorAlbumEmCache(ctx context.Context, tags mediainfo.AudioTags, duracaoSegundos float64, langs []string, cache *cacheDeAlbuns) (string, bool) {
+	if m.musicaImportador == nil {
+		return "", false
+	}
 	chave := chaveDoAlbum(tags)
 	if chave == "" {
 		return "", false
 	}
-	alb, ok := r.albuns.resolvido(chave)
+	alb, ok := cache.resolvido(chave)
 	if !ok {
 		return "", false
 	}
@@ -408,7 +433,7 @@ func (r *scanRun) matchPorAlbumEmCache(ctx context.Context, tags mediainfo.Audio
 		ArtistaNome:     nomeArtistaDoAlbum(tags),
 		DuracaoSegundos: duracaoSegundos,
 	}
-	return r.m.musicaImportador.ImportarFaixaDesteAlbum(ctx, alb, alvo, langs)
+	return m.musicaImportador.ImportarFaixaDesteAlbum(ctx, alb, alvo, langs)
 }
 
 // matchTextualFaixa searches the artist by name (album_artist, with a fallback to
@@ -422,17 +447,19 @@ func (r *scanRun) matchPorAlbumEmCache(ctx context.Context, tags mediainfo.Audio
 // at the top), no album in the tag, or no candidate strong enough: ok=false (it
 // falls to the draft, step 5) -- it never applies a "similar" match. A Manager
 // method (not scanRun) so it can be called both from the scan (matchTextual above)
-// and from the reconciliation of an orphan draft track (reconciliar.go).
+// and from the reconciliation of an orphan draft track (reconciliar.go). A
+// provider-unavailable error is returned wrapped with ErrProviderUnavailable; any
+// other failure degrades to ok=false with a nil error.
 // duracaoSegundos (0 = unknown) is the duration of the local file, passed along
 // in the enrich.FaixaAlvo as an ADDITIONAL confirmation signal
 // (matching.ToleranciaDuracaoSegundos) -- it never decides anything on its own in
 // this method.
-func (m *Manager) matchTextualFaixa(ctx context.Context, tags mediainfo.AudioTags, duracaoSegundos float64, langs []string, cache *cacheDeAlbuns) (string, *enrich.AlbumImportado, bool) {
+func (m *Manager) matchTextualFaixa(ctx context.Context, tags mediainfo.AudioTags, duracaoSegundos float64, langs []string, cache *cacheDeAlbuns) (string, *enrich.AlbumImportado, bool, error) {
 	if m.musicaProvider == nil || m.musicaImportador == nil {
-		return "", nil, false
+		return "", nil, false, nil
 	}
 	if tags.Album == "" {
-		return "", nil, false
+		return "", nil, false, nil
 	}
 	alvo := enrich.FaixaAlvo{
 		AlbumNome:       tags.Album,
@@ -443,8 +470,8 @@ func (m *Manager) matchTextualFaixa(ctx context.Context, tags mediainfo.AudioTag
 		DuracaoSegundos: duracaoSegundos,
 	}
 
-	if id, album, ok := m.matchPorArtista(ctx, tags, alvo, langs, cache); ok {
-		return id, album, true
+	if id, album, ok, err := m.matchPorArtista(ctx, tags, alvo, langs, cache); err != nil || ok {
+		return id, album, ok, err
 	}
 	// Step 4b: the path by ARTIST did not resolve (name missing, tie without
 	// evidence, homonymous artist without this album). It tries the album by
@@ -469,15 +496,18 @@ func nomeArtistaDoAlbum(tags mediainfo.AudioTags) string {
 // first one that works wins -- a tie stops being a give-up and starts being
 // resolved by EVIDENCE (the album that contains the track), without applying
 // anything blindly: if no candidate contains the album, it falls to the next step.
-func (m *Manager) matchPorArtista(ctx context.Context, tags mediainfo.AudioTags, alvo enrich.FaixaAlvo, langs []string, cache *cacheDeAlbuns) (string, *enrich.AlbumImportado, bool) {
+func (m *Manager) matchPorArtista(ctx context.Context, tags mediainfo.AudioTags, alvo enrich.FaixaAlvo, langs []string, cache *cacheDeAlbuns) (string, *enrich.AlbumImportado, bool, error) {
 	nomeArtista := nomeArtistaDoAlbum(tags)
 	if nomeArtista == "" {
-		return "", nil, false
+		return "", nil, false, nil
 	}
 	resultados, err := m.musicaProvider.Buscar(ctx, nomeArtista, "artista", "")
 	if err != nil {
+		if uerr := providerUnavailable(err); uerr != nil {
+			return "", nil, false, uerr
+		}
 		log.Printf("scanner: busca textual do artista %q falhou: %v", nomeArtista, err)
-		return "", nil, false
+		return "", nil, false, nil
 	}
 	candidatos := make([]candidatoTexto, 0, len(resultados))
 	for _, res := range resultados {
@@ -485,12 +515,12 @@ func (m *Manager) matchPorArtista(ctx context.Context, tags mediainfo.AudioTags,
 	}
 	artistas := melhoresCandidatosTexto(nomeArtista, candidatos)
 	if len(artistas) == 0 {
-		return "", nil, false
+		return "", nil, false, nil
 	}
 	chave := chaveDoAlbum(tags)
 	for _, artistaMBID := range artistas {
 		if err := ctx.Err(); err != nil {
-			return "", nil, false
+			return "", nil, false, nil
 		}
 		// This candidate was already asked about this album IN THIS SCAN: the answer
 		// is a fact of the (artist, album) pair, not of the file. When the album
@@ -502,6 +532,9 @@ func (m *Manager) matchPorArtista(ctx context.Context, tags mediainfo.AudioTags,
 		}
 		faixaID, album, _, err := m.musicaImportador.ImportarFaixaPossuidaComAlbum(ctx, sourceMusicBrainz, artistaMBID, alvo, langs)
 		if err != nil {
+			if uerr := providerUnavailable(err); uerr != nil {
+				return "", nil, false, uerr
+			}
 			switch {
 			case errors.Is(err, enrich.ErrAlbumDoArtistaAusente):
 				// The source answered, and the answer is negative: a fact of the pair.
@@ -520,22 +553,25 @@ func (m *Manager) matchPorArtista(ctx context.Context, tags mediainfo.AudioTags,
 			if album != nil {
 				cache.guardarAlbumDoArtista(artistaMBID, chave, album.AlbumID)
 			}
-			return faixaID, album, true
+			return faixaID, album, true, nil
 		}
 	}
-	return "", nil, false
+	return "", nil, false, nil
 }
 
 // matchPorTituloDeAlbum is step 4b: it resolves the album by TITLE in the source
 // and uses its artist-credit (compilations/soundtracks). Silent degradation when
 // the source does not implement the capability -- the caller moves on to step 4.5.
-func (m *Manager) matchPorTituloDeAlbum(ctx context.Context, alvo enrich.FaixaAlvo, langs []string) (string, *enrich.AlbumImportado, bool) {
+func (m *Manager) matchPorTituloDeAlbum(ctx context.Context, alvo enrich.FaixaAlvo, langs []string) (string, *enrich.AlbumImportado, bool, error) {
 	faixaID, album, _, err := m.musicaImportador.ImportarFaixaPorTituloDeAlbumComAlbum(ctx, sourceMusicBrainz, alvo, langs)
 	if err != nil {
+		if uerr := providerUnavailable(err); uerr != nil {
+			return "", nil, false, uerr
+		}
 		log.Printf("scanner: import escopado por titulo de album %q falhou: %v", alvo.AlbumNome, err)
-		return "", nil, false
+		return "", nil, false, nil
 	}
-	return faixaID, album, faixaID != ""
+	return faixaID, album, faixaID != "", nil
 }
 
 // candidatoTexto is an (id,title) pair candidate to a textual match of the ARTIST

@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"log"
 	"net/http"
 
@@ -9,6 +10,7 @@ import (
 
 	"github.com/rafaelvieiras/my-media-db/internal/db/sqlcgen"
 	"github.com/rafaelvieiras/my-media-db/internal/execqueue"
+	"github.com/rafaelvieiras/my-media-db/internal/scanner"
 )
 
 // This file implements the RECONCILIATION OF ORPHAN CHILDREN, a complement to the
@@ -16,8 +18,9 @@ import (
 // series match failed at scan time (or the parent tree did not exist yet at that
 // moment) is never retried by the scan itself -- the match pipeline runs a SINGLE
 // time, per file, at scan time. This step tries again, in a small batch throttled per
-// item, reusing Manager.ReconciliarFaixaDraft/Manager.ReconciliarSerieDraft
-// (internal/scanner/reconciliar.go, already implemented).
+// item, reusing scanner.ReconcileBatch.ReconcileTrack (one batch per run, sharing the
+// album cache across tracks) and Manager.ReconciliarSerieDraft
+// (internal/scanner/reconciliar.go).
 
 // limiteReconciliacaoOrfaosPorExecucao is the ceiling of items checked PER TYPE
 // (track and series, separately) per job run -- same reasoning/value as
@@ -38,8 +41,8 @@ const limiteReconciliacaoOrfaosPorExecucao = 15
 // review queue, not how many were merely checked.
 func (s *Server) ReconciliarFilhosOrfaos(ctx context.Context, registro execqueue.Registro) (reconciliados int, err error) {
 	registro = orNullRegistry(registro)
-	// Without a scanner, ReconciliarFaixaDraft/ReconciliarSerieDraft would not even
-	// exist to call -- same guard as DescobrirArteLocalMusica.
+	// Without a scanner, ReconcileTrack/ReconciliarSerieDraft would not even exist
+	// to call -- same guard as DescobrirArteLocalMusica.
 	if s.scanner == nil {
 		return 0, nil
 	}
@@ -60,26 +63,43 @@ func (s *Server) ReconciliarFilhosOrfaos(ctx context.Context, registro execqueue
 	if err != nil {
 		return 0, err
 	}
+	// One batch shares the album/artist cache across every track reconciled in
+	// this run: tracks of the same album resolve locally after the first search.
+	batch := s.scanner.NewReconcileBatch()
 	total := len(faixas)
+	providerUnavailable := false
 	for i, row := range faixas {
 		registro.Progresso(execqueue.Progresso{Item: row.ID, Atual: i, Total: total})
-		if s.reconciliarECarimbar(ctx, row.ID, langCfg.Allowed, "faixa", s.scanner.ReconciliarFaixaDraft) {
+		linked, unavailable := s.reconciliarECarimbar(ctx, row.ID, langCfg.Allowed, "faixa", batch.ReconcileTrack)
+		if unavailable {
+			// The provider is down: stop the batch instead of fast-failing every
+			// remaining item and throttling them with zero network attempts.
+			providerUnavailable = true
+			break
+		}
+		if linked {
 			reconciliados++
 		}
 	}
 
-	series, err := s.leitura().ListarSeriesDraftComArquivo(ctx, sqlcgen.ListarSeriesDraftComArquivoParams{
-		DiasGlobal: int64(cfgRetry.RetryDays),
-		Limite:     limiteReconciliacaoOrfaosPorExecucao,
-	})
-	if err != nil {
-		return reconciliados, err
-	}
-	total += len(series)
-	for i, row := range series {
-		registro.Progresso(execqueue.Progresso{Item: row.ID, Atual: len(faixas) + i, Total: total})
-		if s.reconciliarECarimbar(ctx, row.ID, langCfg.Allowed, "série", s.scanner.ReconciliarSerieDraft) {
-			reconciliados++
+	if !providerUnavailable {
+		series, err := s.leitura().ListarSeriesDraftComArquivo(ctx, sqlcgen.ListarSeriesDraftComArquivoParams{
+			DiasGlobal: int64(cfgRetry.RetryDays),
+			Limite:     limiteReconciliacaoOrfaosPorExecucao,
+		})
+		if err != nil {
+			return reconciliados, err
+		}
+		total += len(series)
+		for i, row := range series {
+			registro.Progresso(execqueue.Progresso{Item: row.ID, Atual: len(faixas) + i, Total: total})
+			linked, unavailable := s.reconciliarECarimbar(ctx, row.ID, langCfg.Allowed, "série", s.scanner.ReconciliarSerieDraft)
+			if unavailable {
+				break
+			}
+			if linked {
+				reconciliados++
+			}
 		}
 	}
 	registro.Progresso(execqueue.Progresso{Atual: total, Total: total})
@@ -87,22 +107,27 @@ func (s *Server) ReconciliarFilhosOrfaos(ctx context.Context, registro execqueue
 	return reconciliados, nil
 }
 
-// reconciliarECarimbar calls `tentar` (Manager.ReconciliarFaixaDraft or
-// Manager.ReconciliarSerieDraft) for ONE item, logs a best-effort failure and
-// always STAMPS the attempt (same pattern as the artwork sweep/
-// EnriquecerRetroativo: the item was checked in this run, even without having
-// relinked -- otherwise the next batch would try again the next day, without
-// respecting the throttle). `rotulo` is only for the log message ("faixa"/
+// reconciliarECarimbar calls `tentar` (ReconcileBatch.ReconcileTrack, or
+// Manager.ReconciliarSerieDraft) for ONE item and logs a best-effort failure. It
+// STAMPS the attempt (same pattern as EnriquecerRetroativo: the item was checked
+// in this run, even without having relinked -- otherwise the next batch would try
+// again the next day without respecting the throttle), EXCEPT when the provider is
+// unavailable (scanner.ErrProviderUnavailable): then nothing reached the network,
+// so the item is left unstamped and unavailable=true tells the caller to stop the
+// batch early. `rotulo` is only for the log message ("faixa"/
 // "série").
-func (s *Server) reconciliarECarimbar(ctx context.Context, id string, langs []string, rotulo string, tentar func(context.Context, string, []string) (bool, error)) bool {
+func (s *Server) reconciliarECarimbar(ctx context.Context, id string, langs []string, rotulo string, tentar func(context.Context, string, []string) (bool, error)) (linked bool, unavailable bool) {
 	linked, err := tentar(ctx, id, langs)
 	if err != nil {
 		log.Printf("saude_biblioteca: reconciliação de %s órfã falhou para %s (best-effort, ignorado): %v", rotulo, id, err)
+		if errors.Is(err, scanner.ErrProviderUnavailable) {
+			return false, true
+		}
 	}
 	if werr := s.carimbarTentativaExterna(ctx, id); werr != nil {
 		log.Printf("saude_biblioteca: gravar tentativa de reconciliação falhou para %s: %v", id, werr)
 	}
-	return linked
+	return linked, false
 }
 
 // forcarReconciliacaoResultDTO is the response of POST

@@ -106,13 +106,15 @@ type Matcher interface {
 
 // CompletenessRecalculator is the subset of *server.Server that the Handler
 // consumes to recalculate the catalog completeness CACHE (a follow-up of the
-// retroactive enrichment work): it re-evaluates EVERY non-draft entity against
-// the ruler configured in /settings and writes entity_catalog_completeness,
-// which the listing/`/members` read (the listing does NOT calculate it live --
-// see the long note in internal/server/completeness.go/completeness_recalc.go
-// about why). A small interface, same pattern as Matcher/Contador: structurally
-// satisfied by *server.Server, without this package importing internal/server
-// (it avoids a cycle, since server.Handler is built FROM INSIDE the server, see
+// retroactive enrichment work): it re-evaluates every non-draft entity whose
+// type is present in the ruler configured in /settings and writes
+// entity_catalog_completeness, which the listing/`/members` read (the listing
+// does NOT calculate it live -- see the long note in
+// internal/server/completeness.go/completeness_recalc.go about why). Types absent
+// from the ruler are not swept and get no cache row (the card reads null). A small
+// interface, same pattern as Matcher/Contador: structurally satisfied by
+// *server.Server, without this package importing internal/server (it avoids a
+// cycle, since server.Handler is built FROM INSIDE the server, see
 // server.WithLibraryHealthJob).
 type CompletenessRecalculator interface {
 	RecalcularCompletudeCatalogacao(ctx context.Context, registro execqueue.Registro) (avaliados, incompletos int, err error)

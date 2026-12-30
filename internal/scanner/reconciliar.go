@@ -4,14 +4,16 @@ package scanner
 // that got stuck in draft because the match failed at scan time (or the parent
 // tree did not exist yet) is never retried by the scan itself -- the match
 // pipeline runs a SINGLE time, per file, at scan time (see the package comment of
-// musica.go/serie.go). The two methods exported here are called from OUTSIDE the
-// scanner package (server/job layer, analogous to RefreshLocalAsset in
-// recheck.go) to retry that resolution later, without re-walking the whole
-// datasource: they reuse the SAME matching logic of the scan
-// (Manager.matchTextualFaixa, Manager.tentarImportarSerie) outside the context of
-// a scanRun.
+// musica.go/serie.go). The reconciliation entry points exported here are called
+// from OUTSIDE the scanner package (server/job layer, analogous to RefreshLocalAsset
+// in recheck.go) to retry that resolution later, without re-walking the whole
+// datasource: ReconcileBatch/ReconcileTrack (tracks inside a batch that shares the
+// album cache), ReconciliarFaixaDraft (one track, through a one-item batch) and
+// ReconciliarSerieDraft. They reuse the SAME matching logic of the scan
+// (Manager.matchTextualComCache, Manager.tentarImportarSerie) outside the context
+// of a scanRun.
 //
-// Neither of them deletes the draft entity (non-destructive principle): it simply
+// None of them deletes the draft entity (non-destructive principle): it simply
 // ends up with no media_file (derived ownership drops to zero) and leaves the
 // review queue through the mechanism that already exists.
 
@@ -20,6 +22,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"path/filepath"
 	"strings"
@@ -28,19 +31,72 @@ import (
 	"github.com/rafaelvieiras/my-media-db/internal/enrich"
 	"github.com/rafaelvieiras/my-media-db/internal/mediainfo"
 	"github.com/rafaelvieiras/my-media-db/internal/naming"
+	"github.com/rafaelvieiras/my-media-db/internal/provider"
 	"github.com/rafaelvieiras/my-media-db/internal/tvmatch"
 )
+
+// ErrProviderUnavailable reports that a reconciliation could not talk to the
+// external source because it is temporarily unavailable (for example a circuit
+// breaker is open after repeated 503 responses). It is not a match failure:
+// callers must not stamp last_external_match_attempt_at for this item, so the
+// throttle does not park it for days after zero network attempts. ReconcileTrack
+// returns it only for this class of failure; every normal failure keeps the
+// linked=false, err=nil degradation.
+var ErrProviderUnavailable = errors.New("scanner: external provider unavailable")
+
+// providerUnavailable converts a provider availability error into the scanner
+// sentinel, preserving the original cause for errors.Is. Any other error returns
+// nil: normal matching failures keep degrading silently as before.
+func providerUnavailable(err error) error {
+	if errors.Is(err, provider.ErrUnavailable) {
+		return fmt.Errorf("%w: %w", ErrProviderUnavailable, err)
+	}
+	return nil
+}
+
+// ReconcileBatch carries the album/artist lookup cache shared by every track
+// reconciled in one batch (the same cacheDeAlbuns the scan uses, ADR-0042): the
+// first track of an album pays the MusicBrainz searches and the rest of the batch
+// resolves locally from the tracklist already in memory. It is meant to be used
+// sequentially (not safe for concurrent use).
+type ReconcileBatch struct {
+	m     *Manager
+	cache *cacheDeAlbuns
+}
+
+// NewReconcileBatch starts a reconciliation batch with a fresh album cache. The
+// caller reuses the same batch for every track reconciled in one run, so tracks of
+// the same album share the search results instead of repeating them.
+func (m *Manager) NewReconcileBatch() *ReconcileBatch {
+	return &ReconcileBatch{m: m, cache: novoCacheDeAlbuns()}
+}
 
 // ReconciliarFaixaDraft tries to relink an orphan DRAFT track (without an
 // entity_relation as the child of any album) against the identity tree that is
 // already resolved, re-extracting the tags of the file (its media_file) and
-// running the SAME matchTextualFaixa of the scan. Success: it repoints
+// running the SAME matchTextualComCache pipeline of the scan. Success: it repoints
 // media_file.entity_id of the draft track to the newly resolved track.
 // linked=false without an error is normal degradation (no provider/importer, no
 // media_file, tags not extractable, or no match -- never a business error, only a
-// real database/io error rises in err).
+// real database/io error or ErrProviderUnavailable rises in err).
+//
+// It delegates to a one-item ReconcileBatch, preserving the single-track API for
+// callers that reconcile a single entity; batch callers should keep one batch
+// across all tracks (NewReconcileBatch/ReconcileTrack).
 func (m *Manager) ReconciliarFaixaDraft(ctx context.Context, entityID string, langs []string) (linked bool, err error) {
-	mf, ok, err := m.mediaFilePresentePorEntity(ctx, entityID)
+	return m.NewReconcileBatch().ReconcileTrack(ctx, entityID, langs)
+}
+
+// ReconcileTrack reconciles ONE orphan DRAFT track inside the batch, reusing the
+// batch album cache. Success: it repoints media_file.entity_id of the draft track
+// to the newly resolved track and purges the replaced draft. linked=false without
+// an error is normal degradation (no provider/importer, no media_file, tags not
+// extractable, or no match). It returns ErrProviderUnavailable (wrapping the
+// provider cause) only when the source is temporarily unavailable, so batch
+// callers can skip stamping and stop early; any other error is a real database/io
+// failure.
+func (b *ReconcileBatch) ReconcileTrack(ctx context.Context, entityID string, langs []string) (linked bool, err error) {
+	mf, ok, err := b.m.mediaFilePresentePorEntity(ctx, entityID)
 	if err != nil {
 		return false, err
 	}
@@ -48,24 +104,27 @@ func (m *Manager) ReconciliarFaixaDraft(ctx context.Context, entityID string, la
 		return false, nil
 	}
 
-	tags, duracaoSegundos, ok := m.probarTags(ctx, mf.Path)
+	tags, duracaoSegundos, ok := b.m.probarTags(ctx, mf.Path)
 	if !ok {
 		return false, nil
 	}
 
-	faixaID, _, ok := m.matchTextualFaixa(ctx, tags, duracaoSegundos, langs, nil)
+	faixaID, ok, err := b.m.matchTextualComCache(ctx, tags, duracaoSegundos, langs, b.cache)
+	if err != nil {
+		return false, err
+	}
 	if !ok {
 		return false, nil
 	}
 
-	if err := sqlcgen.New(m.db.Write).AtualizarMediaFileEntityID(ctx, sqlcgen.AtualizarMediaFileEntityIDParams{
+	if err := sqlcgen.New(b.m.db.Write).AtualizarMediaFileEntityID(ctx, sqlcgen.AtualizarMediaFileEntityIDParams{
 		EntityID:        faixaID,
 		MatchConfidence: nfFloat(confMusicaTextual),
 		ID:              mf.ID,
 	}); err != nil {
 		return false, err
 	}
-	m.purgarRascunhoSubstituido(ctx, entityID)
+	b.m.purgarRascunhoSubstituido(ctx, entityID)
 	return true, nil
 }
 

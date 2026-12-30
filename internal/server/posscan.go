@@ -8,7 +8,7 @@ package server
 // saude_biblioteca job -- 15 items per type, 15-day throttle.
 //
 // There is NO new matching logic here: each item reuses the existing path
-// (scanner.ReconciliarFaixaDraft / scanner.ReconciliarSerieDraft /
+// (scanner.ReconcileBatch.ReconcileTrack / scanner.ReconciliarSerieDraft /
 // Server.TentarAutoMatchFilme). What this file adds is (1) the slice per
 // library_source, (2) the absence of the day throttle (it is the scan retry the
 // owner just asked for) and (3) the optional materialization of whoever gained an
@@ -90,13 +90,22 @@ func (s *Server) ProcessarPosScan(ctx context.Context, sourceID string) error {
 	if err != nil {
 		return err
 	}
+	// One batch shares the album/artist cache across every track reconciled in
+	// this post-scan: tracks of the same album resolve locally after the first search.
+	batch := s.scanner.NewReconcileBatch()
 	albumMaterializar := make(map[string]bool)
 	faixasOk := 0
 	for _, row := range faixas {
 		if ctx.Err() != nil || esgotou(limite) {
 			break
 		}
-		if !s.reconciliarECarimbar(ctx, row.ID, langCfg.Allowed, "faixa", s.scanner.ReconciliarFaixaDraft) {
+		linked, unavailable := s.reconciliarECarimbar(ctx, row.ID, langCfg.Allowed, "faixa", batch.ReconcileTrack)
+		if unavailable {
+			// Provider unavailable: stop the track batch instead of fast-failing every
+			// remaining item and stamping them with zero network attempts.
+			break
+		}
+		if !linked {
 			continue
 		}
 		faixasOk++
@@ -126,7 +135,11 @@ func (s *Server) ProcessarPosScan(ctx context.Context, sourceID string) error {
 		if ctx.Err() != nil || esgotou(limite) {
 			break
 		}
-		if s.reconciliarECarimbar(ctx, row.ID, langCfg.Allowed, "série", s.scanner.ReconciliarSerieDraft) {
+		linked, unavailable := s.reconciliarECarimbar(ctx, row.ID, langCfg.Allowed, "série", s.scanner.ReconciliarSerieDraft)
+		if unavailable {
+			break
+		}
+		if linked {
 			seriesOk++
 		}
 	}

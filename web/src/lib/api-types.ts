@@ -1952,7 +1952,7 @@ export interface components {
       still_url?: string | null
       /** @description Why the item is in the REVIEW queue when it is neither a draft nor a low-confidence match (0060, ADR-0051): the attach happened without enough evidence to prove the identity — a folder that states no year against an entity that has one, for instance. OPTIONAL: present only in the cards of GET /api/v1/review and only for an item with a finding; absent everywhere else. `reason` is a stable token, `detail` is a measurement in words (never parsed). Nothing is undone by it: the finding says where to look. */
       attach_finding?: components['schemas']['AttachFinding'] | null
-      /** @description Catalog completeness of the item (0058) against the ruler configured in /settings (0057). `null` when the item is a draft (never matched) OR when it has not gone through the first run of the `saude_biblioteca` job that fills the cache yet (0053) — this field is read from a persisted cache, recomputed in batch, so it can become outdated with respect to the config until the next run of the job (unlike `ResolvedEntity.catalog_completeness`, computed live on every request). */
+      /** @description Catalog completeness of the item (0058) against the ruler configured in /settings (0057). `null` when the item is a draft (never matched), when its `entity.type` is absent from the configured ruler (the batch sweep only evaluates configured types, so an unconfigured type gets no cache row), OR when it has not gone through the first run of the `saude_biblioteca` job that fills the cache yet (0053) — this field is read from a persisted cache, recomputed in batch, so it can become outdated with respect to the config until the next run of the job (unlike `ResolvedEntity.catalog_completeness`, computed live on every request). */
       catalog_completeness:
         components['schemas']['CatalogCompletenessResult'] | null
     }
@@ -1965,7 +1965,7 @@ export interface components {
     }
     /** @description Result of the CATALOG completeness evaluation (0058) of an item against the per-type ruler configured in 0057 — distinct from the OWNERSHIP completeness (`EntityCard.owned`/`OwnershipInfo`). Reused in `EntityCard.catalog_completeness` and `ResolvedEntity.catalog_completeness`. */
     CatalogCompletenessResult: {
-      /** @description true when the item satisfies the whole ruler, or when the type has no entry in the config (a type without a ruler is never incomplete). */
+      /** @description true when the item satisfies the whole ruler, or -- on the live detail path -- when the type has no entry in the config (a type without a ruler is never incomplete); the listing cache has no row (`null`) for unconfigured types because the batch sweep only evaluates configured types. */
       complete: boolean
       /** @description STABLE keys of what is missing, in a fixed order (description, runtime, certification, keywords, cast, media_file, artwork:<kind>...). Free string (it is not a closed enum here): the possible values today are `description`, `runtime`, `certification`, `keywords`, `cast`, `media_file`, or `artwork:<kind>` (one item per artwork kind ABSENT from the configured list, e.g. `artwork:poster`, `artwork:fanart`). `[]` when `complete` is true. */
       missing: string[]
@@ -2792,7 +2792,7 @@ export interface components {
       /** @description Reason when `disponivel=false` (e.g. "download failed: no network", "custom path unreachable: ..."). `null` when available. */
       detalhe?: string | null
     }
-    /** @description "Catalog completeness" config (briefing 0057): per `entity.type`, which fields/artwork the owner considers desirable for the item to be well cataloged. A concept DIFFERENT from OWNERSHIP completeness (how many episodes/ seasons the owner HAS on disk, `web/src/lib/entity-badges.ts`). Top-level key = `entity.type` — OPEN (today only `movie`/`tv` have UI, but the schema does not fix an enum, since `entity.type` is free TEXT). A type absent from the object means "nothing required" for that type. It is the PUT body and the response of GET/PUT /settings/catalog-completeness. */
+    /** @description "Catalog completeness" config (briefing 0057): per `entity.type`, which fields/artwork the owner considers desirable for the item to be well cataloged. A concept DIFFERENT from OWNERSHIP completeness (how many episodes/ seasons the owner HAS on disk, `web/src/lib/entity-badges.ts`). Top-level key = `entity.type` — OPEN (today only `movie`/`tv` have UI, but the schema does not fix an enum, since `entity.type` is free TEXT). A type absent from the object means "nothing required" for that type, and the batch cache sweep does not evaluate it (cards of that type have `catalog_completeness: null`). It is the PUT body and the response of GET/PUT /settings/catalog-completeness. */
     CatalogCompletenessSettings: {
       [key: string]: components['schemas']['TypeCompletenessConfig']
     }

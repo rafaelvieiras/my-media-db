@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light" />
+    <title>Jobs screen redesign · MyMediaDB design review</title>
+    <link rel="stylesheet" href="mock.css" />
+  </head>
+  <body data-variant="index">
+    <header class="app-header">
+      <div class="app-header__inner">
+        <a class="brand" href="index.html">
+          <svg class="icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m16 6 4 14"/><path d="M12 6v14"/><path d="M8 8v12"/><path d="M4 4v16"/></svg>
+          MyMediaDB
+        </a>
+        <span class="header-note">Design review · Admin · Jobs</span>
+      </div>
+    </header>
+
+    <main class="index-shell">
+      <section class="index-hero">
+        <div class="index-kicker">
+          <span class="badge badge-outline">Static mockup</span>
+          <span>Branch <code>docs/jobs-screen-mockups</code></span>
+        </div>
+        <h1 class="index-title">Two directions for the Jobs admin screen</h1>
+        <p class="index-lead">
+          Choose a direction before implementation. Both options use the production shell (AppHeader + admin sidebar), Geist, the light shadcn tokens, and realistic data for the jobs after the upcoming changes: <strong>Library health</strong> (7-step scan + curation, no art sweep), the new daily <strong>Artwork sweep</strong> at 04:30, <strong>Materialize missing media</strong> at 05:00, <strong>Trailers &amp; theme songs</strong>, <strong>Identity suggestions</strong>, and <strong>Database backup</strong>. All jobs share one sequential worker, so the seeded timestamps form a chronological queue.
+        </p>
+        <div class="index-meta" role="group" aria-label="Mockup summary">
+          <span><strong>6</strong> jobs</span>
+          <span><strong>3</strong> categories</span>
+          <span>1440×900 &amp; 390×844</span>
+          <span>Focus states &amp; semantic controls</span>
+          <span>Opens through file://</span>
+        </div>
+      </section>
+
+      <section class="options-grid" aria-label="Design options">
+        <article class="option-card">
+          <a class="option-preview" href="variant-a.html" aria-label="Open Option A, Control room">
+            <img src="thumbs/variant-a-1440x900.png" alt="Option A, Control room: grouped jobs list with overview strip and side inspector" width="1440" height="900" />
+          </a>
+          <div class="option-body">
+            <div class="option-eyebrow">
+              <span class="badge badge-default">Option A</span>
+              <span class="option-type">Control room</span>
+            </div>
+            <h2 class="option-title">Compact grouped list + side inspector</h2>
+            <p class="option-desc">
+              A dense control surface: overview strip on top, jobs grouped by category, and the selected row opens a persistent inspector beside the list.
+            </p>
+            <ul class="option-bullets">
+              <li>Top strip with running now, next runs, and failures.</li>
+              <li>Categories: Library scans, Enrichment &amp; artwork, Maintenance.</li>
+              <li>Inspector holds description, schedule, cron, toggle, progress, run action and history (loading, error with Retry, empty); bottom sheet on mobile.</li>
+            </ul>
+            <div class="option-actions">
+              <a class="btn btn-primary" href="variant-a.html">Open Control room</a>
+              <a class="link-btn" href="thumbs/variant-a-390x844.png">Mobile still</a>
+            </div>
+          </div>
+        </article>
+
+        <article class="option-card">
+          <a class="option-preview" href="variant-b.html" aria-label="Open Option B, Operations board">
+            <img src="thumbs/variant-b-1440x900.png" alt="Option B, Operations board: active-run banner above a two-column grid of job cards" width="1440" height="900" />
+          </a>
+          <div class="option-body">
+            <div class="option-eyebrow">
+              <span class="badge badge-default">Option B</span>
+              <span class="option-type">Operations board</span>
+            </div>
+            <h2 class="option-title">Active-run banner + self-contained job cards</h2>
+            <p class="option-desc">
+              A scannable operations board: one strong running banner, category filters, and cards that carry schedule, last result, next run and the primary Run action.
+            </p>
+            <ul class="option-bullets">
+              <li>Dark active-run banner with live progress, current item and elapsed time.</li>
+              <li>Two-column card grid with category filter chips and fewer table-like rows.</li>
+              <li>Details opens a side sheet (bottom sheet on mobile) with schedule, cron, history loading/error/empty states.</li>
+            </ul>
+            <div class="option-actions">
+              <a class="btn btn-primary" href="variant-b.html">Open Operations board</a>
+              <a class="link-btn" href="thumbs/variant-b-390x844.png">Mobile still</a>
+            </div>
+          </div>
+        </article>
+      </section>
+
+      <section class="compare-grid" aria-label="Comparison and shared behavior">
+        <div class="note-card">
+          <h3>Which direction fits which need</h3>
+          <table class="compare-table">
+            <thead>
+              <tr>
+                <th scope="col"></th>
+                <th scope="col">A · Control room</th>
+                <th scope="col">B · Operations board</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Primary unit</th>
+                <td>Grouped row + inspector</td>
+                <td>Self-contained card</td>
+              </tr>
+              <tr>
+                <th scope="row">Scan pattern</th>
+                <td>Scan list, inspect one job</td>
+                <td>Scan cards, expand details</td>
+              </tr>
+              <tr>
+                <th scope="row">Running job</th>
+                <td>Overview strip + selected row</td>
+                <td>Full-width active banner</td>
+              </tr>
+              <tr>
+                <th scope="row">Mobile</th>
+                <td>Stacked strip + list; bottom-sheet inspector</td>
+                <td>Banner + one-column cards; bottom-sheet details</td>
+              </tr>
+              <tr>
+                <th scope="row">Best when</th>
+                <td>You want density and quick status triage</td>
+                <td>You want scannability and a less table-like feel</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="note-card">
+          <h3>Preserved in both options</h3>
+          <ul class="check-list">
+            <li><svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span><strong>Automatic schedule toggle</strong> flips only the enabled flag and recomputes the next run from the saved cron (matches <code>PATCH /jobs/{id}</code>). Enabling a job with no cron leaves it unscheduled — there is no implicit <code>0 3 * * *</code> seeding.</span></li>
+            <li><svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span><strong>Cron edit + save</strong> with inline validation and success feedback; an empty value clears <code>schedule_cron</code> without changing <code>enabled</code>. The backend validates with robfig/cron; this mock approximates the 5-field form (numbers, names, lists, ranges, <code>/step</code>) and does not support <code>@descriptors</code> or <code>L/W/#</code>.</span></li>
+            <li><svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span><strong>Run now</strong> opens a confirmation naming the job and showing the last run duration; one run at a time. Focus returns to a visible control after confirming.</span></li>
+            <li><svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span><strong>Last/next run, duration, counts and last message</strong>; long failed messages clamp with an expand toggle. Next-run dates that cross New Year include the year.</span></li>
+            <li><svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span><strong>Live progress</strong> with step index/label, done/total, ok/failed, elapsed, current item and a semantic progress bar. The running Library health instance shows Step 1 of 7 · Scanning sources, matching <code>internal/job/libraryhealth</code>.</span></li>
+            <li><svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span><strong>Expandable history</strong> with loading, empty/never-ran, rows and an error state with Retry; rows show timestamp, trigger, status, duration, counts and message.</span></li>
+            <li><svg class="icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 6 9 17l-5-5"/></svg><span><strong>Loading, error and empty screen states</strong>, plus history error and never-ran states, previewable from the footer of either variant and through <code>?state=</code> query parameters.</span></li>
+          </ul>
+        </div>
+      </section>
+
+      <section class="index-section" aria-labelledby="states-title">
+        <h2 class="index-section__title" id="states-title">Visible states</h2>
+        <p class="index-section__sub">
+          The same states are reachable in both variants through the footer’s <strong>Preview state</strong> control (Ready · Loading · Error · Empty · History error · Never ran). Error screens and history errors offer Retry; loading and empty screen copy follows the existing DataScreen; Database backup is the never-ran job with an empty history. Both variants also read <code>?state=ready|loading|error|empty|history-error|history-empty</code> (aliases <code>never-ran</code> and <code>empty-history</code>).
+        </p>
+        <div class="state-grid">
+          <div class="state-specimen">
+            <div class="state-specimen__label">Loading</div>
+            <div class="state-specimen__body" role="status">
+              <span class="state-specimen__loading">
+                <svg class="icon spinner" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
+                Loading the jobs…
+              </span>
+            </div>
+          </div>
+          <div class="state-specimen">
+            <div class="state-specimen__label">Error</div>
+            <div class="state-specimen__body" role="alert">
+              <span class="state-panel__icon state-panel__icon--error">
+                <svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+              </span>
+              <span class="state-specimen__title state-specimen__title--error">Could not load the jobs</span>
+              <span class="state-specimen__desc">The jobs service did not respond. Check that the API is running, then try again.</span>
+              <span class="btn btn-outline btn-sm" aria-hidden="true">Retry</span>
+            </div>
+          </div>
+          <div class="state-specimen">
+            <div class="state-specimen__label">Empty</div>
+            <div class="state-specimen__body" role="status">
+              <span class="state-panel__icon">
+                <svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/><rect width="20" height="14" x="2" y="6" rx="2"/></svg>
+              </span>
+              <span class="state-specimen__title">No job registered</span>
+              <span class="state-specimen__desc">No job type has been registered in the binary yet.</span>
+            </div>
+          </div>
+          <div class="state-specimen">
+            <div class="state-specimen__label">History loading</div>
+            <div class="state-specimen__body" role="status">
+              <span class="state-specimen__loading">
+                <svg class="icon spinner" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
+                Loading the history…
+              </span>
+            </div>
+          </div>
+          <div class="state-specimen">
+            <div class="state-specimen__label">History error</div>
+            <div class="state-specimen__body" role="alert">
+              <span class="state-specimen__title state-specimen__title--error">Could not load the history</span>
+              <span class="state-specimen__desc">The jobs service did not return the run history for this job.</span>
+              <span class="btn btn-outline btn-sm" aria-hidden="true">Retry</span>
+            </div>
+          </div>
+          <div class="state-specimen">
+            <div class="state-specimen__label">Never ran / empty history</div>
+            <div class="state-specimen__body" role="status">
+              <span class="state-panel__icon">
+                <svg class="icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>
+              </span>
+              <span class="state-specimen__title">No execution recorded yet.</span>
+              <span class="state-specimen__desc">Database backup is disabled and has never run, so its history is empty.</span>
+            </div>
+          </div>
+        </div>
+        <div class="note-card" style="margin-top: 12px">
+          <h3>Preview state query parameters</h3>
+          <ul class="notes-list">
+            <li><code>?state=ready</code> — ready screen (default).</li>
+            <li><code>?state=loading</code> / <code>?state=error</code> / <code>?state=empty</code> — screen-level loading, error with Retry, and “No job registered”.</li>
+            <li><code>?state=history-error</code> — ready screen with Artwork sweep selected, its run history in the error state and a working Retry.</li>
+            <li><code>?state=history-empty</code> — ready screen with Database backup selected: never ran and empty history (aliases <code>never-ran</code>, <code>empty-history</code>).</li>
+            <li>Examples: <a href="variant-a.html?state=history-error" style="text-decoration: underline; text-underline-offset: 2px">variant-a.html?state=history-error</a> or <a href="variant-b.html?state=history-empty" style="text-decoration: underline; text-underline-offset: 2px">variant-b.html?state=history-empty</a>.</li>
+          </ul>
+        </div>
+      </section>
+
+      <section class="index-section" aria-labelledby="gallery-title">
+        <h2 class="index-section__title" id="gallery-title">Interaction states</h2>
+        <p class="index-section__sub">
+          Captured from the live mockups with Playwright: failed-message expansion (a job-level database lock, while Artwork sweep history rows keep found/empty/error counts), history rows, history error with Retry, never-ran/empty history, confirmation flow, side sheets, and mobile bottom sheets.
+        </p>
+        <div class="gallery-grid">
+          <figure class="gallery-item">
+            <a href="variant-a.html" aria-label="Open Option A">
+              <img src="thumbs/variant-a-failed-1440x900.png" alt="Option A with Artwork sweep selected, showing the expanded job-level database lock error and history rows" width="1440" height="900" />
+            </a>
+            <figcaption><strong>A · failed job selected.</strong> The long job-level database lock message expands in the inspector; history rows show trigger, status, duration, counts and messages.</figcaption>
+          </figure>
+          <figure class="gallery-item">
+            <a href="variant-b.html" aria-label="Open Option B">
+              <img src="thumbs/variant-b-details-1440x900.png" alt="Option B with the Artwork sweep details sheet open, showing schedule controls and history" width="1440" height="900" />
+            </a>
+            <figcaption><strong>B · details sheet.</strong> The side sheet holds description, schedule toggle, cron form, run action, full failure message and history.</figcaption>
+          </figure>
+          <figure class="gallery-item">
+            <a href="variant-a.html" aria-label="Open Option A">
+              <img src="thumbs/variant-a-run-confirm-1440x900.png" alt="Option A run confirmation dialog showing the last run duration" width="1440" height="900" />
+            </a>
+            <figcaption><strong>A · run confirmation.</strong> Starting a run states the verb, the last duration (1m 12s for Artwork sweep) and that only one run happens at a time.</figcaption>
+          </figure>
+          <figure class="gallery-item">
+            <a href="variant-b.html" aria-label="Open Option B">
+              <img src="thumbs/variant-b-failed-expanded-1440x900.png" alt="Option B with the failed Artwork sweep job-level message expanded on the card" width="1440" height="900" />
+            </a>
+            <figcaption><strong>B · inline failed message.</strong> The long database-lock job failure is clamped by default and expands on the card; the details sheet carries it too.</figcaption>
+          </figure>
+          <figure class="gallery-item">
+            <a href="variant-a.html?state=history-error" aria-label="Open Option A history error state">
+              <img src="thumbs/variant-a-history-error-1440x900.png" alt="Option A inspector showing a history load error with a Retry button" width="1440" height="900" />
+            </a>
+            <figcaption><strong>A · history error.</strong> The history body shows “Could not load the history” with Retry; after Retry the rows load and focus returns to the history toggle.</figcaption>
+          </figure>
+          <figure class="gallery-item">
+            <a href="variant-b.html?state=history-error" aria-label="Open Option B history error state">
+              <img src="thumbs/variant-b-history-error-1440x900.png" alt="Option B details sheet showing a history load error with Retry" width="1440" height="900" />
+            </a>
+            <figcaption><strong>B · history error.</strong> Same reachable error inside the side sheet; Retry reloads the run rows with focus restored.</figcaption>
+          </figure>
+          <figure class="gallery-item">
+            <a href="variant-a.html?state=history-empty" aria-label="Open Option A never-ran state">
+              <img src="thumbs/variant-a-history-empty-1440x900.png" alt="Option A with Database backup selected, showing Never ran and an empty history" width="1440" height="900" />
+            </a>
+            <figcaption><strong>A · never ran.</strong> Database backup is disabled, last result “Never ran”, and the expanded history shows the empty state.</figcaption>
+          </figure>
+          <figure class="gallery-item">
+            <a href="variant-b.html?state=history-empty" aria-label="Open Option B never-ran state">
+              <img src="thumbs/variant-b-history-empty-1440x900.png" alt="Option B details sheet for Database backup showing Never ran and an empty history" width="1440" height="900" />
+            </a>
+            <figcaption><strong>B · never ran.</strong> Same empty-history state in the side sheet: no execution recorded yet.</figcaption>
+          </figure>
+        </div>
+        <div class="gallery-grid" style="margin-top: 14px; grid-template-columns: repeat(2, minmax(0, 1fr))">
+          <figure class="gallery-item">
+            <a href="variant-a.html" style="aspect-ratio: 390 / 844; max-width: 220px; margin: 0 auto; border-bottom: 1px solid var(--border)" aria-label="Open Option A mobile">
+              <img src="thumbs/variant-a-sheet-390x844.png" alt="Option A mobile with the inspector bottom sheet open" width="390" height="844" />
+            </a>
+            <figcaption><strong>A · mobile inspector sheet.</strong> A row tap opens the native bottom sheet with all inspector controls and history.</figcaption>
+          </figure>
+          <figure class="gallery-item">
+            <a href="variant-b.html" style="aspect-ratio: 390 / 844; max-width: 220px; margin: 0 auto; border-bottom: 1px solid var(--border)" aria-label="Open Option B mobile">
+              <img src="thumbs/variant-b-details-390x844.png" alt="Option B mobile with the details bottom sheet open" width="390" height="844" />
+            </a>
+            <figcaption><strong>B · mobile details sheet.</strong> Same bottom-sheet pattern; the board stays one column with no horizontal overflow.</figcaption>
+          </figure>
+          <figure class="gallery-item">
+            <a href="variant-a.html?state=history-error" style="aspect-ratio: 390 / 844; max-width: 220px; margin: 0 auto; border-bottom: 1px solid var(--border)" aria-label="Open Option A mobile history error">
+              <img src="thumbs/variant-a-history-error-390x844.png" alt="Option A mobile bottom sheet showing history load error with Retry" width="390" height="844" />
+            </a>
+            <figcaption><strong>A · mobile history error.</strong> The bottom sheet carries the history error and Retry; focus stays within the dialog.</figcaption>
+          </figure>
+          <figure class="gallery-item">
+            <a href="variant-b.html?state=history-empty" style="aspect-ratio: 390 / 844; max-width: 220px; margin: 0 auto; border-bottom: 1px solid var(--border)" aria-label="Open Option B mobile never ran">
+              <img src="thumbs/variant-b-history-empty-390x844.png" alt="Option B mobile bottom sheet for Database backup showing Never ran and empty history" width="390" height="844" />
+            </a>
+            <figcaption><strong>B · mobile never ran.</strong> Database backup selected in the bottom sheet: never ran, empty history, no horizontal overflow.</figcaption>
+          </figure>
+          <figure class="gallery-item">
+            <a href="variant-a.html?state=history-empty" style="aspect-ratio: 390 / 844; max-width: 220px; margin: 0 auto; border-bottom: 1px solid var(--border)" aria-label="Open Option A mobile never ran">
+              <img src="thumbs/variant-a-history-empty-390x844.png" alt="Option A mobile bottom sheet for Database backup showing Never ran and empty history" width="390" height="844" />
+            </a>
+            <figcaption><strong>A · mobile never ran.</strong> The inspector bottom sheet shows Database backup never ran with empty history.</figcaption>
+          </figure>
+          <figure class="gallery-item">
+            <a href="variant-b.html?state=history-error" style="aspect-ratio: 390 / 844; max-width: 220px; margin: 0 auto; border-bottom: 1px solid var(--border)" aria-label="Open Option B mobile history error">
+              <img src="thumbs/variant-b-history-error-390x844.png" alt="Option B mobile bottom sheet showing history load error with Retry" width="390" height="844" />
+            </a>
+            <figcaption><strong>B · mobile history error.</strong> The bottom sheet shows “Could not load the history” with a working Retry.</figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section class="index-section" aria-labelledby="notes-title">
+        <h2 class="index-section__title" id="notes-title">Design notes</h2>
+        <ul class="notes-list">
+          <li><strong>Shell and tokens:</strong> AppHeader (Library / Search / Dashboard + language control) and the admin sidebar are reproduced from the app; cards and controls use the light shadcn tokens (background, card, muted, secondary, primary, border, destructive, ring). Geist Variable is bundled locally (latin + latin-ext woff2).</li>
+          <li><strong>Job model after upcoming changes (single worker, concurrency 1):</strong> <code>backup_vacuum</code> — seeded <code>0 3 * * *</code>, disabled, cron kept, never ran in this dataset; <code>saude_biblioteca</code> — <code>0 4 * * *</code>, enabled, last scheduled run 04:00–04:21, currently running manually at 09:36 with Step 1/7 “Scanning sources” (the 7 steps mirror <code>internal/job/libraryhealth</code>; scanner + curation, no art sweep); <code>artwork_sweep</code> — new ADR-0064 daily job at <code>30 4 * * *</code>, enabled, latest run failed at 04:30 in 1m 12s with a job-level database lock (per-item provider errors stay inside a successful run: previous rows show 1,451 checked / 1,284 found / 155 empty / 12 error); <code>midias_faltantes</code> — <code>0 5 * * *</code>, enabled, 05:00–05:12 succeeded; <code>trailer_tema_faltantes</code> — seeded <code>30 4 * * *</code>, disabled with cron kept, daily history through Dec 26 while last enabled, succeeded; <code>sugerir_identidades</code> — <code>0 5 * * *</code>, disabled with cron kept, daily history through Dec 26 while last enabled, succeeded. Run windows do not overlap: 04:00–04:21 health, 04:30–04:31 artwork, 05:00–05:12 materialize.</li>
+          <li><strong>States covered in both:</strong> Running now (Step 1/7, done/total, ok/failed, elapsed, current item), one realistic job-level failure with truncated/expandable message and history, enabled scheduled, disabled with cron kept, manual-only, never-ran job with empty history, history loading/error with Retry/rows, loading/error/empty screen previews, rollback-safe confirm dialog with last duration, inline cron validation error and saved feedback.</li>
+          <li><strong>Mobile behavior:</strong> Below 768 px the admin sidebar becomes a native drawer; both variants become single column. Option A’s inspector and Option B’s details become bottom sheets with native <code>&lt;dialog&gt;</code> focus handling. Buttons, overview links, inputs, rows, filters, menu links, the switch and the mock segmented controls use 44 px minimum touch targets; inline prose links are the only smaller targets. No horizontal scroll at 390 px. The modal action stack keeps DOM and visual order (Cancel above Run now; no column-reverse).</li>
+          <li><strong>Accessibility:</strong> landmarks and headings, <code>role="switch"</code> with <code>aria-checked</code>, labelled cron input with <code>aria-invalid</code> + <code>role="alert"</code>, <code>role="progressbar"</code> with values and text, visible focus rings on all controls, <code>aria-expanded</code> on history/message toggles, native dialog labels set only while a dialog is populated and cleared on close, generic grouping divs use explicit roles, focus restored after Retry/confirm-run and after resize-driven sheet close, and <code>prefers-reduced-motion</code> support.</li>
+          <li><strong>Cron parser limitation:</strong> the mock’s validator covers 5-field expressions with numbers, JAN–DEC / SUN–SAT names, lists, ranges and <code>/step</code>; it does not support <code>@daily</code>-style descriptors or the <code>L</code>, <code>W</code>, <code>#</code> extensions that a full robfig/cron parser may accept. Empty always clears the cron while leaving the enabled flag untouched, matching the backend PATCH.</li>
+          <li><strong>Mock-only controls:</strong> the footer of each variant has “All options”, a switch to the other variant, and the state preview segmented controls (including History error and Never ran). They sit below the product UI and are not part of the proposed screen. State previews are also reachable through <code>?state=</code> query parameters documented above.</li>
+        </ul>
+      </section>
+
+      <footer class="index-footer">
+        Design mockup only — no production code changed. Open <a href="variant-a.html" style="text-decoration: underline; text-underline-offset: 2px">Option A</a> or <a href="variant-b.html" style="text-decoration: underline; text-underline-offset: 2px">Option B</a> in a browser; screenshots live in <code>thumbs/</code>.
+      </footer>
+    </main>
+  </body>
+</html>
