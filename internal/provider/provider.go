@@ -20,6 +20,13 @@ import (
 // errors.Is(err, provider.ErrNaoEncontrado).
 var ErrNaoEncontrado = errors.New("provider: item nao encontrado na fonte")
 
+// ErrUnavailable is the SENTINEL error that a provider returns when the source is
+// temporarily unavailable (for example a circuit breaker that is open after
+// repeated 503 responses). It is distinct from a negative lookup: the caller must
+// not treat the attempt as a real match failure nor throttle the item as already
+// tried. Compare with errors.Is(err, provider.ErrUnavailable).
+var ErrUnavailable = errors.New("provider: source temporarily unavailable")
+
 // Provider is an external metadata source. Implementations are injected into the server
 // through an option; nil means "external search off" (it degrades to local results only,
 // without an error).

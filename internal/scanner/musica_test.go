@@ -45,6 +45,9 @@ const (
 // change does NOT call the source again (incrementality).
 type fakeMusicaProvider struct {
 	buscarN, arvoreN, resolverN, albumFaixaN, albumNomeN int
+	// buscarErr, when set, is returned by Buscar -- used to simulate a provider
+	// outage (for example an open circuit breaker).
+	buscarErr error
 }
 
 func (p *fakeMusicaProvider) Nome() string { return sourceMusicBrainz }
@@ -87,6 +90,9 @@ func albumFixture() provider.AlbumExterno {
 // (intentional ambiguity); anything else -> empty.
 func (p *fakeMusicaProvider) Buscar(_ context.Context, query, tipo, _ string) ([]provider.ResultadoExterno, error) {
 	p.buscarN++
+	if p.buscarErr != nil {
+		return nil, p.buscarErr
+	}
 	if tipo != "" && tipo != "artista" {
 		return nil, nil
 	}

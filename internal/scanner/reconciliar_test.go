@@ -2,6 +2,8 @@ package scanner
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -183,6 +185,110 @@ func TestReconciliarFaixaDraftSemDuracaoChegaZero(t *testing.T) {
 	}
 	if spy.ultimoAlvo.DuracaoSegundos != 0 {
 		t.Errorf("FaixaAlvo.DuracaoSegundos = %v, quero 0 (duração desconhecida)", spy.ultimoAlvo.DuracaoSegundos)
+	}
+}
+
+// TestReconcileBatchSharesAlbumCacheAcrossTracks covers the batch cache: two draft
+// tracks of the same album reconciled through the same ReconcileBatch pay the
+// network import only once, and the second track is resolved locally from the
+// album tracklist already in memory (the same cacheDeAlbuns the scan uses).
+func TestReconcileBatchSharesAlbumCacheAcrossTracks(t *testing.T) {
+	d := abrirDB(t)
+	root := t.TempDir()
+	trackOne := filepath.Join(root, "01 - Track One.mp3")
+	trackTwo := filepath.Join(root, "02 - Track Two.mp3")
+	escrever(t, trackOne)
+	escrever(t, trackTwo)
+
+	spy := &spyMusicaImportador{
+		faixaID:      "track-first",
+		faixaDoCache: "track-second",
+		album: &enrich.AlbumImportado{
+			AlbumID:     "album-1",
+			ArtistaMBID: mbidArtistaFixture,
+			Album:       albumFixture(),
+		},
+	}
+	preSemearFaixaSpy(t, d, spy.faixaID, "Track One")
+	preSemearFaixaSpy(t, d, spy.faixaDoCache, "Track Two")
+
+	m := NewManagerComProber(d, proberComTags{porPath: map[string]mediainfo.AudioTags{
+		trackOne: {AlbumArtist: "Fake Band", Album: "Fake Album", Title: "Track One", TrackNumber: 1},
+		trackTwo: {AlbumArtist: "Fake Band", Album: "Fake Album", Title: "Track Two", TrackNumber: 2},
+	}})
+	m.ConfigurarMusica(spy, &fakeMusicaProvider{})
+
+	criarFaixaDraftOrfa(t, d, "draft-track-one", "Track One", trackOne)
+	criarFaixaDraftOrfa(t, d, "draft-track-two", "Track Two", trackTwo)
+
+	batch := m.NewReconcileBatch()
+	for _, draftID := range []string{"draft-track-one", "draft-track-two"} {
+		linked, err := batch.ReconcileTrack(context.Background(), draftID, []string{"en"})
+		if err != nil {
+			t.Fatalf("ReconcileTrack(%s): %v", draftID, err)
+		}
+		if !linked {
+			t.Fatalf("ReconcileTrack(%s): linked = false, want true", draftID)
+		}
+	}
+
+	if spy.chamadas != 1 {
+		t.Errorf("network imports = %d, want 1 (only the first track of the album)", spy.chamadas)
+	}
+	if spy.doCache != 1 {
+		t.Errorf("local imports (album cache) = %d, want 1 (second track of the album)", spy.doCache)
+	}
+	if spy.albumDoCache.AlbumID != "album-1" {
+		t.Errorf("reused album = %q, want album-1", spy.albumDoCache.AlbumID)
+	}
+	if id, _ := mediaFileDe(t, d, trackOne); id != spy.faixaID {
+		t.Errorf("first track entity = %q, want %q", id, spy.faixaID)
+	}
+	if id, _ := mediaFileDe(t, d, trackTwo); id != spy.faixaDoCache {
+		t.Errorf("second track entity = %q, want %q", id, spy.faixaDoCache)
+	}
+}
+
+// TestReconcileProviderUnavailablePropagatesSentinel covers provider outages (for
+// example an open MusicBrainz circuit breaker): both the batch entry point and the
+// single-track ReconciliarFaixaDraft compatibility path return
+// ErrProviderUnavailable, preserving provider.ErrUnavailable, so callers can skip
+// stamping the item.
+func TestReconcileProviderUnavailablePropagatesSentinel(t *testing.T) {
+	d := abrirDB(t)
+	root := t.TempDir()
+	arq := filepath.Join(root, "01 - Track One.mp3")
+	escrever(t, arq)
+
+	prov := &fakeMusicaProvider{buscarErr: fmt.Errorf("musicbrainz: circuit breaker open: %w", provider.ErrUnavailable)}
+	m := managerMusica(t, d, map[string]mediainfo.AudioTags{
+		arq: {AlbumArtist: "Fake Band", Album: "Fake Album", Title: "Track One", TrackNumber: 1},
+	}, prov)
+
+	draftID := "draft-track-unavailable"
+	criarFaixaDraftOrfa(t, d, draftID, "Track One", arq)
+
+	linked, err := m.NewReconcileBatch().ReconcileTrack(context.Background(), draftID, []string{"en"})
+	if linked {
+		t.Error("ReconcileTrack linked = true, want false")
+	}
+	if !errors.Is(err, ErrProviderUnavailable) {
+		t.Fatalf("ReconcileTrack err = %v, want ErrProviderUnavailable", err)
+	}
+	if !errors.Is(err, provider.ErrUnavailable) {
+		t.Fatalf("ReconcileTrack err = %v, want provider.ErrUnavailable", err)
+	}
+
+	// Single-track API stays compatible: same delegation through a one-item batch.
+	linked, err = m.ReconciliarFaixaDraft(context.Background(), draftID, []string{"en"})
+	if linked {
+		t.Error("ReconciliarFaixaDraft linked = true, want false")
+	}
+	if !errors.Is(err, ErrProviderUnavailable) {
+		t.Fatalf("ReconciliarFaixaDraft err = %v, want ErrProviderUnavailable", err)
+	}
+	if n := contar(t, d, "SELECT count(*) FROM entity WHERE id=?", draftID); n != 1 {
+		t.Errorf("draft rows = %d, want 1 (draft kept after provider outage)", n)
 	}
 }
 

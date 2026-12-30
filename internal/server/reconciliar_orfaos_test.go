@@ -11,6 +11,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -50,12 +51,18 @@ func (p reconciliarProberFake) Probe(_ context.Context, path string) ([]byte, er
 // the throttle really skipped the provider call.
 type fakeMusicaProviderOrfaos struct {
 	chamadasBuscar int
+	// buscarErr, when set, is returned by Buscar to simulate a provider outage
+	// (for example an open circuit breaker).
+	buscarErr error
 }
 
 func (p *fakeMusicaProviderOrfaos) Nome() string { return "musicbrainz" }
 
 func (p *fakeMusicaProviderOrfaos) Buscar(_ context.Context, query, tipo, _ string) ([]provider.ResultadoExterno, error) {
 	p.chamadasBuscar++
+	if p.buscarErr != nil {
+		return nil, p.buscarErr
+	}
 	if tipo != "artista" || !strings.EqualFold(query, "Fake Band") {
 		return nil, nil
 	}
@@ -90,6 +97,7 @@ func (p *fakeMusicaProviderOrfaos) BuscarAlbumPorNome(_ context.Context, artista
 		MBID: "mbid-album-1",
 		Faixas: []provider.FaixaExterna{
 			{Title: "Track One", MBID: "mbid-faixa-1", TrackNumber: 1},
+			{Title: "Track Two", MBID: "mbid-faixa-2", TrackNumber: 2},
 		},
 	}, true, nil
 }
@@ -210,6 +218,75 @@ func TestReconciliarFilhosOrfaosFaixaReligaComSucesso(t *testing.T) {
 	}
 	if n := contarMediaFilePorEntity(t, d, "fx-draft"); n != 0 {
 		t.Errorf("media_file ainda apontando pro draft antigo = %d, quero 0", n)
+	}
+}
+
+// TestReconciliarFilhosOrfaosSharesAlbumCacheInBatch covers the batch cache on the server
+// caller: two orphan draft tracks of the same album share one ReconcileBatch, so only the first
+// track searches the provider and the second is resolved locally from the album tracklist.
+func TestReconciliarFilhosOrfaosSharesAlbumCacheInBatch(t *testing.T) {
+	musica := &fakeMusicaProviderOrfaos{}
+	pathOne := "/lib/music/aha/01 - Track One.mp3"
+	pathTwo := "/lib/music/aha/02 - Track Two.mp3"
+	s, d := setupReconciliarOrfaosServer(t, musica, map[string]mediainfo.AudioTags{
+		pathOne: {AlbumArtist: "Fake Band", Album: "Fake Album", Title: "Track One", TrackNumber: 1},
+		pathTwo: {AlbumArtist: "Fake Band", Album: "Fake Album", Title: "Track Two", TrackNumber: 2},
+	})
+
+	semearFaixaDraftOrfa(t, d, "draft-track-one", "Track One", pathOne)
+	semearFaixaDraftOrfa(t, d, "draft-track-two", "Track Two", pathTwo)
+
+	reconciliados, err := s.ReconciliarFilhosOrfaos(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("ReconciliarFilhosOrfaos: %v", err)
+	}
+	if reconciliados != 2 {
+		t.Fatalf("reconciliados = %d, want 2", reconciliados)
+	}
+	if musica.chamadasBuscar != 1 {
+		t.Errorf("artist searches = %d, want 1 (album cache shared by the batch)", musica.chamadasBuscar)
+	}
+	for path, draftID := range map[string]string{pathOne: "draft-track-one", pathTwo: "draft-track-two"} {
+		if got := mediaFileEntityID(t, d, path); got == draftID {
+			t.Errorf("media_file %q still points at draft %q", path, draftID)
+		}
+	}
+}
+
+// TestReconciliarFilhosOrfaosProviderUnavailableSkipsStampAndStops covers the
+// circuit-open fast-fail risk: when the provider is unavailable, the batch must
+// NOT stamp last_external_match_attempt_at (zero network attempts happened) and
+// must stop early instead of fast-failing every remaining item.
+func TestReconciliarFilhosOrfaosProviderUnavailableSkipsStampAndStops(t *testing.T) {
+	musica := &fakeMusicaProviderOrfaos{buscarErr: fmt.Errorf("musicbrainz: circuit breaker open: %w", provider.ErrUnavailable)}
+	pathOne := "/lib/music/aha/01 - Track One.mp3"
+	pathTwo := "/lib/music/aha/02 - Track Two.mp3"
+	s, d := setupReconciliarOrfaosServer(t, musica, map[string]mediainfo.AudioTags{
+		pathOne: {AlbumArtist: "Fake Band", Album: "Fake Album", Title: "Track One", TrackNumber: 1},
+		pathTwo: {AlbumArtist: "Fake Band", Album: "Fake Album", Title: "Track Two", TrackNumber: 2},
+	})
+
+	semearFaixaDraftOrfa(t, d, "draft-track-one", "Track One", pathOne)
+	semearFaixaDraftOrfa(t, d, "draft-track-two", "Track Two", pathTwo)
+
+	reconciliados, err := s.ReconciliarFilhosOrfaos(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("ReconciliarFilhosOrfaos: %v", err)
+	}
+	if reconciliados != 0 {
+		t.Fatalf("reconciliados = %d, want 0", reconciliados)
+	}
+	if musica.chamadasBuscar != 1 {
+		t.Errorf("artist searches = %d, want 1 (batch stops on the first unavailable result)", musica.chamadasBuscar)
+	}
+	for _, id := range []string{"draft-track-one", "draft-track-two"} {
+		ent, err := escrita(t, d).ObterEntity(context.Background(), id)
+		if err != nil {
+			t.Fatalf("ObterEntity(%s): %v", id, err)
+		}
+		if ent.LastExternalMatchAttemptAt.Valid {
+			t.Errorf("entity %s was stamped despite provider unavailability", id)
+		}
 	}
 }
 

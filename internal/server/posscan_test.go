@@ -18,6 +18,7 @@ import (
 	"github.com/rafaelvieiras/my-media-db/internal/enrich"
 	"github.com/rafaelvieiras/my-media-db/internal/library"
 	"github.com/rafaelvieiras/my-media-db/internal/mediainfo"
+	"github.com/rafaelvieiras/my-media-db/internal/provider"
 	"github.com/rafaelvieiras/my-media-db/internal/provider/fake"
 )
 
@@ -73,6 +74,73 @@ func TestPosScanReconciliaSomenteAFonteDoScan(t *testing.T) {
 	}
 	if got := mediaFileEntityID(t, d, pathOutra); got != "fx-b" {
 		t.Fatalf("faixa de OUTRA fonte mudou de entity (%s), quero fx-b intocada", got)
+	}
+}
+
+// TestPosScanSharesAlbumCacheAcrossTracks covers the batch cache on the post-scan: the draft
+// tracks of the scanned source are reconciled through one ReconcileBatch, so the second track of
+// the same album is resolved locally without searching the provider again.
+func TestPosScanSharesAlbumCacheAcrossTracks(t *testing.T) {
+	musica := &fakeMusicaProviderOrfaos{}
+	pathOne := "/lib/music/aha/01 - Track One.mp3"
+	pathTwo := "/lib/music/aha/02 - Track Two.mp3"
+	s, d := setupReconciliarOrfaosServer(t, musica, map[string]mediainfo.AudioTags{
+		pathOne: {AlbumArtist: "Fake Band", Album: "Fake Album", Title: "Track One", TrackNumber: 1},
+		pathTwo: {AlbumArtist: "Fake Band", Album: "Fake Album", Title: "Track Two", TrackNumber: 2},
+	})
+	src := criarSourceTeste(t, d, filepath.Join(t.TempDir(), "music"), "music")
+
+	semearFaixaDraftOrfa(t, d, "draft-track-one", "Track One", pathOne)
+	semearFaixaDraftOrfa(t, d, "draft-track-two", "Track Two", pathTwo)
+	apontarMediaFileParaFonte(t, d, "mf-draft-track-one", src)
+	apontarMediaFileParaFonte(t, d, "mf-draft-track-two", src)
+
+	if err := s.ProcessarPosScan(context.Background(), src); err != nil {
+		t.Fatalf("ProcessarPosScan: %v", err)
+	}
+
+	if musica.chamadasBuscar != 1 {
+		t.Errorf("artist searches = %d, want 1 (album cache shared by the batch)", musica.chamadasBuscar)
+	}
+	for path, draftID := range map[string]string{pathOne: "draft-track-one", pathTwo: "draft-track-two"} {
+		if got := mediaFileEntityID(t, d, path); got == draftID {
+			t.Errorf("media_file %q still points at draft %q", path, draftID)
+		}
+	}
+}
+
+// TestPosScanProviderUnavailableSkipsStampAndStops covers the post-scan side of
+// the circuit-open fast-fail risk: when the provider is unavailable the track batch
+// stops early and none of the items is stamped as attempted.
+func TestPosScanProviderUnavailableSkipsStampAndStops(t *testing.T) {
+	musica := &fakeMusicaProviderOrfaos{buscarErr: fmt.Errorf("musicbrainz: circuit breaker open: %w", provider.ErrUnavailable)}
+	pathOne := "/lib/music/aha/01 - Track One.mp3"
+	pathTwo := "/lib/music/aha/02 - Track Two.mp3"
+	s, d := setupReconciliarOrfaosServer(t, musica, map[string]mediainfo.AudioTags{
+		pathOne: {AlbumArtist: "Fake Band", Album: "Fake Album", Title: "Track One", TrackNumber: 1},
+		pathTwo: {AlbumArtist: "Fake Band", Album: "Fake Album", Title: "Track Two", TrackNumber: 2},
+	})
+	src := criarSourceTeste(t, d, filepath.Join(t.TempDir(), "music"), "music")
+
+	semearFaixaDraftOrfa(t, d, "draft-track-one", "Track One", pathOne)
+	semearFaixaDraftOrfa(t, d, "draft-track-two", "Track Two", pathTwo)
+	apontarMediaFileParaFonte(t, d, "mf-draft-track-one", src)
+	apontarMediaFileParaFonte(t, d, "mf-draft-track-two", src)
+
+	if err := s.ProcessarPosScan(context.Background(), src); err != nil {
+		t.Fatalf("ProcessarPosScan: %v", err)
+	}
+	if musica.chamadasBuscar != 1 {
+		t.Errorf("artist searches = %d, want 1 (batch stops on the first unavailable result)", musica.chamadasBuscar)
+	}
+	for _, id := range []string{"draft-track-one", "draft-track-two"} {
+		ent, err := sqlcgen.New(d.Read).ObterEntity(context.Background(), id)
+		if err != nil {
+			t.Fatalf("ObterEntity(%s): %v", id, err)
+		}
+		if ent.LastExternalMatchAttemptAt.Valid {
+			t.Errorf("entity %s was stamped despite provider unavailability", id)
+		}
 	}
 }
 
