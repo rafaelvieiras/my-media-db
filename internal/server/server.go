@@ -22,6 +22,7 @@ import (
 	"github.com/rafaelvieiras/my-media-db/internal/fingerprint"
 	"github.com/rafaelvieiras/my-media-db/internal/integration"
 	"github.com/rafaelvieiras/my-media-db/internal/job"
+	"github.com/rafaelvieiras/my-media-db/internal/job/artworksweep"
 	"github.com/rafaelvieiras/my-media-db/internal/job/libraryhealth"
 	"github.com/rafaelvieiras/my-media-db/internal/job/midiasfaltantes"
 	"github.com/rafaelvieiras/my-media-db/internal/job/trailertema"
@@ -353,6 +354,23 @@ func WithMidiasFaltantesJob() Option {
 		// midiasfaltantes.Titulador (see internal/server/midias_faltantes.go).
 		h := midiasfaltantes.New(s, s, s, s)
 		s.jobs.Registry.Registrar(h)
+	}
+}
+
+// WithArtworkSweepJob REGISTERS the `artwork_sweep` job in the Registry of the
+// jobs Manager. The Handler needs *Server itself as Refresher (the shared
+// artwork refresh code), so it is built here like the other server-owned jobs.
+// Null (registering nothing) if there is no database -- same guard as the
+// others.
+func WithArtworkSweepJob() Option {
+	return func(s *Server) {
+		if s.db == nil {
+			return
+		}
+		if s.jobs == nil {
+			s.jobs = job.NewManager(s.db)
+		}
+		s.jobs.Registry.Registrar(artworksweep.New(s))
 	}
 }
 

@@ -188,6 +188,14 @@ type ArtworkParams struct {
 	Langs []string    `json:"langs,omitempty"`
 }
 
+// ArtworkAvailableParams is the params object of the artwork_available method.
+// Type is optional: when set, the plugin answers availability for that entity
+// type only (configured credential AND the type enabled, ADR-0057); when empty,
+// availability means "has a usable credential" (generic availability).
+type ArtworkAvailableParams struct {
+	Type string `json:"type,omitempty"`
+}
+
 // ArtworkAvailableResult is the result object of the artwork_available method.
 type ArtworkAvailableResult struct {
 	Available bool `json:"available"`

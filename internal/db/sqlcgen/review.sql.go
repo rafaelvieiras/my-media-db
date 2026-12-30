@@ -54,7 +54,7 @@ WITH RECURSIVE arvore(ancestor_id, descendant_id) AS (
 SELECT count(*) AS total
 FROM entity e
 WHERE e.external_ids_json IS NOT NULL
-  AND e.type NOT IN ('season', 'episode', 'album', 'faixa')
+  AND e.type IN ('movie', 'tv', 'artista')
   AND e.status != 'draft'
   AND EXISTS (
         SELECT 1 FROM media_file m
@@ -65,8 +65,12 @@ WHERE e.external_ids_json IS NOT NULL
         WHERE t.ancestor_id = e.id
       )
   AND (
-        e.last_external_match_attempt_at IS NULL
-        OR e.last_external_match_attempt_at < COALESCE(
+        e.artwork_checked_at IS NULL
+        OR (
+            e.artwork_status = 'error'
+            AND datetime(e.artwork_checked_at) < datetime('now', '-1 day')
+        )
+        OR datetime(e.artwork_checked_at) < COALESCE(
             (SELECT datetime('now', '-' || MIN(COALESCE(ls.retroactive_enrichment_days, CAST(?1 AS INTEGER))) || ' days')
              FROM media_file mf
              JOIN library_source ls ON ls.id = mf.library_source_id
@@ -76,11 +80,11 @@ WHERE e.external_ids_json IS NOT NULL
       )
 `
 
-// Count of the universe of ListarElegiveisReprocessamentoArtes (same WHERE, no paging).
-// ADR-0057 removed the fixed ceiling of the artwork sweep: the caller asks HOW MANY are
-// eligible and walks all of them with a pause between items, instead of taking a slice of
-// 15 and pretending the rest does not exist. Read-only and pure SQL: the two queries must
-// stay in sync (the filtering lives in both, and a test asserts they agree).
+// Count of the due set of ListarElegiveisReprocessamentoArtes (same WHERE, no
+// paging, including the movie/tv/artista type restriction -- the two queries
+// must stay in sync). The callers use it to report how many entities are due
+// and to walk the whole eligible set with a politeness pause between items
+// instead of a fixed cap (ADR-0057).
 func (q *Queries) ContarElegiveisReprocessamentoArtes(ctx context.Context, diasGlobal int64) (int64, error) {
 	row := q.db.QueryRowContext(ctx, contarElegiveisReprocessamentoArtes, diasGlobal)
 	var total int64
@@ -208,7 +212,7 @@ WITH RECURSIVE arvore(ancestor_id, descendant_id) AS (
 SELECT e.id, e.type, e.title
 FROM entity e
 WHERE e.external_ids_json IS NOT NULL
-  AND e.type NOT IN ('season', 'episode', 'album', 'faixa')
+  AND e.type IN ('movie', 'tv', 'artista')
   AND e.status != 'draft'
   AND EXISTS (
         SELECT 1 FROM media_file m
@@ -219,8 +223,12 @@ WHERE e.external_ids_json IS NOT NULL
         WHERE t.ancestor_id = e.id
       )
   AND (
-        e.last_external_match_attempt_at IS NULL
-        OR e.last_external_match_attempt_at < COALESCE(
+        e.artwork_checked_at IS NULL
+        OR (
+            e.artwork_status = 'error'
+            AND datetime(e.artwork_checked_at) < datetime('now', '-1 day')
+        )
+        OR datetime(e.artwork_checked_at) < COALESCE(
             (SELECT datetime('now', '-' || MIN(COALESCE(ls.retroactive_enrichment_days, CAST(?1 AS INTEGER))) || ' days')
              FROM media_file mf
              JOIN library_source ls ON ls.id = mf.library_source_id
@@ -229,8 +237,8 @@ WHERE e.external_ids_json IS NOT NULL
         )
       )
 ORDER BY
-    (e.last_external_match_attempt_at IS NULL) DESC,
-    e.last_external_match_attempt_at ASC,
+    (e.artwork_checked_at IS NULL) DESC,
+    e.artwork_checked_at ASC,
     e.title COLLATE NOCASE ASC,
     e.id
 LIMIT ?2
@@ -247,22 +255,18 @@ type ListarElegiveisReprocessamentoArtesRow struct {
 	Title string
 }
 
-// Complement of ListarElegiveisEnriquecimentoRetroativo: instead of entities
-// WITHOUT identity, here they are the ALREADY IDENTIFIED ones (external_ids_json
-// NOT NULL) whose art inventory (fanart.tv etc.) was never
-// (re)verified -- closes the gap of an entity that gained its identity BEFORE
-// an ArteProvider existed/was configured in the system (or whose art search at
-// the time found nothing and was never reprocessed): without this step it stays without
-// extra art forever, only reachable through the manual "Download Missing Artwork"
-// button per item. Reuses last_external_match_attempt_at --
-// FREE for these entities, since the sibling query (above) only looks at entities with
-// external_ids_json IS NULL -- except that here the timestamp means "the last time the
-// art inventory was verified", not "the last match attempt". Same
-// throttle/days (retroactive_enrichment_days) and same literal list of top-level
-// types (sub_nos EXCLUDED, ADR-0030 -- TestListaSubNosSincronizadaComQuery
-// locks BOTH queries against tiposSubNo) and ownership through the entity_relation tree
-// (music: the artist never links media_file directly, ADR-0027) that the sibling query
-// already uses.
+// Artwork sweep due set: entities ALREADY identified (external_ids_json NOT
+// NULL) whose artwork inventory is due for a check. Same top-level eligible set
+// as the sibling retroactive query (sub-nodes excluded, not draft, present
+// media_file directly or through the tree, ADR-0030/ADR-0027), but restricted
+// to the sweep-supported top-level types (movie, tv, artista): collection and
+// other unserved types would never be processed by any sweep provider, so they
+// are excluded instead of keeping the due count positive forever. The due
+// selection uses the dedicated artwork columns -- NEVER
+// last_external_match_attempt_at, which belongs to metadata match attempts.
+// Due when never checked (artwork_checked_at IS NULL), when the last check
+// failed and is older than one day, or when the last check is older than the
+// retry cutoff (retroactive_enrichment_days with the per-library minimum).
 func (q *Queries) ListarElegiveisReprocessamentoArtes(ctx context.Context, arg ListarElegiveisReprocessamentoArtesParams) ([]ListarElegiveisReprocessamentoArtesRow, error) {
 	rows, err := q.db.QueryContext(ctx, listarElegiveisReprocessamentoArtes, arg.DiasGlobal, arg.Limite)
 	if err != nil {

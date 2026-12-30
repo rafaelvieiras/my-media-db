@@ -278,6 +278,7 @@ func TestWireJSONFieldNames(t *testing.T) {
 		{"FilmographyParams", FilmographyParams{SourceID: "1", Lang: "en"}, []string{"source_id", "lang"}},
 		{"ResolveIDParams", ResolveIDParams{Reference: IDReference{Source: "tmdb", ID: "1"}, Lang: "en"}, []string{"reference", "lang"}},
 		{"ArtworkParams", ArtworkParams{IDs: ExternalIDsFromProvider(fullExternalIDs()), Type: "movie", Langs: []string{"en"}}, []string{"ids", "type", "langs"}},
+		{"ArtworkAvailableParams", ArtworkAvailableParams{Type: "movie"}, []string{"type"}},
 		{"ArtworkAvailableResult", ArtworkAvailableResult{Available: true}, []string{"available"}},
 		{"ProviderErrorData", ProviderErrorData{Code: "c", Message: "m"}, []string{"code", "message"}},
 	}

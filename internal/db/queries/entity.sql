@@ -26,13 +26,13 @@ INSERT INTO entity (
 RETURNING id, type, title, original_title, description, release_date,
     status, tags_json, external_ids_json, extension_data_json,
     created_at, updated_at, external_id_tmdb, external_id_imdb, original_language, external_id_tvdb, last_external_match_attempt_at, nfo_path, nfo_written_at,
-    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid;
+    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid, artwork_checked_at, artwork_status;
 
 -- name: ObterEntity :one
 SELECT id, type, title, original_title, description, release_date,
     status, tags_json, external_ids_json, extension_data_json,
     created_at, updated_at, external_id_tmdb, external_id_imdb, original_language, external_id_tvdb, last_external_match_attempt_at, nfo_path, nfo_written_at,
-    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid
+    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid, artwork_checked_at, artwork_status
 FROM entity
 WHERE id = ?;
 
@@ -46,7 +46,7 @@ SELECT title FROM entity WHERE id = ?;
 SELECT id, type, title, original_title, description, release_date,
     status, tags_json, external_ids_json, extension_data_json,
     created_at, updated_at, external_id_tmdb, external_id_imdb, original_language, external_id_tvdb, last_external_match_attempt_at, nfo_path, nfo_written_at,
-    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid
+    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid, artwork_checked_at, artwork_status
 FROM entity
 WHERE external_id_tmdb = ?;
 
@@ -57,7 +57,7 @@ WHERE external_id_tmdb = ?;
 SELECT id, type, title, original_title, description, release_date,
     status, tags_json, external_ids_json, extension_data_json,
     created_at, updated_at, external_id_tmdb, external_id_imdb, original_language, external_id_tvdb, last_external_match_attempt_at, nfo_path, nfo_written_at,
-    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid
+    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid, artwork_checked_at, artwork_status
 FROM entity
 WHERE external_id_tvdb = ?;
 
@@ -68,7 +68,7 @@ WHERE external_id_tvdb = ?;
 SELECT id, type, title, original_title, description, release_date,
     status, tags_json, external_ids_json, extension_data_json,
     created_at, updated_at, external_id_tmdb, external_id_imdb, original_language, external_id_tvdb, last_external_match_attempt_at, nfo_path, nfo_written_at,
-    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid
+    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid, artwork_checked_at, artwork_status
 FROM entity
 WHERE external_id_mbid = ?;
 
@@ -81,7 +81,7 @@ WHERE external_id_mbid = ?;
 SELECT id, type, title, original_title, description, release_date,
     status, tags_json, external_ids_json, extension_data_json,
     created_at, updated_at, external_id_tmdb, external_id_imdb, original_language, external_id_tvdb, last_external_match_attempt_at, nfo_path, nfo_written_at,
-    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid
+    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid, artwork_checked_at, artwork_status
 FROM entity
 WHERE external_id_tmdb = ? AND type = ?;
 
@@ -91,7 +91,7 @@ WHERE external_id_tmdb = ? AND type = ?;
 SELECT id, type, title, original_title, description, release_date,
     status, tags_json, external_ids_json, extension_data_json,
     created_at, updated_at, external_id_tmdb, external_id_imdb, original_language, external_id_tvdb, last_external_match_attempt_at, nfo_path, nfo_written_at,
-    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid
+    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid, artwork_checked_at, artwork_status
 FROM entity
 WHERE external_id_imdb = ? AND type = ?;
 
@@ -100,7 +100,7 @@ WHERE external_id_imdb = ? AND type = ?;
 SELECT id, type, title, original_title, description, release_date,
     status, tags_json, external_ids_json, extension_data_json,
     created_at, updated_at, external_id_tmdb, external_id_imdb, original_language, external_id_tvdb, last_external_match_attempt_at, nfo_path, nfo_written_at,
-    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid
+    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid, artwork_checked_at, artwork_status
 FROM entity
 WHERE external_id_tvdb = ? AND type = ?;
 
@@ -114,7 +114,7 @@ WHERE external_id_tvdb = ? AND type = ?;
 SELECT id, type, title, original_title, description, release_date,
     status, tags_json, external_ids_json, extension_data_json,
     created_at, updated_at, external_id_tmdb, external_id_imdb, original_language, external_id_tvdb, last_external_match_attempt_at, nfo_path, nfo_written_at,
-    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid
+    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid, artwork_checked_at, artwork_status
 FROM entity
 WHERE external_id_tmdb = sqlc.arg('tmdb_id') AND id != sqlc.arg('alvo_id');
 
@@ -123,7 +123,7 @@ WHERE external_id_tmdb = sqlc.arg('tmdb_id') AND id != sqlc.arg('alvo_id');
 SELECT id, type, title, original_title, description, release_date,
     status, tags_json, external_ids_json, extension_data_json,
     created_at, updated_at, external_id_tmdb, external_id_imdb, original_language, external_id_tvdb, last_external_match_attempt_at, nfo_path, nfo_written_at,
-    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid
+    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid, artwork_checked_at, artwork_status
 FROM entity
 WHERE external_id_imdb = sqlc.arg('imdb_id') AND id != sqlc.arg('alvo_id');
 
@@ -132,7 +132,7 @@ WHERE external_id_imdb = sqlc.arg('imdb_id') AND id != sqlc.arg('alvo_id');
 SELECT id, type, title, original_title, description, release_date,
     status, tags_json, external_ids_json, extension_data_json,
     created_at, updated_at, external_id_tmdb, external_id_imdb, original_language, external_id_tvdb, last_external_match_attempt_at, nfo_path, nfo_written_at,
-    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid
+    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid, artwork_checked_at, artwork_status
 FROM entity
 WHERE external_id_tvdb = sqlc.arg('tvdb_id') AND id != sqlc.arg('alvo_id');
 
@@ -145,7 +145,7 @@ WHERE external_id_tvdb = sqlc.arg('tvdb_id') AND id != sqlc.arg('alvo_id');
 SELECT id, type, title, original_title, description, release_date,
     status, tags_json, external_ids_json, extension_data_json,
     created_at, updated_at, external_id_tmdb, external_id_imdb, original_language, external_id_tvdb, last_external_match_attempt_at, nfo_path, nfo_written_at,
-    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid
+    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid, artwork_checked_at, artwork_status
 FROM entity
 WHERE external_id_mbid = sqlc.arg('mbid_id') AND id != sqlc.arg('alvo_id');
 
@@ -157,7 +157,7 @@ WHERE external_id_mbid = sqlc.arg('mbid_id') AND id != sqlc.arg('alvo_id');
 SELECT id, type, title, original_title, description, release_date,
     status, tags_json, external_ids_json, extension_data_json,
     created_at, updated_at, external_id_tmdb, external_id_imdb, original_language, external_id_tvdb, last_external_match_attempt_at, nfo_path, nfo_written_at,
-    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid
+    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid, artwork_checked_at, artwork_status
 FROM entity
 WHERE type = 'collection' AND external_id_tmdb = ?
 LIMIT 1;
@@ -298,7 +298,7 @@ ORDER BY r.sort_index IS NULL, r.sort_index, r.id;
 SELECT id, type, title, original_title, description, release_date,
     status, tags_json, external_ids_json, extension_data_json,
     created_at, updated_at, external_id_tmdb, external_id_imdb, original_language, external_id_tvdb, last_external_match_attempt_at, nfo_path, nfo_written_at,
-    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid
+    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid, artwork_checked_at, artwork_status
 FROM entity
 WHERE external_id_imdb = ?;
 
@@ -310,7 +310,7 @@ WHERE external_id_imdb = ?;
 SELECT id, type, title, original_title, description, release_date,
     status, tags_json, external_ids_json, extension_data_json,
     created_at, updated_at, external_id_tmdb, external_id_imdb, original_language, external_id_tvdb, last_external_match_attempt_at, nfo_path, nfo_written_at,
-    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid
+    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid, artwork_checked_at, artwork_status
 FROM entity
 WHERE type = ? AND title = ? AND release_date IS ?
 LIMIT 1;
@@ -323,7 +323,7 @@ LIMIT 1;
 SELECT id, type, title, original_title, description, release_date,
     status, tags_json, external_ids_json, extension_data_json,
     created_at, updated_at, external_id_tmdb, external_id_imdb, original_language, external_id_tvdb, last_external_match_attempt_at, nfo_path, nfo_written_at,
-    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid
+    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid, artwork_checked_at, artwork_status
 FROM entity
 WHERE type = ? AND title = ?
 ORDER BY created_at, id
@@ -338,7 +338,7 @@ LIMIT 1;
 SELECT id, type, title, original_title, description, release_date,
     status, tags_json, external_ids_json, extension_data_json,
     created_at, updated_at, external_id_tmdb, external_id_imdb, original_language, external_id_tvdb, last_external_match_attempt_at, nfo_path, nfo_written_at,
-    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid
+    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid, artwork_checked_at, artwork_status
 FROM entity
 WHERE type = ? AND title = ?
 ORDER BY created_at, id;
@@ -349,7 +349,7 @@ ORDER BY created_at, id;
 SELECT id, type, title, original_title, description, release_date,
     status, tags_json, external_ids_json, extension_data_json,
     created_at, updated_at, external_id_tmdb, external_id_imdb, original_language, external_id_tvdb, last_external_match_attempt_at, nfo_path, nfo_written_at,
-    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid
+    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid, artwork_checked_at, artwork_status
 FROM entity
 ORDER BY created_at DESC, id
 LIMIT ? OFFSET ?;
@@ -657,7 +657,7 @@ WHERE id = ?
 RETURNING id, type, title, original_title, description, release_date,
     status, tags_json, external_ids_json, extension_data_json,
     created_at, updated_at, external_id_tmdb, external_id_imdb, original_language, external_id_tvdb, last_external_match_attempt_at, nfo_path, nfo_written_at,
-    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid;
+    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid, artwork_checked_at, artwork_status;
 
 -- name: AtualizarEpisodioBase :exec
 -- Rewrites the episode BASE on re-import: the find-or-create by
@@ -697,6 +697,17 @@ UPDATE entity
 SET external_ids_json = ?,
     updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
 WHERE id = ?;
+
+-- name: UpdateEntityArtworkStatus :exec
+-- Records that the artwork inventory was actually checked and what came out of
+-- it: 'found' (at least one provider returned and persisted artwork), 'empty'
+-- (active providers answered with no artwork) or 'error' (no artwork and at
+-- least one provider failed). artwork_checked_at drives the sweep due selection.
+UPDATE entity
+SET artwork_checked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+    artwork_status = sqlc.arg('artwork_status'),
+    updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+WHERE id = sqlc.arg('id');
 
 -- name: AtualizarTitulo :exec
 -- Repairs the base title of an auto-created/imported item when it stayed as the

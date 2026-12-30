@@ -154,6 +154,8 @@ func capabilityAsserts(p provider.Provider) map[string]bool {
 	_, idref := p.(provider.ResolvedorDeID)
 	_, artwork := p.(provider.ArteProvider)
 	_, artworkActive := p.(provider.ArteProviderAtivo)
+	_, artworkType := p.(provider.ArtworkTypeProvider)
+	_, artworkAvailability := p.(provider.ArtworkAvailabilityProvider)
 	return map[string]bool{
 		pluginwire.CapabilityCollection:        colecao,
 		pluginwire.CapabilityAlternativeTitles: alt,
@@ -163,7 +165,7 @@ func capabilityAsserts(p provider.Provider) map[string]bool {
 		pluginwire.CapabilitySimilar:           sim,
 		pluginwire.CapabilityPerson:            pessoa,
 		pluginwire.CapabilityIDResolver:        idref,
-		pluginwire.CapabilityArtwork:           artwork && artworkActive,
+		pluginwire.CapabilityArtwork:           artwork && artworkActive && artworkType && artworkAvailability,
 	}
 }
 
@@ -459,6 +461,11 @@ func TestArtworkCapabilityAndAvailability(t *testing.T) {
 	h, _ := openHost(t, fixtureConfig{caps: []string{pluginwire.CapabilityArtwork}, config: supplier})
 	art := h.(provider.ArteProvider)
 	active := h.(provider.ArteProviderAtivo)
+	typeCap := h.(provider.ArtworkTypeProvider)
+	availability := h.(provider.ArtworkAvailabilityProvider)
+	if typeCap.SupportsArtworkType("movie") || availability.ArtworkAvailableForType("movie") {
+		t.Error("type-aware availability must be false without a configured token")
+	}
 	if _, ok := h.(provider.ColecaoProvider); ok {
 		t.Error("artwork-only host should not implement collection capability")
 	}
@@ -475,14 +482,34 @@ func TestArtworkCapabilityAndAvailability(t *testing.T) {
 		t.Error("ArtesDisponiveis() = true without a configured token")
 	}
 
+	// The generic fixture ignores the optional type filter: once live it is
+	// available for any requested type (existing generic plugin behavior).
 	set(`{"token":"live"}`)
 	if !active.ArtesDisponiveis() {
 		t.Error("ArtesDisponiveis() = false after live configuration")
+	}
+	if !typeCap.SupportsArtworkType("movie") || !typeCap.SupportsArtworkType("any-custom-type") {
+		t.Error("generic fixture should report every type available once live")
+	}
+
+	// The optional fixture types list restricts type-aware availability.
+	set(`{"token":"live","types":"movie"}`)
+	if !typeCap.SupportsArtworkType("movie") || typeCap.SupportsArtworkType("tv") {
+		t.Error("pluginhost artwork adapter must honor the plugin's configured types")
+	}
+	if availability.ArtworkAvailableForType("movie") != true || availability.ArtworkAvailableForType("tv") != false {
+		t.Error("ArtworkAvailableForType must honor the configured types")
+	}
+	if !active.ArtesDisponiveis() {
+		t.Error("generic ArtesDisponiveis() should stay true while the token is live")
 	}
 
 	set(`{"token":"err"}`)
 	if active.ArtesDisponiveis() {
 		t.Error("ArtesDisponiveis() = true when artwork_available fails")
+	}
+	if typeCap.SupportsArtworkType("movie") {
+		t.Error("type-aware availability must be false when artwork_available fails")
 	}
 }
 

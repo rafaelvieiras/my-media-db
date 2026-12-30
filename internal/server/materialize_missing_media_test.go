@@ -31,11 +31,24 @@ type fakeArteProviderServer struct {
 	// indisponivel makes ArtesDisponiveis() false — the "provider registered, no
 	// credential" state of ADR-0056.
 	indisponivel bool
+	// err forces the artwork lookup to fail.
+	err error
+	// types restricts the supported entity types; nil means every type.
+	types map[string]bool
 }
 
 // ArtesDisponiveis implements provider.ArteProviderAtivo: the sweep asks this before
 // walking the library (it must not stamp items it cannot verify).
 func (f *fakeArteProviderServer) ArtesDisponiveis() bool { return !f.indisponivel }
+
+// SupportsArtworkType implements provider.ArtworkTypeProvider; nil types keeps
+// the fake generic (supports every type).
+func (f *fakeArteProviderServer) SupportsArtworkType(entityType string) bool {
+	if f.types == nil {
+		return true
+	}
+	return f.types[entityType]
+}
 
 func (f *fakeArteProviderServer) Nome() string { return "fanarttv" }
 
@@ -53,6 +66,9 @@ func (f *fakeArteProviderServer) MapearDetalhe(json.RawMessage) (map[string]any,
 
 func (f *fakeArteProviderServer) BuscarArtes(_ context.Context, _ provider.ExternalIDs, _ string, _ []string) ([]provider.Arte, error) {
 	f.chamadas++
+	if f.err != nil {
+		return nil, f.err
+	}
 	return f.artes, nil
 }
 

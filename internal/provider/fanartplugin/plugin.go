@@ -51,9 +51,11 @@ func Capabilities() []string {
 // Compile-time proof that the advertised manifest matches fanarttv.Client
 // exactly.
 var (
-	_ provider.Provider          = (*fanarttv.Client)(nil)
-	_ provider.ArteProvider      = (*fanarttv.Client)(nil)
-	_ provider.ArteProviderAtivo = (*fanarttv.Client)(nil)
+	_ provider.Provider                    = (*fanarttv.Client)(nil)
+	_ provider.ArteProvider                = (*fanarttv.Client)(nil)
+	_ provider.ArteProviderAtivo           = (*fanarttv.Client)(nil)
+	_ provider.ArtworkTypeProvider         = (*fanarttv.Client)(nil)
+	_ provider.ArtworkAvailabilityProvider = (*fanarttv.Client)(nil)
 )
 
 // Handler implements plugin.Handler for the fanart.tv provider. It owns the
@@ -182,6 +184,20 @@ func (h *Handler) redactCredentials(message string) string {
 	return redactCredentials(message, cred.APIKey)
 }
 
+// availableForType reports whether the plugin can answer artwork for
+// entityType right now: a configured API key AND, when a type is requested, the
+// type enabled in the live credential (ADR-0057). An empty type asks generic
+// availability (key configured), preserving ArtesDisponiveis semantics.
+func (h *Handler) availableForType(entityType string) bool {
+	h.credMu.RLock()
+	cred := h.cred
+	h.credMu.RUnlock()
+	if cred.APIKey == "" {
+		return false
+	}
+	return entityType == "" || cred.Habilita(entityType)
+}
+
 // providerErrorCode maps context and provider failures to stable wire codes.
 func providerErrorCode(err error) string {
 	switch {
@@ -264,7 +280,13 @@ func (h *Handler) Handle(ctx context.Context, method string, params json.RawMess
 		return pluginwire.ArtworksFromProvider(out), nil
 
 	case pluginwire.MethodArtworkAvailable:
-		return pluginwire.ArtworkAvailableResult{Available: h.client.ArtesDisponiveis()}, nil
+		var p pluginwire.ArtworkAvailableParams
+		if len(bytes.TrimSpace(params)) > 0 {
+			if err := decodeParams(params, &p); err != nil {
+				return nil, err
+			}
+		}
+		return pluginwire.ArtworkAvailableResult{Available: h.availableForType(p.Type)}, nil
 
 	default:
 		return nil, &plugin.Error{Code: plugin.CodeMethodNotFound, Message: "unknown method " + method}

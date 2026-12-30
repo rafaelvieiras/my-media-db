@@ -36,7 +36,7 @@ const limiteReconciliacaoOrfaosPorExecucao = 15
 // after DescobrirArteLocalMusica). err is ONLY a real database error in the
 // LISTING; a failure in an individual item is absorbed (best-effort, it logs and
 // moves on). reconciliados only counts SUCCESS (linked==true) -- unlike
-// ReprocessarArtesFaltantes/EnriquecerRetroativo, which count every attempt:
+// the artwork sweep/EnriquecerRetroativo, which count every attempt:
 // the final message of this step has to say how many items actually left the
 // review queue, not how many were merely checked.
 func (s *Server) ReconciliarFilhosOrfaos(ctx context.Context, registro execqueue.Registro) (reconciliados int, err error) {
@@ -109,12 +109,12 @@ func (s *Server) ReconciliarFilhosOrfaos(ctx context.Context, registro execqueue
 
 // reconciliarECarimbar calls `tentar` (ReconcileBatch.ReconcileTrack, or
 // Manager.ReconciliarSerieDraft) for ONE item and logs a best-effort failure. It
-// STAMPS the attempt (same pattern as ReprocessarArtesFaltantes/EnriquecerRetroativo:
-// the item was checked in this run, even without having relinked -- otherwise the
-// next batch would try again the next day without respecting the throttle), EXCEPT
-// when the provider is unavailable (scanner.ErrProviderUnavailable): then nothing
-// reached the network, so the item is left unstamped and unavailable=true tells the
-// caller to stop the batch early. `rotulo` is only for the log message ("faixa"/
+// STAMPS the attempt (same pattern as EnriquecerRetroativo: the item was checked
+// in this run, even without having relinked -- otherwise the next batch would try
+// again the next day without respecting the throttle), EXCEPT when the provider is
+// unavailable (scanner.ErrProviderUnavailable): then nothing reached the network,
+// so the item is left unstamped and unavailable=true tells the caller to stop the
+// batch early. `rotulo` is only for the log message ("faixa"/
 // "série").
 func (s *Server) reconciliarECarimbar(ctx context.Context, id string, langs []string, rotulo string, tentar func(context.Context, string, []string) (bool, error)) (linked bool, unavailable bool) {
 	linked, err := tentar(ctx, id, langs)

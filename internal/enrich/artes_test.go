@@ -3,8 +3,11 @@ package enrich
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"strconv"
 	"testing"
 
+	"github.com/rafaelvieiras/my-media-db/internal/db"
 	"github.com/rafaelvieiras/my-media-db/internal/db/sqlcgen"
 	"github.com/rafaelvieiras/my-media-db/internal/provider"
 	"github.com/rafaelvieiras/my-media-db/internal/provider/fake"
@@ -14,13 +17,35 @@ import (
 // the real fanart.tv) PLUS the provider.ArteProvider capability, returning canned artworks. It records
 // the ids/type received for the assertions.
 type fakeArteProvider struct {
-	artes    []provider.Arte
-	recebeu  provider.ExternalIDs
-	tipo     string
-	chamadas int // counts the BuscarArtes invocations (proves the absence of a double call)
+	artes       []provider.Arte
+	recebeu     provider.ExternalIDs
+	tipo        string
+	chamadas    int // counts the BuscarArtes invocations (proves the absence of a double call)
+	name        string
+	err         error
+	unavailable bool
+	types       map[string]bool // nil = supports every type
 }
 
-func (f *fakeArteProvider) Nome() string { return "fanarttv" }
+func (f *fakeArteProvider) Nome() string {
+	if f.name != "" {
+		return f.name
+	}
+	return "fanarttv"
+}
+
+func (f *fakeArteProvider) SupportsArtworkType(entityType string) bool {
+	if f.types == nil {
+		return true
+	}
+	return f.types[entityType]
+}
+
+func (f *fakeArteProvider) ArtworkAvailableForType(entityType string) bool {
+	return !f.unavailable && f.SupportsArtworkType(entityType)
+}
+
+func (f *fakeArteProvider) ArtesDisponiveis() bool { return !f.unavailable }
 
 func (f *fakeArteProvider) Buscar(context.Context, string, string, string) ([]provider.ResultadoExterno, error) {
 	return nil, nil
@@ -38,6 +63,9 @@ func (f *fakeArteProvider) BuscarArtes(_ context.Context, ids provider.ExternalI
 	f.chamadas++
 	f.recebeu = ids
 	f.tipo = tipo
+	if f.err != nil {
+		return nil, f.err
+	}
 	return f.artes, nil
 }
 
@@ -323,4 +351,99 @@ func temporadaComSortIndex(t *testing.T, r *sqlcgen.Queries, serieID string, idx
 	}
 	t.Fatalf("temporada sort_index=%d nao encontrada", idx)
 	return ""
+}
+
+// TestArtworkRefreshStatusMarking covers the status contract after a real
+// artwork attempt: found, empty, error, and the no-mark cases (no usable id,
+// no active provider for the type).
+func TestArtworkRefreshStatusMarking(t *testing.T) {
+	cases := []struct {
+		name       string
+		artworks   []provider.Arte
+		err        error
+		types      map[string]bool
+		noIDs      bool
+		wantStatus string
+	}{
+		{name: "found", artworks: []provider.Arte{{Kind: "poster", URL: "https://x/p.jpg"}}, wantStatus: ArtworkStatusFound},
+		{name: "empty", wantStatus: ArtworkStatusEmpty},
+		{name: "error", err: errors.New("source error"), wantStatus: ArtworkStatusError},
+		{name: "no provider for type", artworks: []provider.Arte{{Kind: "poster", URL: "https://x/p.jpg"}}, types: map[string]bool{"tv": true}, wantStatus: ""},
+		{name: "no external ids", artworks: []provider.Arte{{Kind: "poster", URL: "https://x/p.jpg"}}, noIDs: true, wantStatus: ""},
+	}
+	for i, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			database := setupDB(t)
+			ctx := context.Background()
+			prov := &fakeArteProvider{artes: tc.artworks, err: tc.err, types: tc.types}
+			svc := New(database, provider.NovaRegistry(prov), t.TempDir())
+			id := "e" + strconv.Itoa(i) + "-" + tc.name
+			params := sqlcgen.CriarEntityParams{ID: id, Type: "movie", Title: "Movie"}
+			if !tc.noIDs {
+				params.ExternalIdsJson = nsValid(`{"tmdb":"603"}`)
+			}
+			if _, err := enrichWriteQueries(database).CriarEntity(ctx, params); err != nil {
+				t.Fatalf("CriarEntity: %v", err)
+			}
+			res := svc.RefreshArtworkInventory(ctx, id, "movie", nil)
+			if tc.wantStatus == "" {
+				if res.Attempted {
+					t.Errorf("Attempted = true, want false")
+				}
+				if prov.chamadas != 0 {
+					t.Errorf("provider called %d times, want 0", prov.chamadas)
+				}
+			} else if !res.Attempted || res.Status != tc.wantStatus {
+				t.Fatalf("result = %+v, want attempted %q", res, tc.wantStatus)
+			}
+			ent, err := enrichWriteQueries(database).ObterEntity(ctx, id)
+			if err != nil {
+				t.Fatalf("ObterEntity: %v", err)
+			}
+			if tc.wantStatus == "" {
+				if ent.ArtworkCheckedAt.Valid || ent.ArtworkStatus.Valid {
+					t.Errorf("unmarked case got checked=%v status=%v", ent.ArtworkCheckedAt, ent.ArtworkStatus)
+				}
+				return
+			}
+			if !ent.ArtworkCheckedAt.Valid || ent.ArtworkStatus.String != tc.wantStatus {
+				t.Errorf("status=%v checked=%v, want %q + checked", ent.ArtworkStatus, ent.ArtworkCheckedAt, tc.wantStatus)
+			}
+		})
+	}
+}
+
+func enrichWriteQueries(database *db.DB) *sqlcgen.Queries { return sqlcgen.New(database.Write) }
+
+// TestArtworkRefreshFiltersProvidersByTypeAndAvailability proves that only
+// providers that support the entity type and are available are called.
+func TestArtworkRefreshFiltersProvidersByTypeAndAvailability(t *testing.T) {
+	database := setupDB(t)
+	ctx := context.Background()
+	movieOnly := &fakeArteProvider{name: "movie-source", types: map[string]bool{"movie": true}, artes: []provider.Arte{{Kind: "poster", URL: "https://x/p.jpg"}}}
+	tvOnly := &fakeArteProvider{name: "tv-source", types: map[string]bool{"tv": true}}
+	unavailable := &fakeArteProvider{name: "unavailable-source", unavailable: true}
+	svc := New(database, provider.NovaRegistry(movieOnly, tvOnly, unavailable), t.TempDir())
+	if _, err := enrichWriteQueries(database).CriarEntity(ctx, sqlcgen.CriarEntityParams{
+		ID: "m1", Type: "movie", Title: "Movie", ExternalIdsJson: nsValid(`{"tmdb":"603"}`),
+	}); err != nil {
+		t.Fatalf("CriarEntity: %v", err)
+	}
+	res := svc.RefreshArtworkInventory(ctx, "m1", "movie", nil)
+	if !res.Attempted || res.Status != ArtworkStatusFound {
+		t.Fatalf("result = %+v, want found", res)
+	}
+	if movieOnly.chamadas != 1 {
+		t.Errorf("movie provider calls = %d, want 1", movieOnly.chamadas)
+	}
+	if tvOnly.chamadas != 0 {
+		t.Errorf("tv provider calls = %d, want 0 for a movie", tvOnly.chamadas)
+	}
+	if unavailable.chamadas != 0 {
+		t.Errorf("unavailable provider calls = %d, want 0", unavailable.chamadas)
+	}
+	if !svc.HasActiveArtworkProvider("movie") || svc.HasActiveArtworkProvider("album") {
+		t.Errorf("active provider filtering wrong: movie=%v album=%v",
+			svc.HasActiveArtworkProvider("movie"), svc.HasActiveArtworkProvider("album"))
+	}
 }

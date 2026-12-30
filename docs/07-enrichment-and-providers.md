@@ -64,8 +64,10 @@ answer, its provider is absent and cached TMDB parsing is unavailable until the
 child recovers. Plugin manifests declare `capabilities` and `permissions`
 (`network`, `secrets`); `secrets` gates secret config fields and capabilities cap
 the provider interfaces exposed. The `artwork` capability carries
-`provider.ArteProvider` and `provider.ArteProviderAtivo` over the wire
-(`artwork` and `artwork_available`). Plugins run with the application's OS user;
+`provider.ArteProvider`, `provider.ArteProviderAtivo`, `provider.ArtworkTypeProvider`
+and `provider.ArtworkAvailabilityProvider` over the wire (`artwork` and
+`artwork_available`, the latter accepting an optional `{type}` so the plugin's
+configured types are honored). Plugins run with the application's OS user;
 the host does not sandbox the filesystem or network in this phase. See
 [ADR-0061](adr/0061-a-provider-can-run-as-a-bundled-stdio-plugin.md),
 [ADR-0062](adr/0062-plugin-management-permissions-and-third-party-plugins.md) and
@@ -217,9 +219,18 @@ existing import — no extra request ([ADR-0057](adr/0057-ask-the-provider-only-
 The gate is checked by the client (`Credencial.Habilita`) before any request leaves the
 process, so the sweep, the retroactive step and a manual download obey the same rule.
 
-The sweep itself has no cap: it walks the whole eligible universe (1 663 items on the
-production library) with a 300 ms pause between items, which is the politeness fanart.tv
-asks for instead of a published quota.
+The sweep itself is the dedicated `artwork_sweep` job (ADR-0064): it has no cap and walks
+only the due artwork universe with a 300 ms pause between items, which is the politeness
+fanart.tv asks for instead of a published quota. Providers declare the entity types they
+serve through the optional `provider.ArtworkTypeProvider` capability (fanart.tv:
+movie/tv/artista; MusicBrainz/Cover Art Archive: album only), so MusicBrainz never counts
+as an active artwork provider for movies, series, or artists. The plugin boundary is
+type-aware too: `artwork_available` accepts an optional `{type}` and honors the configured
+`tipos` list, exposed to enrich through `provider.ArtworkAvailabilityProvider` (one call
+per provider/type). Only `movie`, `tv`, and `artista` entities are due for the sweep;
+`collection` and other unserved types never keep the due count positive. Each real check
+records `entity.artwork_checked_at` and `entity.artwork_status` (`found`, `empty`, or
+`error`) without touching the metadata match throttle.
 
 ## Open decisions (see [11](11-open-decisions.md))
 

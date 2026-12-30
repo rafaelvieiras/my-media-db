@@ -89,12 +89,6 @@ type Matcher interface {
 	// the review queue when it found something plausible but not trustworthy
 	// enough.
 	EnriquecerRetroativo(ctx context.Context, registro execqueue.Registro) (aplicados, sinalizados int, err error)
-	// ReprocessarArtesFaltantes sweeps entities ALREADY identified (with
-	// external_ids) whose art inventory (fanart.tv etc.) was never verified --
-	// and tries again, in a small batch, throttled per item (a complement of the
-	// retroactive enrichment): it closes the gap of an entity that gained its
-	// identity BEFORE an ArteProvider existed/was configured in the system.
-	ReprocessarArtesFaltantes(ctx context.Context, registro execqueue.Registro) (processados int, err error)
 	// DescobrirArteLocalMusica sweeps music artist/album with an owned track
 	// looking for a local poster (poster.jpg/folder.jpg) in the folder derived
 	// from the track files -- the same mechanism movie/series already had (a
@@ -235,12 +229,10 @@ func (h *Handler) executar(ctx context.Context, _ json.RawMessage, p *job.Progre
 		}
 	}
 
-	p.Etapa(5, passosSaude, "reprocessar artes")
-	artesReprocessadas := h.rodarReprocessamentoArtes(ctx, p)
-	p.Etapa(6, passosSaude, "descobrir arte local de música")
+	p.Etapa(5, passosSaude, "descobrir arte local de música")
 	arteLocalMusica := h.rodarDescobertaArteLocalMusica(ctx, p)
 
-	p.Etapa(7, passosSaude, "reconciliar filhos órfãos")
+	p.Etapa(6, passosSaude, "reconciliar filhos órfãos")
 	reconciliados := h.rodarReconciliacaoFilhosOrfaos(ctx, p)
 	if reconciliados > 0 {
 		// Recount (same spirit as the resolvidos/sinalizados above): reconciling
@@ -251,10 +243,10 @@ func (h *Handler) executar(ctx context.Context, _ json.RawMessage, p *job.Progre
 		}
 	}
 
-	p.Etapa(8, passosSaude, "recalcular completude do catálogo")
+	p.Etapa(7, passosSaude, "recalcular completude do catálogo")
 	avaliados, incompletos := h.rodarRecalculoCompletude(ctx, p)
 
-	return montarMensagem(len(sources), escaneadas, falhas, revisao, orfas, resolvidos, aplicados, sinalizados, artesReprocessadas, arteLocalMusica, reconciliados, avaliados, incompletos), nil
+	return montarMensagem(len(sources), escaneadas, falhas, revisao, orfas, resolvidos, aplicados, sinalizados, arteLocalMusica, reconciliados, avaliados, incompletos), nil
 }
 
 // rodarAutoMatch calls the Matcher (batch auto-match over the eligible items of
@@ -291,28 +283,11 @@ func (h *Handler) rodarEnriquecimentoRetroativo(ctx context.Context, registro ex
 	return aplicados, sinalizados
 }
 
-// rodarReprocessamentoArtes calls the Matcher (reprocessing of missing art) and
-// returns how many items were verified again. Best-effort: a failure here does
-// NOT abort the job -- it only logs and returns 0, so the original summary still
-// comes out. Called AFTER rodarEnriquecimentoRetroativo (same family of
-// best-effort enrichment steps) and BEFORE the completeness recalculation.
-func (h *Handler) rodarReprocessamentoArtes(ctx context.Context, p *job.Progresso) int {
-	if h.matcher == nil {
-		return 0
-	}
-	processados, err := h.matcher.ReprocessarArtesFaltantes(ctx, p.Registro())
-	if err != nil {
-		log.Printf("saude_biblioteca: reprocessamento de artes em lote falhou (best-effort, ignorado): %v", err)
-		return 0
-	}
-	return processados
-}
-
 // rodarDescobertaArteLocalMusica calls the Matcher (local music art discovery)
 // and returns how many entities gained/updated a local poster. Best-effort: a
 // failure here does NOT abort the job -- it only logs and returns 0. Called
-// right after rodarReprocessamentoArtes (same family of art steps) and BEFORE
-// the completeness recalculation.
+// right after the retroactive enrichment and BEFORE the completeness
+// recalculation.
 func (h *Handler) rodarDescobertaArteLocalMusica(ctx context.Context, p *job.Progresso) int {
 	if h.matcher == nil {
 		return 0
@@ -441,7 +416,7 @@ func (h *Handler) escanearEAguardar(ctx context.Context, src library.Source, p *
 }
 
 // passosSaude is how many steps the job announces (Etapa index ranges over it).
-const passosSaude = 8
+const passosSaude = 7
 
 // montarMensagem composes the final success summary: how many sources scanned
 // (with the detail of partial failures, if any) + the current counts of the
@@ -449,9 +424,7 @@ const passosSaude = 8
 // parentheses so the message is not polluted in normal operation, when there was
 // nothing to resolve. aplicados/sinalizados are the result of the retroactive
 // enrichment; the extra clause is omitted when both are zero (same spirit as
-// omitting resolvidos==0 above). artesReprocessadas is how many entities ALREADY
-// identified had their art inventory re-verified; the clause is omitted when
-// zero (same spirit). arteLocalMusica is how many artist/album entities
+// omitting resolvidos==0 above). arteLocalMusica is how many artist/album entities
 // gained/updated a local poster; the clause is omitted when zero. reconciliados
 // is how many orphan draft tracks/episodes were re-linked back to the parent
 // tree (artist/album, series); the clause is omitted when zero (same spirit).
@@ -461,7 +434,7 @@ const passosSaude = 8
 // the clause appears even with incompletos==0 (0 incompletos is relevant
 // positive information, unlike aplicados/sinalizados==0 which only means
 // "nothing to do").
-func montarMensagem(total, escaneadas int, falhas []string, revisao, orfas, resolvidos, aplicados, sinalizados, artesReprocessadas, arteLocalMusica, reconciliados, avaliados, incompletos int) string {
+func montarMensagem(total, escaneadas int, falhas []string, revisao, orfas, resolvidos, aplicados, sinalizados, arteLocalMusica, reconciliados, avaliados, incompletos int) string {
 	base := fmt.Sprintf("%s; %d em revisão, %s", resumoScans(total, escaneadas, falhas), revisao, pluralOrfas(orfas))
 	if resolvidos > 0 {
 		base = fmt.Sprintf("%s; %d em revisão (%s), %s",
@@ -474,10 +447,6 @@ func montarMensagem(total, escaneadas int, falhas []string, revisao, orfas, reso
 			base,
 			job.Plural(aplicados, "aplicado", "aplicados"),
 			job.Plural(sinalizados, "sinalizado para revisão", "sinalizados para revisão"))
-	}
-	if artesReprocessadas > 0 {
-		base = fmt.Sprintf("%s; %s com inventário de arte reprocessado", base,
-			job.Plural(artesReprocessadas, "entity", "entities"))
 	}
 	if arteLocalMusica > 0 {
 		base = fmt.Sprintf("%s; %s de música com pôster local encontrado", base,

@@ -88,7 +88,7 @@ WHERE id = ?
 RETURNING id, type, title, original_title, description, release_date,
     status, tags_json, external_ids_json, extension_data_json,
     created_at, updated_at, external_id_tmdb, external_id_imdb, original_language, external_id_tvdb, last_external_match_attempt_at, nfo_path, nfo_written_at,
-    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid
+    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid, artwork_checked_at, artwork_status
 `
 
 type AtualizarEntityParams struct {
@@ -145,6 +145,8 @@ func (q *Queries) AtualizarEntity(ctx context.Context, arg AtualizarEntityParams
 		&i.ResumePositionSeconds,
 		&i.ResumeTotalSeconds,
 		&i.ExternalIDMbid,
+		&i.ArtworkCheckedAt,
+		&i.ArtworkStatus,
 	)
 	return i, err
 }
@@ -426,7 +428,7 @@ INSERT INTO entity (
 RETURNING id, type, title, original_title, description, release_date,
     status, tags_json, external_ids_json, extension_data_json,
     created_at, updated_at, external_id_tmdb, external_id_imdb, original_language, external_id_tvdb, last_external_match_attempt_at, nfo_path, nfo_written_at,
-    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid
+    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid, artwork_checked_at, artwork_status
 `
 
 type CriarEntityParams struct {
@@ -498,6 +500,8 @@ func (q *Queries) CriarEntity(ctx context.Context, arg CriarEntityParams) (Entit
 		&i.ResumePositionSeconds,
 		&i.ResumeTotalSeconds,
 		&i.ExternalIDMbid,
+		&i.ArtworkCheckedAt,
+		&i.ArtworkStatus,
 	)
 	return i, err
 }
@@ -717,7 +721,7 @@ const listarEntities = `-- name: ListarEntities :many
 SELECT id, type, title, original_title, description, release_date,
     status, tags_json, external_ids_json, extension_data_json,
     created_at, updated_at, external_id_tmdb, external_id_imdb, original_language, external_id_tvdb, last_external_match_attempt_at, nfo_path, nfo_written_at,
-    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid
+    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid, artwork_checked_at, artwork_status
 FROM entity
 ORDER BY created_at DESC, id
 LIMIT ? OFFSET ?
@@ -766,6 +770,8 @@ func (q *Queries) ListarEntities(ctx context.Context, arg ListarEntitiesParams) 
 			&i.ResumePositionSeconds,
 			&i.ResumeTotalSeconds,
 			&i.ExternalIDMbid,
+			&i.ArtworkCheckedAt,
+			&i.ArtworkStatus,
 		); err != nil {
 			return nil, err
 		}
@@ -784,7 +790,7 @@ const listarEntitiesPorImdbExcetoId = `-- name: ListarEntitiesPorImdbExcetoId :m
 SELECT id, type, title, original_title, description, release_date,
     status, tags_json, external_ids_json, extension_data_json,
     created_at, updated_at, external_id_tmdb, external_id_imdb, original_language, external_id_tvdb, last_external_match_attempt_at, nfo_path, nfo_written_at,
-    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid
+    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid, artwork_checked_at, artwork_status
 FROM entity
 WHERE external_id_imdb = ?1 AND id != ?2
 `
@@ -831,6 +837,8 @@ func (q *Queries) ListarEntitiesPorImdbExcetoId(ctx context.Context, arg ListarE
 			&i.ResumePositionSeconds,
 			&i.ResumeTotalSeconds,
 			&i.ExternalIDMbid,
+			&i.ArtworkCheckedAt,
+			&i.ArtworkStatus,
 		); err != nil {
 			return nil, err
 		}
@@ -849,7 +857,7 @@ const listarEntitiesPorMbidExcetoId = `-- name: ListarEntitiesPorMbidExcetoId :m
 SELECT id, type, title, original_title, description, release_date,
     status, tags_json, external_ids_json, extension_data_json,
     created_at, updated_at, external_id_tmdb, external_id_imdb, original_language, external_id_tvdb, last_external_match_attempt_at, nfo_path, nfo_written_at,
-    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid
+    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid, artwork_checked_at, artwork_status
 FROM entity
 WHERE external_id_mbid = ?1 AND id != ?2
 `
@@ -900,6 +908,8 @@ func (q *Queries) ListarEntitiesPorMbidExcetoId(ctx context.Context, arg ListarE
 			&i.ResumePositionSeconds,
 			&i.ResumeTotalSeconds,
 			&i.ExternalIDMbid,
+			&i.ArtworkCheckedAt,
+			&i.ArtworkStatus,
 		); err != nil {
 			return nil, err
 		}
@@ -918,7 +928,7 @@ const listarEntitiesPorTituloTipo = `-- name: ListarEntitiesPorTituloTipo :many
 SELECT id, type, title, original_title, description, release_date,
     status, tags_json, external_ids_json, extension_data_json,
     created_at, updated_at, external_id_tmdb, external_id_imdb, original_language, external_id_tvdb, last_external_match_attempt_at, nfo_path, nfo_written_at,
-    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid
+    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid, artwork_checked_at, artwork_status
 FROM entity
 WHERE type = ? AND title = ?
 ORDER BY created_at, id
@@ -970,6 +980,8 @@ func (q *Queries) ListarEntitiesPorTituloTipo(ctx context.Context, arg ListarEnt
 			&i.ResumePositionSeconds,
 			&i.ResumeTotalSeconds,
 			&i.ExternalIDMbid,
+			&i.ArtworkCheckedAt,
+			&i.ArtworkStatus,
 		); err != nil {
 			return nil, err
 		}
@@ -988,7 +1000,7 @@ const listarEntitiesPorTmdbExcetoId = `-- name: ListarEntitiesPorTmdbExcetoId :m
 SELECT id, type, title, original_title, description, release_date,
     status, tags_json, external_ids_json, extension_data_json,
     created_at, updated_at, external_id_tmdb, external_id_imdb, original_language, external_id_tvdb, last_external_match_attempt_at, nfo_path, nfo_written_at,
-    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid
+    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid, artwork_checked_at, artwork_status
 FROM entity
 WHERE external_id_tmdb = ?1 AND id != ?2
 `
@@ -1040,6 +1052,8 @@ func (q *Queries) ListarEntitiesPorTmdbExcetoId(ctx context.Context, arg ListarE
 			&i.ResumePositionSeconds,
 			&i.ResumeTotalSeconds,
 			&i.ExternalIDMbid,
+			&i.ArtworkCheckedAt,
+			&i.ArtworkStatus,
 		); err != nil {
 			return nil, err
 		}
@@ -1058,7 +1072,7 @@ const listarEntitiesPorTvdbExcetoId = `-- name: ListarEntitiesPorTvdbExcetoId :m
 SELECT id, type, title, original_title, description, release_date,
     status, tags_json, external_ids_json, extension_data_json,
     created_at, updated_at, external_id_tmdb, external_id_imdb, original_language, external_id_tvdb, last_external_match_attempt_at, nfo_path, nfo_written_at,
-    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid
+    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid, artwork_checked_at, artwork_status
 FROM entity
 WHERE external_id_tvdb = ?1 AND id != ?2
 `
@@ -1105,6 +1119,8 @@ func (q *Queries) ListarEntitiesPorTvdbExcetoId(ctx context.Context, arg ListarE
 			&i.ResumePositionSeconds,
 			&i.ResumeTotalSeconds,
 			&i.ExternalIDMbid,
+			&i.ArtworkCheckedAt,
+			&i.ArtworkStatus,
 		); err != nil {
 			return nil, err
 		}
@@ -1667,7 +1683,7 @@ const obterColecaoPorTmdb = `-- name: ObterColecaoPorTmdb :one
 SELECT id, type, title, original_title, description, release_date,
     status, tags_json, external_ids_json, extension_data_json,
     created_at, updated_at, external_id_tmdb, external_id_imdb, original_language, external_id_tvdb, last_external_match_attempt_at, nfo_path, nfo_written_at,
-    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid
+    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid, artwork_checked_at, artwork_status
 FROM entity
 WHERE type = 'collection' AND external_id_tmdb = ?
 LIMIT 1
@@ -1707,6 +1723,8 @@ func (q *Queries) ObterColecaoPorTmdb(ctx context.Context, externalIDTmdb sql.Nu
 		&i.ResumePositionSeconds,
 		&i.ResumeTotalSeconds,
 		&i.ExternalIDMbid,
+		&i.ArtworkCheckedAt,
+		&i.ArtworkStatus,
 	)
 	return i, err
 }
@@ -1715,7 +1733,7 @@ const obterEntity = `-- name: ObterEntity :one
 SELECT id, type, title, original_title, description, release_date,
     status, tags_json, external_ids_json, extension_data_json,
     created_at, updated_at, external_id_tmdb, external_id_imdb, original_language, external_id_tvdb, last_external_match_attempt_at, nfo_path, nfo_written_at,
-    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid
+    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid, artwork_checked_at, artwork_status
 FROM entity
 WHERE id = ?
 `
@@ -1750,6 +1768,8 @@ func (q *Queries) ObterEntity(ctx context.Context, id string) (Entity, error) {
 		&i.ResumePositionSeconds,
 		&i.ResumeTotalSeconds,
 		&i.ExternalIDMbid,
+		&i.ArtworkCheckedAt,
+		&i.ArtworkStatus,
 	)
 	return i, err
 }
@@ -1840,7 +1860,7 @@ const obterEntityPorImdb = `-- name: ObterEntityPorImdb :one
 SELECT id, type, title, original_title, description, release_date,
     status, tags_json, external_ids_json, extension_data_json,
     created_at, updated_at, external_id_tmdb, external_id_imdb, original_language, external_id_tvdb, last_external_match_attempt_at, nfo_path, nfo_written_at,
-    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid
+    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid, artwork_checked_at, artwork_status
 FROM entity
 WHERE external_id_imdb = ?
 `
@@ -1875,6 +1895,8 @@ func (q *Queries) ObterEntityPorImdb(ctx context.Context, externalIDImdb sql.Nul
 		&i.ResumePositionSeconds,
 		&i.ResumeTotalSeconds,
 		&i.ExternalIDMbid,
+		&i.ArtworkCheckedAt,
+		&i.ArtworkStatus,
 	)
 	return i, err
 }
@@ -1883,7 +1905,7 @@ const obterEntityPorImdbTipo = `-- name: ObterEntityPorImdbTipo :one
 SELECT id, type, title, original_title, description, release_date,
     status, tags_json, external_ids_json, extension_data_json,
     created_at, updated_at, external_id_tmdb, external_id_imdb, original_language, external_id_tvdb, last_external_match_attempt_at, nfo_path, nfo_written_at,
-    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid
+    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid, artwork_checked_at, artwork_status
 FROM entity
 WHERE external_id_imdb = ? AND type = ?
 `
@@ -1925,6 +1947,8 @@ func (q *Queries) ObterEntityPorImdbTipo(ctx context.Context, arg ObterEntityPor
 		&i.ResumePositionSeconds,
 		&i.ResumeTotalSeconds,
 		&i.ExternalIDMbid,
+		&i.ArtworkCheckedAt,
+		&i.ArtworkStatus,
 	)
 	return i, err
 }
@@ -1933,7 +1957,7 @@ const obterEntityPorMbid = `-- name: ObterEntityPorMbid :one
 SELECT id, type, title, original_title, description, release_date,
     status, tags_json, external_ids_json, extension_data_json,
     created_at, updated_at, external_id_tmdb, external_id_imdb, original_language, external_id_tvdb, last_external_match_attempt_at, nfo_path, nfo_written_at,
-    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid
+    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid, artwork_checked_at, artwork_status
 FROM entity
 WHERE external_id_mbid = ?
 `
@@ -1971,6 +1995,8 @@ func (q *Queries) ObterEntityPorMbid(ctx context.Context, externalIDMbid sql.Nul
 		&i.ResumePositionSeconds,
 		&i.ResumeTotalSeconds,
 		&i.ExternalIDMbid,
+		&i.ArtworkCheckedAt,
+		&i.ArtworkStatus,
 	)
 	return i, err
 }
@@ -1979,7 +2005,7 @@ const obterEntityPorTituloAno = `-- name: ObterEntityPorTituloAno :one
 SELECT id, type, title, original_title, description, release_date,
     status, tags_json, external_ids_json, extension_data_json,
     created_at, updated_at, external_id_tmdb, external_id_imdb, original_language, external_id_tvdb, last_external_match_attempt_at, nfo_path, nfo_written_at,
-    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid
+    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid, artwork_checked_at, artwork_status
 FROM entity
 WHERE type = ? AND title = ? AND release_date IS ?
 LIMIT 1
@@ -2025,6 +2051,8 @@ func (q *Queries) ObterEntityPorTituloAno(ctx context.Context, arg ObterEntityPo
 		&i.ResumePositionSeconds,
 		&i.ResumeTotalSeconds,
 		&i.ExternalIDMbid,
+		&i.ArtworkCheckedAt,
+		&i.ArtworkStatus,
 	)
 	return i, err
 }
@@ -2033,7 +2061,7 @@ const obterEntityPorTituloTipo = `-- name: ObterEntityPorTituloTipo :one
 SELECT id, type, title, original_title, description, release_date,
     status, tags_json, external_ids_json, extension_data_json,
     created_at, updated_at, external_id_tmdb, external_id_imdb, original_language, external_id_tvdb, last_external_match_attempt_at, nfo_path, nfo_written_at,
-    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid
+    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid, artwork_checked_at, artwork_status
 FROM entity
 WHERE type = ? AND title = ?
 ORDER BY created_at, id
@@ -2079,6 +2107,8 @@ func (q *Queries) ObterEntityPorTituloTipo(ctx context.Context, arg ObterEntityP
 		&i.ResumePositionSeconds,
 		&i.ResumeTotalSeconds,
 		&i.ExternalIDMbid,
+		&i.ArtworkCheckedAt,
+		&i.ArtworkStatus,
 	)
 	return i, err
 }
@@ -2087,7 +2117,7 @@ const obterEntityPorTmdb = `-- name: ObterEntityPorTmdb :one
 SELECT id, type, title, original_title, description, release_date,
     status, tags_json, external_ids_json, extension_data_json,
     created_at, updated_at, external_id_tmdb, external_id_imdb, original_language, external_id_tvdb, last_external_match_attempt_at, nfo_path, nfo_written_at,
-    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid
+    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid, artwork_checked_at, artwork_status
 FROM entity
 WHERE external_id_tmdb = ?
 `
@@ -2123,6 +2153,8 @@ func (q *Queries) ObterEntityPorTmdb(ctx context.Context, externalIDTmdb sql.Nul
 		&i.ResumePositionSeconds,
 		&i.ResumeTotalSeconds,
 		&i.ExternalIDMbid,
+		&i.ArtworkCheckedAt,
+		&i.ArtworkStatus,
 	)
 	return i, err
 }
@@ -2131,7 +2163,7 @@ const obterEntityPorTmdbTipo = `-- name: ObterEntityPorTmdbTipo :one
 SELECT id, type, title, original_title, description, release_date,
     status, tags_json, external_ids_json, extension_data_json,
     created_at, updated_at, external_id_tmdb, external_id_imdb, original_language, external_id_tvdb, last_external_match_attempt_at, nfo_path, nfo_written_at,
-    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid
+    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid, artwork_checked_at, artwork_status
 FROM entity
 WHERE external_id_tmdb = ? AND type = ?
 `
@@ -2176,6 +2208,8 @@ func (q *Queries) ObterEntityPorTmdbTipo(ctx context.Context, arg ObterEntityPor
 		&i.ResumePositionSeconds,
 		&i.ResumeTotalSeconds,
 		&i.ExternalIDMbid,
+		&i.ArtworkCheckedAt,
+		&i.ArtworkStatus,
 	)
 	return i, err
 }
@@ -2184,7 +2218,7 @@ const obterEntityPorTvdb = `-- name: ObterEntityPorTvdb :one
 SELECT id, type, title, original_title, description, release_date,
     status, tags_json, external_ids_json, extension_data_json,
     created_at, updated_at, external_id_tmdb, external_id_imdb, original_language, external_id_tvdb, last_external_match_attempt_at, nfo_path, nfo_written_at,
-    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid
+    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid, artwork_checked_at, artwork_status
 FROM entity
 WHERE external_id_tvdb = ?
 `
@@ -2222,6 +2256,8 @@ func (q *Queries) ObterEntityPorTvdb(ctx context.Context, externalIDTvdb sql.Nul
 		&i.ResumePositionSeconds,
 		&i.ResumeTotalSeconds,
 		&i.ExternalIDMbid,
+		&i.ArtworkCheckedAt,
+		&i.ArtworkStatus,
 	)
 	return i, err
 }
@@ -2230,7 +2266,7 @@ const obterEntityPorTvdbTipo = `-- name: ObterEntityPorTvdbTipo :one
 SELECT id, type, title, original_title, description, release_date,
     status, tags_json, external_ids_json, extension_data_json,
     created_at, updated_at, external_id_tmdb, external_id_imdb, original_language, external_id_tvdb, last_external_match_attempt_at, nfo_path, nfo_written_at,
-    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid
+    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid, artwork_checked_at, artwork_status
 FROM entity
 WHERE external_id_tvdb = ? AND type = ?
 `
@@ -2271,6 +2307,8 @@ func (q *Queries) ObterEntityPorTvdbTipo(ctx context.Context, arg ObterEntityPor
 		&i.ResumePositionSeconds,
 		&i.ResumeTotalSeconds,
 		&i.ExternalIDMbid,
+		&i.ArtworkCheckedAt,
+		&i.ArtworkStatus,
 	)
 	return i, err
 }
@@ -2325,6 +2363,28 @@ func (q *Queries) PreencherCamposLocaisReproducaoSeAusentes(ctx context.Context,
 		arg.ResumeTotalSeconds,
 		arg.ID,
 	)
+	return err
+}
+
+const updateEntityArtworkStatus = `-- name: UpdateEntityArtworkStatus :exec
+UPDATE entity
+SET artwork_checked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+    artwork_status = ?1,
+    updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+WHERE id = ?2
+`
+
+type UpdateEntityArtworkStatusParams struct {
+	ArtworkStatus sql.NullString
+	ID            string
+}
+
+// Records that the artwork inventory was actually checked and what came out of
+// it: 'found' (at least one provider returned and persisted artwork), 'empty'
+// (active providers answered with no artwork) or 'error' (no artwork and at
+// least one provider failed). artwork_checked_at drives the sweep due selection.
+func (q *Queries) UpdateEntityArtworkStatus(ctx context.Context, arg UpdateEntityArtworkStatusParams) error {
+	_, err := q.db.ExecContext(ctx, updateEntityArtworkStatus, arg.ArtworkStatus, arg.ID)
 	return err
 }
 

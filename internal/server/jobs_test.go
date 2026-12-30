@@ -89,17 +89,15 @@ func aguardarJobEstado(t *testing.T, s *Server, jobID string, rodando bool) {
 }
 
 // assertJobSeedado checks the default state (freshly migrated, never run) of ONE seeded job
-// inside the id->jobDTO map -- extracted to keep TestListJobsSeed with low cyclomatic
-// complexity even though it covers the FOUR jobs seeded today (backup_vacuum +
-// saude_biblioteca + midias_faltantes + trailer_tema_faltantes).
-func assertJobSeedado(t *testing.T, byID map[string]jobDTO, id, cron string) {
+// inside the id->jobDTO map.
+func assertJobSeedado(t *testing.T, byID map[string]jobDTO, id, cron string, enabled bool) {
 	t.Helper()
 	item, ok := byID[id]
 	if !ok {
 		t.Fatalf("%s ausente da lista", id)
 	}
-	if item.Enabled {
-		t.Errorf("%s: enabled deveria ser false por padrão", id)
+	if item.Enabled != enabled {
+		t.Errorf("%s: enabled = %v, want %v", id, item.Enabled, enabled)
 	}
 	if item.ScheduleCron == nil || *item.ScheduleCron != cron {
 		t.Fatalf("%s: schedule_cron = %v, quero %q", id, item.ScheduleCron, cron)
@@ -113,10 +111,10 @@ func assertJobSeedado(t *testing.T, byID map[string]jobDTO, id, cron string) {
 }
 
 // TestListJobsSeed proves the acceptance criterion: GET /jobs lists the jobs seeded through
-// migrations -- backup_vacuum, saude_biblioteca, midias_faltantes and
-// trailer_tema_faltantes -- regardless of which Handlers are registered in the binary (the
-// job_definition row exists through the migration; the Handler only matters when RUNNING).
-// All of them disabled by default, with no executions yet.
+// migrations -- backup_vacuum, saude_biblioteca, artwork_sweep, midias_faltantes,
+// trailer_tema_faltantes and sugerir_identidades -- regardless of which Handlers are
+// registered in the binary (the job_definition row exists through the migration; the
+// Handler only matters when RUNNING).
 func TestListJobsSeed(t *testing.T) {
 	_, h := setupJobsServer(t)
 	rec := do(t, h, http.MethodGet, "/api/v1/jobs", nil)
@@ -127,19 +125,20 @@ func TestListJobsSeed(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
-	if len(body.Items) != 5 {
-		t.Fatalf("items = %d, quero 5 (seed backup_vacuum + saude_biblioteca + midias_faltantes + trailer_tema_faltantes + sugerir_identidades)", len(body.Items))
+	if len(body.Items) != 6 {
+		t.Fatalf("items = %d, want 6 seeded jobs", len(body.Items))
 	}
 	byID := make(map[string]jobDTO, len(body.Items))
 	for _, it := range body.Items {
 		byID[it.ID] = it
 	}
 
-	assertJobSeedado(t, byID, "backup_vacuum", "0 3 * * *")
-	assertJobSeedado(t, byID, "saude_biblioteca", "0 4 * * *")
-	assertJobSeedado(t, byID, "midias_faltantes", "0 5 * * *")
-	assertJobSeedado(t, byID, "trailer_tema_faltantes", "30 4 * * *")
-	assertJobSeedado(t, byID, "sugerir_identidades", "0 5 * * *")
+	assertJobSeedado(t, byID, "backup_vacuum", "0 3 * * *", false)
+	assertJobSeedado(t, byID, "saude_biblioteca", "0 4 * * *", false)
+	assertJobSeedado(t, byID, "artwork_sweep", "30 4 * * *", true)
+	assertJobSeedado(t, byID, "midias_faltantes", "0 5 * * *", false)
+	assertJobSeedado(t, byID, "trailer_tema_faltantes", "30 4 * * *", false)
+	assertJobSeedado(t, byID, "sugerir_identidades", "0 5 * * *", false)
 }
 
 // TestPatchJobHabilitaCalculaNextRunAt proves the PATCH acceptance criterion: enabled=true

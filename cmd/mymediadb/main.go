@@ -558,6 +558,10 @@ func montarOpcoesServer(database *db.DB, provedores provedoresBuilder) ([]server
 	// WithLibraryHealthJob in internal/server/server.go.
 	opts = append(opts, server.WithLibraryHealthJob())
 
+	// artwork_sweep job (ADR-0064): dedicated artwork inventory sweep with the
+	// Server itself as refresher.
+	opts = append(opts, server.WithArtworkSweepJob())
+
 	// midias_faltantes job + optional per-source filesystem watch: the same
 	// reason for a DEDICATED option as saude_biblioteca above — both need
 	// dependencies internal to the Server. The effective boot of the watch

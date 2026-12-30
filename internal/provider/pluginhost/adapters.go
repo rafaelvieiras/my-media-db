@@ -9,11 +9,14 @@ import (
 )
 
 // artworkCapability is the combined optional artwork capability exposed by
-// the host facade. Embedding both provider interfaces makes type assertions
-// for provider.ArteProvider and provider.ArteProviderAtivo succeed together.
+// the host facade. Embedding the provider interfaces makes type assertions for
+// provider.ArteProvider, provider.ArteProviderAtivo, provider.ArtworkTypeProvider
+// and provider.ArtworkAvailabilityProvider succeed together.
 type artworkCapability interface {
 	provider.ArteProvider
 	provider.ArteProviderAtivo
+	provider.ArtworkTypeProvider
+	provider.ArtworkAvailabilityProvider
 }
 
 // adapters holds one small adapter per provider interface. The generated
@@ -180,12 +183,29 @@ func (a *artworkAdapter) BuscarArtes(ctx context.Context, ids provider.ExternalI
 	return pluginwire.ArtworksToProvider(out), nil
 }
 
-func (a *artworkAdapter) ArtesDisponiveis() bool {
+// ArtworkAvailableForType implements provider.ArtworkAvailabilityProvider: one
+// bounded RPC asks whether the plugin has a usable credential AND serves the
+// requested entity type (ADR-0057). A failed call degrades to unavailable.
+func (a *artworkAdapter) ArtworkAvailableForType(entityType string) bool {
 	ctx, cancel := a.c.pureContext()
 	defer cancel()
 	var out pluginwire.ArtworkAvailableResult
-	if err := a.c.call(ctx, pluginwire.MethodArtworkAvailable, struct{}{}, &out); err != nil {
+	params := pluginwire.ArtworkAvailableParams{Type: entityType}
+	if err := a.c.call(ctx, pluginwire.MethodArtworkAvailable, params, &out); err != nil {
 		return false
 	}
 	return out.Available
+}
+
+// ArtesDisponiveis implements provider.ArteProviderAtivo: generic availability
+// (does the plugin have a usable credential right now?), with no type filter.
+func (a *artworkAdapter) ArtesDisponiveis() bool {
+	return a.ArtworkAvailableForType("")
+}
+
+// SupportsArtworkType implements provider.ArtworkTypeProvider by consulting the
+// plugin's type-aware availability: the plugin owns which types it serves and
+// the configured `tipos` list (ADR-0057).
+func (a *artworkAdapter) SupportsArtworkType(entityType string) bool {
+	return a.ArtworkAvailableForType(entityType)
 }

@@ -182,6 +182,10 @@ func (s *Server) ProcessarPosScan(ctx context.Context, sourceID string) error {
 		log.Printf("pos-scan: biblioteca %q -- %d faixa(s), %d série(s), %d filme(s) resolvidos depois do scan, %d rascunho(s) vazio(s) purgado(s), %d alerta(s) de match",
 			sourceID, faixasOk, seriesOk, filmesOk, purgados, alertas)
 	}
+
+	// Best-effort automatic trigger of the dedicated artwork sweep for items that
+	// are due/new after this scan (ADR-0064). The daily schedule covers the rest.
+	s.enqueueArtworkSweepAfterScan(ctx)
 	return nil
 }
 

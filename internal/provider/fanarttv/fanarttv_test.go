@@ -253,3 +253,35 @@ func contains(s, sub string) bool {
 	}
 	return false
 }
+
+// TestSupportsArtworkType checks the artwork type capability: fanart.tv serves
+// movies, series and music artists, and never sub-node types.
+func TestSupportsArtworkType(t *testing.T) {
+	c := New(Credencial{APIKey: "k"}, nil, "")
+	for _, entityType := range []string{"movie", "tv", "artista"} {
+		if !c.SupportsArtworkType(entityType) {
+			t.Errorf("SupportsArtworkType(%q) = false, want true", entityType)
+		}
+		if !c.ArtworkAvailableForType(entityType) {
+			t.Errorf("ArtworkAvailableForType(%q) = false with a key, want true", entityType)
+		}
+	}
+	for _, entityType := range []string{"album", "faixa", "season", "episode", ""} {
+		if c.SupportsArtworkType(entityType) {
+			t.Errorf("SupportsArtworkType(%q) = true, want false", entityType)
+		}
+		if c.ArtworkAvailableForType(entityType) {
+			t.Errorf("ArtworkAvailableForType(%q) = true, want false", entityType)
+		}
+	}
+	noKey := New(Credencial{}, nil, "")
+	if noKey.ArtworkAvailableForType("movie") {
+		t.Error("ArtworkAvailableForType(movie) = true without a key, want false")
+	}
+	restricted := New(Credencial{APIKey: "k", Tipos: []string{"movie"}}, nil, "")
+	if !restricted.ArtworkAvailableForType("movie") || restricted.ArtworkAvailableForType("tv") {
+		t.Error("ArtworkAvailableForType must honor the configured tipos list")
+	}
+	var _ provider.ArtworkTypeProvider = (*Client)(nil)
+	var _ provider.ArtworkAvailabilityProvider = (*Client)(nil)
+}
