@@ -64,6 +64,11 @@ type Client struct {
 	baseURL    string
 	caaBaseURL string
 	lim        *limitador
+	// breaker is shared by every MusicBrainz-backed consumer of this client (scan
+	// and reconcile alike): consecutive 503 operations open it and subsequent calls
+	// fail fast without burning retries. Zero value uses the production defaults;
+	// tests inject threshold/cooldown/clock in the struct.
+	breaker circuitBreaker
 }
 
 // New creates the client. A nil httpClient uses a default with timeout; an empty baseURL uses
@@ -902,29 +907,54 @@ const backoffMB = 500 * time.Millisecond
 // public server) try again up to tentativasMB times, with a growing backoff; any other status !=
 // 200 is a generic error without retry. I/O errors propagate without retry (an unstable local
 // network is not the problem this retry solves).
+//
+// A bounded circuit breaker wraps the whole operation: while open (after consecutive operations
+// exhausted their retries on 503) it returns errCircuitOpen immediately, wasting no rate-limit
+// slot nor retry. After the cooldown a single half-open probe is allowed through; its outcome
+// closes or reopens the breaker, and any successful/non-503 HTTP answer resets the consecutive
+// failure count immediately. I/O errors and context cancellation release the permit without
+// changing the breaker state.
 func (c *Client) getMB(ctx context.Context, path string, params url.Values) ([]byte, error) {
+	epoch, ok := c.breaker.acquire()
+	if !ok {
+		return nil, fmt.Errorf("musicbrainz: %s: %w", path, errCircuitOpen)
+	}
 	var ultimoErr error
+	ultimoStatus := 0
 	for tentativa := 1; tentativa <= tentativasMB; tentativa++ {
 		if tentativa > 1 {
 			c.lim.dormirFn(backoffMB * time.Duration(tentativa-1))
 			if err := ctx.Err(); err != nil {
+				c.breaker.release(epoch)
 				return nil, err
 			}
 		}
 		body, status, err := c.tentarGetMB(ctx, path, params)
 		if err != nil {
+			c.breaker.release(epoch)
 			return nil, err
 		}
 		if status == http.StatusNotFound {
+			c.breaker.recordSuccessFor(epoch)
 			return nil, fmt.Errorf("musicbrainz: %s: %w", path, provider.ErrNaoEncontrado)
 		}
 		if status == http.StatusOK {
+			c.breaker.recordSuccessFor(epoch)
 			return body, nil
 		}
 		if !transitorioMB(status) {
+			c.breaker.recordSuccessFor(epoch)
 			return nil, fmt.Errorf("musicbrainz: status inesperado %d em %s", status, path)
 		}
+		ultimoStatus = status
 		ultimoErr = fmt.Errorf("musicbrainz: status inesperado %d em %s", status, path)
+	}
+	if ultimoStatus == http.StatusServiceUnavailable {
+		c.breaker.recordFailureFor(epoch)
+	} else {
+		// 502/504 are transient but not the 503 overload this breaker tracks: they
+		// break the consecutive-503 streak.
+		c.breaker.recordSuccessFor(epoch)
 	}
 	return nil, fmt.Errorf("musicbrainz: %s: esgotou %d tentativas: %w", path, tentativasMB, ultimoErr)
 }
