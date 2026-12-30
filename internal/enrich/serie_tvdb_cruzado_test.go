@@ -47,15 +47,24 @@ func (tmdbBaseComTvdbFake) BuscarSerieArvore(context.Context, string, []string) 
 	return provider.SerieArvore{DefaultSeasonType: "official", SeasonTypes: []string{"official"}}, nil
 }
 func (f tmdbBaseComTvdbFake) TvdbIDDoDetalheSerie(raw json.RawMessage) (string, bool) {
-	var d struct {
-		ExternalIds struct {
-			TvdbID string `json:"tvdb_id"`
-		} `json:"external_ids"`
+	type externalIDs struct {
+		TvdbID string `json:"tvdb_id"`
 	}
-	if err := json.Unmarshal(raw, &d); err != nil {
+	var direct struct {
+		ExternalIds externalIDs `json:"external_ids"`
+	}
+	if err := json.Unmarshal(raw, &direct); err == nil && direct.ExternalIds.TvdbID != "" {
+		return direct.ExternalIds.TvdbID, true
+	}
+	var envelope struct {
+		Detail struct {
+			ExternalIds externalIDs `json:"external_ids"`
+		} `json:"detail"`
+	}
+	if err := json.Unmarshal(raw, &envelope); err != nil {
 		return "", false
 	}
-	return d.ExternalIds.TvdbID, d.ExternalIds.TvdbID != ""
+	return envelope.Detail.ExternalIds.TvdbID, envelope.Detail.ExternalIds.TvdbID != ""
 }
 
 // TestEnriquecerSerieSemTvdbCapturaCrossId: a series whose tree comes ONLY from TMDB
@@ -131,6 +140,51 @@ func TestEnriquecerSerieSemTvdbIdempotente(t *testing.T) {
 // base source of the tree IS ALREADY TVDB (the tvdb client does not implement TvdbCruzadoProvider),
 // mesclarTvdbCruzado is a no-op -- the tvdb keeps coming, as it always came, from
 // mesclarExternalIds(source="tvdb"). The fanart.tv inventory is still written normally.
+// TestRefreshArtworkInventoryRecoversTvdbFromCachedTMDB proves the legacy-series
+// recovery: the entity only has tmdb in external_ids_json, but the cached TMDB
+// payload already carries detail.external_ids.tvdb_id. The artwork refresh must
+// merge and persist tvdb before calling the provider, so the provider gets the
+// usable id and the inventory is persisted (no network call for the recovery).
+func TestRefreshArtworkInventoryRecoversTvdbFromCachedTMDB(t *testing.T) {
+	database := setupDB(t)
+	ctx := context.Background()
+	base := tmdbBaseComTvdbFake{imgURL: "http://example.invalid", tvdbID: "76296"}
+	arte := &fakeArteProvider{artes: []provider.Arte{
+		{Kind: "poster", URL: "https://assets.fanart.tv/tv.jpg"},
+	}}
+	svc := New(database, provider.NovaRegistry(base, arte), t.TempDir())
+
+	w := enrichWriteQueries(database)
+	if _, err := w.CriarEntity(ctx, sqlcgen.CriarEntityParams{
+		ID: "s-cache", Type: tipoSerie, Title: "Eek! The Cat",
+		ExternalIdsJson: nsValid(`{"tmdb":"3370"}`),
+	}); err != nil {
+		t.Fatalf("CriarEntity: %v", err)
+	}
+	if _, err := w.UpsertMediaExternal(ctx, sqlcgen.UpsertMediaExternalParams{
+		ID: "me-s-cache", EntityID: "s-cache", Source: "tmdb", SourceID: nsValid("3370"),
+		PayloadJson: nsValid(`{"detail":{"external_ids":{"tvdb_id":"76296"}}}`),
+	}); err != nil {
+		t.Fatalf("UpsertMediaExternal: %v", err)
+	}
+
+	res := svc.RefreshArtworkInventory(ctx, "s-cache", tipoSerie, nil)
+	if !res.Attempted || res.Status != ArtworkStatusFound {
+		t.Fatalf("RefreshArtworkInventory = %+v, want found", res)
+	}
+	ent, err := sqlcgen.New(database.Read).ObterEntity(ctx, "s-cache")
+	if err != nil {
+		t.Fatalf("ObterEntity: %v", err)
+	}
+	if ent.ExternalIDTvdb.String != "76296" {
+		t.Errorf("external_id_tvdb = %q, want 76296", ent.ExternalIDTvdb.String)
+	}
+	if arte.recebeu.Tvdb != "76296" {
+		t.Errorf("BuscarArtes recebeu Tvdb=%q, want 76296", arte.recebeu.Tvdb)
+	}
+	lerInventario(t, sqlcgen.New(database.Read), "s-cache")
+}
+
 func TestSerieComTvdbConfiguradoNaoRegride(t *testing.T) {
 	database := setupDB(t)
 	ctx := context.Background()

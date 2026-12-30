@@ -86,6 +86,52 @@ func TestMigration0035ArtworkStatusAndSweepJob(t *testing.T) {
 	}
 }
 
+func TestMigration0036ResetsFalseEmptyTVArtwork(t *testing.T) {
+	d := openTest(t)
+	ctx := context.Background()
+	if err := d.Migrate(ctx); err != nil {
+		t.Fatalf("Migrate: %v", err)
+	}
+	if err := d.MigrateDown(ctx); err != nil { // back to 35
+		t.Fatalf("MigrateDown: %v", err)
+	}
+	seed := []struct {
+		id, entityType, status string
+	}{
+		{"tv-no-tvdb", "tv", "empty"},
+		{"tv-with-tvdb", "tv", "empty"},
+		{"movie-no-tvdb", "movie", "empty"},
+		{"tv-found", "tv", "found"},
+	}
+	for _, row := range seed {
+		if _, err := d.Write.ExecContext(ctx,
+			`INSERT INTO entity (id, type, title, artwork_checked_at, artwork_status) VALUES (?, ?, 'T', '2026-12-30T00:00:00Z', ?)`,
+			row.id, row.entityType, row.status); err != nil {
+			t.Fatalf("insert %s: %v", row.id, err)
+		}
+	}
+	if _, err := d.Write.ExecContext(ctx,
+		`UPDATE entity SET external_ids_json = '{"tvdb":"71663"}' WHERE id = 'tv-with-tvdb'`); err != nil {
+		t.Fatalf("set tvdb: %v", err)
+	}
+	if err := d.Migrate(ctx); err != nil { // applies 0036
+		t.Fatalf("Migrate up 36: %v", err)
+	}
+	wantNull := map[string]bool{"tv-no-tvdb": true, "tv-with-tvdb": false, "movie-no-tvdb": false, "tv-found": false}
+	for id, wantNull := range wantNull {
+		var checked, status sql.NullString
+		if err := d.Read.QueryRowContext(ctx, `SELECT artwork_checked_at, artwork_status FROM entity WHERE id = ?`, id).Scan(&checked, &status); err != nil {
+			t.Fatalf("read %s: %v", id, err)
+		}
+		if wantNull && (checked.Valid || status.Valid) {
+			t.Errorf("%s = (%v,%v), want both NULL", id, checked, status)
+		}
+		if !wantNull && (!checked.Valid || !status.Valid) {
+			t.Errorf("%s = (%v,%v), want preserved", id, checked, status)
+		}
+	}
+}
+
 func containsJob(defs []sqlcgen.JobDefinition, id string) bool {
 	for _, def := range defs {
 		if def.ID == id {

@@ -296,6 +296,46 @@ func TestArtworkMapping(t *testing.T) {
 	})
 }
 
+func TestArtworkIDsUsable(t *testing.T) {
+	h, _ := newTestHandler(t)
+	if err := h.Configure(json.RawMessage(`{"api_key":"key","tipos":"movie,tv,artista"}`)); err != nil {
+		t.Fatalf("Configure: %v", err)
+	}
+	cases := []struct {
+		name string
+		ids  pluginwire.ExternalIDs
+		tipo string
+		want bool
+	}{
+		{"movie tmdb", pluginwire.ExternalIDs{Tmdb: "603"}, "movie", true},
+		{"movie no id", pluginwire.ExternalIDs{}, "movie", false},
+		{"tv tvdb", pluginwire.ExternalIDs{Tvdb: "71663"}, "tv", true},
+		{"tv tmdb only", pluginwire.ExternalIDs{Tmdb: "3370"}, "tv", false},
+		{"artist mbid", pluginwire.ExternalIDs{Mbid: "mbid-1"}, "artista", true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			out, err := callHandler(t, h, pluginwire.MethodArtworkIDsUsable, pluginwire.ArtworkIDsUsableParams{IDs: tc.ids, Type: tc.tipo})
+			if err != nil {
+				t.Fatalf("artwork_ids_usable: %v", err)
+			}
+			if res, ok := out.(pluginwire.ArtworkIDsUsableResult); !ok || res.Usable != tc.want {
+				t.Errorf("artwork_ids_usable(%+v, %q) = %#v, want usable=%v", tc.ids, tc.tipo, out, tc.want)
+			}
+		})
+	}
+	if err := h.Configure(json.RawMessage(`{"api_key":"","tipos":"movie"}`)); err != nil {
+		t.Fatalf("Configure without key: %v", err)
+	}
+	out, err := callHandler(t, h, pluginwire.MethodArtworkIDsUsable, pluginwire.ArtworkIDsUsableParams{IDs: pluginwire.ExternalIDs{Tmdb: "603"}, Type: "movie"})
+	if err != nil {
+		t.Fatalf("artwork_ids_usable without key: %v", err)
+	}
+	if res, ok := out.(pluginwire.ArtworkIDsUsableResult); !ok || res.Usable {
+		t.Errorf("artwork_ids_usable without key = %#v, want usable=false", out)
+	}
+}
+
 func TestArtworkAvailable(t *testing.T) {
 	h, _ := newTestHandler(t)
 

@@ -70,6 +70,7 @@ const (
 	MethodResolveID         = "resolve_id"
 	MethodArtwork           = "artwork"
 	MethodArtworkAvailable  = "artwork_available"
+	MethodArtworkIDsUsable  = "artwork_ids_usable"
 )
 
 // Optional capability names a plugin advertises in its initialize manifest.
@@ -199,4 +200,15 @@ type ArtworkAvailableParams struct {
 // ArtworkAvailableResult is the result object of the artwork_available method.
 type ArtworkAvailableResult struct {
 	Available bool `json:"available"`
+}
+
+// ArtworkIDsUsableParams is the params object of the artwork_ids_usable method.
+type ArtworkIDsUsableParams struct {
+	IDs  ExternalIDs `json:"ids"`
+	Type string      `json:"type"`
+}
+
+// ArtworkIDsUsableResult is the result object of the artwork_ids_usable method.
+type ArtworkIDsUsableResult struct {
+	Usable bool `json:"usable"`
 }

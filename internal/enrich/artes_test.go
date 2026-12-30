@@ -25,6 +25,7 @@ type fakeArteProvider struct {
 	err         error
 	unavailable bool
 	types       map[string]bool // nil = supports every type
+	idsUsable   *bool
 }
 
 func (f *fakeArteProvider) Nome() string {
@@ -46,6 +47,13 @@ func (f *fakeArteProvider) ArtworkAvailableForType(entityType string) bool {
 }
 
 func (f *fakeArteProvider) ArtesDisponiveis() bool { return !f.unavailable }
+
+func (f *fakeArteProvider) ArtworkIDsUsable(provider.ExternalIDs, string) bool {
+	if f.idsUsable != nil {
+		return *f.idsUsable
+	}
+	return true
+}
 
 func (f *fakeArteProvider) Buscar(context.Context, string, string, string) ([]provider.ResultadoExterno, error) {
 	return nil, nil
@@ -414,6 +422,37 @@ func TestArtworkRefreshStatusMarking(t *testing.T) {
 }
 
 func enrichWriteQueries(database *db.DB) *sqlcgen.Queries { return sqlcgen.New(database.Write) }
+
+// TestArtworkRefreshSkipsProviderWithoutUsableIDs proves the provider contract:
+// when the provider needs an external id the entity does not have (for example a
+// tv entity without tvdb), the provider is not called and the entity stays
+// unmarked instead of being recorded as empty.
+func TestArtworkRefreshSkipsProviderWithoutUsableIDs(t *testing.T) {
+	database := setupDB(t)
+	ctx := context.Background()
+	noIDs := false
+	prov := &fakeArteProvider{artes: []provider.Arte{{Kind: "poster", URL: "https://x/p.jpg"}}, idsUsable: &noIDs}
+	svc := New(database, provider.NovaRegistry(prov), t.TempDir())
+	if _, err := enrichWriteQueries(database).CriarEntity(ctx, sqlcgen.CriarEntityParams{
+		ID: "tv-no-tvdb", Type: "tv", Title: "Serie", ExternalIdsJson: nsValid(`{"tmdb":"3370"}`),
+	}); err != nil {
+		t.Fatalf("CriarEntity: %v", err)
+	}
+	res := svc.RefreshArtworkInventory(ctx, "tv-no-tvdb", "tv", nil)
+	if res.Attempted {
+		t.Errorf("Attempted = true, want false when provider has no usable id")
+	}
+	if prov.chamadas != 0 {
+		t.Errorf("provider called %d times, want 0", prov.chamadas)
+	}
+	ent, err := enrichWriteQueries(database).ObterEntity(ctx, "tv-no-tvdb")
+	if err != nil {
+		t.Fatalf("ObterEntity: %v", err)
+	}
+	if ent.ArtworkCheckedAt.Valid || ent.ArtworkStatus.Valid {
+		t.Errorf("unmarked entity got checked=%v status=%v", ent.ArtworkCheckedAt, ent.ArtworkStatus)
+	}
+}
 
 // TestArtworkRefreshFiltersProvidersByTypeAndAvailability proves that only
 // providers that support the entity type and are available are called.

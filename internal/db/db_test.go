@@ -192,6 +192,7 @@ func TestMigrateDown(t *testing.T) {
 	// migration the moment a new one is added (which is exactly what happened
 	// with 0030 -- the whole cascade shifted by one and every assertion failed).
 	// Down reverts one migration at a time, from the top down to the base.
+	downPara(t, d, 35) // 0036: data-only reset of false-empty TV artwork checks; down is a no-op.
 	downPara(t, d, 34) // 0035: removes the artwork status columns and the artwork_sweep seed (ADR-0064).
 	querFalha(t, d, "SELECT artwork_checked_at FROM entity",
 		"artwork_checked_at column still exists after down of 0035")
