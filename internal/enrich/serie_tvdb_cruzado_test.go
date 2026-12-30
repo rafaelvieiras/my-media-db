@@ -261,3 +261,38 @@ func TestSerieComTvdbConfiguradoNaoRegride(t *testing.T) {
 	}
 	lerInventario(t, r, serieID)
 }
+
+// TestMesclarExternalIdSeAusentePreconditionInsideTransaction exercises the
+// in-transaction identity precondition directly: a stale source id must not merge
+// the tvdb cross-id, while the matching identity does.
+func TestMesclarExternalIdSeAusentePreconditionInsideTransaction(t *testing.T) {
+	database := setupDB(t)
+	ctx := context.Background()
+	svc := New(database, provider.NovaRegistry(), t.TempDir())
+	w := enrichWriteQueries(database)
+	if _, err := w.CriarEntity(ctx, sqlcgen.CriarEntityParams{
+		ID: "s-precond", Type: tipoSerie, Title: "Serie", ExternalIdsJson: nsValid(`{"tmdb":"3370"}`),
+	}); err != nil {
+		t.Fatalf("CriarEntity: %v", err)
+	}
+	if err := svc.mesclarExternalIdSeAusenteComPrecondicao(ctx, "s-precond", "tvdb", "76296", "tmdb", "9999"); err != nil {
+		t.Fatalf("wrong identity merge: %v", err)
+	}
+	ent, err := sqlcgen.New(database.Read).ObterEntity(ctx, "s-precond")
+	if err != nil {
+		t.Fatalf("ObterEntity: %v", err)
+	}
+	if ent.ExternalIDTvdb.String != "" {
+		t.Errorf("external_id_tvdb = %q after wrong identity, want empty", ent.ExternalIDTvdb.String)
+	}
+	if err := svc.mesclarExternalIdSeAusenteComPrecondicao(ctx, "s-precond", "tvdb", "76296", "tmdb", "3370"); err != nil {
+		t.Fatalf("matching identity merge: %v", err)
+	}
+	ent, err = sqlcgen.New(database.Read).ObterEntity(ctx, "s-precond")
+	if err != nil {
+		t.Fatalf("ObterEntity after merge: %v", err)
+	}
+	if ent.ExternalIDTvdb.String != "76296" {
+		t.Errorf("external_id_tvdb = %q after matching identity, want 76296", ent.ExternalIDTvdb.String)
+	}
+}
