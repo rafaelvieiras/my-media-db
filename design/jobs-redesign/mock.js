@@ -785,6 +785,8 @@
     confirmJobId: null,
     suppressADialogClose: false,
     suppressBDialogClose: false,
+    bSheetOpenerKey: null,
+    runOpenerKey: null,
     pendingRunFocusKey: null,
   };
 
@@ -1299,8 +1301,8 @@
       '<div class="state-panel__icon">' +
       icon('briefcase', 18) +
       '</div>' +
-      '<div class="state-panel__title">No job registered</div>' +
-      '<p class="state-panel__desc">No job type has been registered in the binary yet.</p>' +
+      '<div class="state-panel__title">No jobs registered</div>' +
+      '<p class="state-panel__desc">New jobs appear here once the backend registers them.</p>' +
       '</div>'
     );
   }
@@ -1655,42 +1657,110 @@
   /* Variant B — Operations board                                           */
   /* ---------------------------------------------------------------------- */
 
+  function jobBadgeB(job) {
+    if (job.queued) {
+      return (
+        '<span class="badge badge-secondary">' +
+        icon('clock', 12) +
+        'Queued</span>'
+      );
+    }
+    if (job.lastStatus === 'error') {
+      return (
+        '<span class="badge badge-error">' +
+        icon('circleX', 12) +
+        'Failed</span>'
+      );
+    }
+    if (!job.enabled) {
+      return '<span class="badge badge-outline">Paused</span>';
+    }
+    if (!job.cron) {
+      return '<span class="badge badge-outline">Manual only</span>';
+    }
+    return '';
+  }
+
+  function nextRunLabelB(job) {
+    if (!job.cron) return 'Next run: —';
+    if (!job.enabled) return 'Next run: —';
+    var d = nextRunDate(job.cron);
+    return d ? 'Next run: ' + formatStamp(d) : 'Next run: —';
+  }
+
+  function renderBCardResult(job) {
+    if (!job.lastRunAt || !job.lastStatus) {
+      return (
+        '<div class="job-card__result">' +
+        icon('clock', 13) +
+        '<span>Never ran</span></div>'
+      );
+    }
+    var ok = job.lastStatus === 'success';
+    var duration = fmtDuration(job.lastDurationMs);
+    return (
+      '<div class="job-card__result' +
+      (ok ? '' : ' job-card__result--error') +
+      '">' +
+      (ok
+        ? icon('circleCheck', 13, 'result-icon--ok')
+        : icon('circleX', 13, 'result-icon--error')) +
+      '<span class="job-card__result-status">' +
+      (ok ? 'Succeeded' : 'Failed') +
+      '</span>' +
+      '<span class="job-card__result-meta">' +
+      esc(formatStamp(job.lastRunAt)) +
+      (duration ? ' · ' + esc(duration) : '') +
+      '</span></div>'
+    );
+  }
+
+  function renderBCardError(job) {
+    if (job.lastStatus !== 'error') return '';
+    var brief = job.lastBrief
+      ? job.lastBrief
+      : job.lastMessage
+        ? job.lastMessage.split(/[.;—]/)[0].trim()
+        : 'Last run failed';
+    return (
+      '<p class="job-card__error" title="' +
+      esc(job.lastMessage || brief) +
+      '">' +
+      icon('triangleAlert', 13) +
+      '<span>' +
+      esc(brief) +
+      '</span></p>'
+    );
+  }
+
   function renderBanner(job) {
     if (!job || !job.progress) {
       return (
-        '<section class="active-banner" aria-label="Running now">' +
-        '<div class="active-banner__main">' +
-        '<div class="active-banner__eyebrow"><span class="live-dot live-dot--light" aria-hidden="true"></span>Queue idle</div>' +
-        '<h2 class="active-banner__title">Nothing is running right now</h2>' +
-        '<p class="active-banner__step">The next scheduled job starts automatically, or start one from its card.</p>' +
-        '</div></section>'
+        '<section class="queue-idle" aria-label="Queue status">' +
+        '<span class="queue-idle__dot" aria-hidden="true"></span>' +
+        '<span>Queue idle</span>' +
+        '<span class="queue-idle__sep" aria-hidden="true">·</span>' +
+        '<span>Next scheduled job starts automatically</span>' +
+        '</section>'
       );
     }
     var p = job.progress;
     var pct = p.total > 0 ? Math.round((p.done / p.total) * 100) : 0;
     var elapsed = fmtDuration(p.elapsedMs);
-    var cat = CATEGORIES[job.category] || { label: job.category };
+    var meta = [fmtNum(p.done) + ' of ' + fmtNum(p.total) + ' files'];
+    if (p.failed > 0) meta.push(fmtNum(p.failed) + ' failed');
+    if (elapsed) meta.push(elapsed + ' elapsed');
     return (
       '<section class="active-banner" aria-label="Running now">' +
       '<div class="active-banner__main">' +
       '<div class="active-banner__eyebrow">' +
       '<span class="live-dot live-dot--light" aria-hidden="true"></span>' +
       '<span>Running now</span>' +
-      '<span class="active-banner__sep">·</span>' +
-      '<span>' +
-      esc(cat.label) +
-      '</span>' +
       '</div>' +
       '<h2 class="active-banner__title">' +
       esc(job.name) +
       '</h2>' +
-      '<p class="active-banner__step">Step ' +
-      p.stepIndex +
-      ' of ' +
-      p.stepTotal +
-      ' · ' +
-      esc(p.stepLabel) +
-      '</p>' +
+      '<div class="active-banner__row">' +
       '<div class="progress progress--light" role="progressbar" aria-label="' +
       esc(job.name) +
       ' progress" aria-valuemin="0" aria-valuemax="' +
@@ -1706,39 +1776,25 @@
       pct +
       '%"></div>' +
       '</div>' +
-      '<div class="active-banner__stats">' +
-      '<span><strong>' +
-      fmtNum(p.done) +
-      '</strong> of ' +
-      fmtNum(p.total) +
-      ' files</span>' +
-      '<span>' +
-      fmtNum(p.ok) +
-      ' ok · ' +
-      fmtNum(p.failed) +
-      ' failed</span>' +
-      (elapsed ? '<span>' + esc(elapsed) + ' elapsed</span>' : '') +
-      '</div>' +
-      (p.currentItem
-        ? '<div class="active-banner__current"><span>Now:</span><code>' +
-          esc(p.currentItem) +
-          '</code></div>'
-        : '') +
-      '</div>' +
-      '<div class="active-banner__side">' +
-      '<div>' +
-      '<div class="active-banner__pct">' +
+      '<span class="active-banner__pct">' +
       pct +
-      '<span>%</span></div>' +
-      '<div class="active-banner__pct-label">complete</div>' +
-      '</div>' +
+      '%</span>' +
       '<button type="button" class="btn btn-inverse btn-sm" data-action="open-sheet" data-job="' +
       job.id +
-      '" data-focus-key="b-banner-open">' +
-      icon('panelRight', 14) +
-      ' View job</button>' +
+      '" data-focus-key="b-banner-open" aria-haspopup="dialog" aria-label="Open ' +
+      esc(job.name) +
+      ' details">Open</button>' +
       '</div>' +
-      '</section>'
+      '<p class="active-banner__step">Step ' +
+      p.stepIndex +
+      ' of ' +
+      p.stepTotal +
+      ' · ' +
+      esc(p.stepLabel) +
+      ' · ' +
+      esc(meta.join(' · ')) +
+      '</p>' +
+      '</div></section>'
     );
   }
 
@@ -1749,216 +1805,437 @@
     });
   }
 
+  function boardSummaryB(scope) {
+    var running = 0;
+    var failed = 0;
+    var scheduled = 0;
+    var paused = 0;
+    scope.forEach(function (job) {
+      if (job.running) running += 1;
+      else if (job.lastStatus === 'error') failed += 1;
+      else if (!job.enabled) paused += 1;
+      else scheduled += 1;
+    });
+    var parts = [];
+    if (running) parts.push(running + ' running');
+    if (failed) parts.push(failed + ' failed');
+    if (scheduled) parts.push(scheduled + ' scheduled');
+    if (paused) parts.push(paused + ' paused');
+    return parts.join(' · ');
+  }
+
   function renderBFilter() {
-    var chips = [
-      { id: 'all', label: 'All jobs', count: JOBS.length },
-    ].concat(
+    var chips = [{ id: 'all', label: 'All' }].concat(
       CATEGORY_ORDER.map(function (catId) {
-        return {
-          id: catId,
-          label: CATEGORIES[catId].label,
-          count: JOBS.filter(function (j) {
-            return j.category === catId;
-          }).length,
-        };
+        return { id: catId, label: CATEGORIES[catId].short };
       }),
     );
+    var scope =
+      state.filter === 'all'
+        ? JOBS
+        : JOBS.filter(function (j) {
+            return j.category === state.filter;
+          });
     return (
       '<div class="board-toolbar">' +
       '<div class="filter-group" role="group" aria-label="Filter jobs by category">' +
       chips
         .map(function (chip) {
+          var active = state.filter === chip.id;
           return (
             '<button type="button" class="filter-chip" data-action="filter-category" data-category="' +
             chip.id +
             '" data-focus-key="filter-' +
             chip.id +
             '" aria-pressed="' +
-            (state.filter === chip.id) +
+            active +
             '">' +
+            (active ? icon('check', 12) : '') +
             esc(chip.label) +
-            '<span class="filter-chip__count">' +
-            chip.count +
-            '</span></button>'
+            '</button>'
           );
         })
         .join('') +
       '</div>' +
-      '<span class="board-summary">' +
-      JOBS.length +
-      ' jobs · ' +
-      JOBS.filter(function (j) {
-        return j.enabled && j.cron;
-      }).length +
-      ' scheduled</span>' +
+      '<span class="board-summary" role="status" aria-live="polite">' +
+      esc(boardSummaryB(scope)) +
+      '</span>' +
       '</div>'
     );
   }
 
   function renderBCard(job) {
-    var cat = CATEGORIES[job.category] || { label: job.category };
-    var last = lastResultInfo(job);
-    var long = needsMessageToggle(job);
-    var msgKey = 'b-card:' + job.id;
-    var expanded = isExpanded(msgKey);
-    var msgId = 'b-card-msg-' + job.id;
-    var p = job.progress;
-    var cardProgress = '';
-    if (job.running && p) {
-      var pct = p.total > 0 ? Math.round((p.done / p.total) * 100) : 0;
-      var elapsed = fmtDuration(p.elapsedMs);
-      cardProgress =
-        '<div class="card-progress" role="group" aria-label="Live progress">' +
-        '<div class="card-progress__top">' +
-        '<span class="card-progress__step">Step ' +
-        p.stepIndex +
-        ' of ' +
-        p.stepTotal +
-        ' · ' +
-        esc(p.stepLabel) +
-        '</span>' +
-        '<span class="card-progress__pct">' +
-        pct +
-        '%</span>' +
-        '</div>' +
-        '<div class="progress" role="progressbar" aria-label="' +
-        esc(job.name) +
-        ' progress" aria-valuemin="0" aria-valuemax="' +
-        p.total +
-        '" aria-valuenow="' +
-        p.done +
-        '" aria-valuetext="' +
-        fmtNum(p.done) +
-        ' of ' +
-        fmtNum(p.total) +
-        ' files"><div class="progress__bar" style="width:' +
-        pct +
-        '%"></div></div>' +
-        '<div class="card-progress__stats">' +
-        '<strong>' +
-        fmtNum(p.done) +
-        '</strong> of ' +
-        fmtNum(p.total) +
-        ' files · ' +
-        fmtNum(p.ok) +
-        ' ok · ' +
-        fmtNum(p.failed) +
-        ' failed' +
-        (elapsed ? ' · ' + esc(elapsed) : '') +
-        '</div>' +
-        '</div>';
-    }
+    var statusBadge = jobBadgeB(job);
     var runDisabled = job.running || job.queued;
-    var runLabel = job.queued ? 'Queued…' : job.running ? 'Running…' : 'Run now';
+    var runLabel = job.queued ? 'Queued…' : job.running ? 'Running…' : 'Run';
     return (
       '<article class="job-card' +
-      (job.running ? ' job-card--running' : '') +
       (job.lastStatus === 'error' ? ' job-card--failed' : '') +
       '" aria-labelledby="b-card-title-' +
       job.id +
       '">' +
       '<div class="job-card__top">' +
-      '<div class="job-card__category">' +
-      esc(cat.label) +
-      '</div>' +
-      '<div class="job-card__badges">' +
-      jobBadge(job) +
-      (job.lastStatus === 'error'
-        ? '<span class="badge badge-error">' +
-          icon('circleX', 12) +
-          'Failed</span>'
-        : '') +
-      '</div>' +
-      '</div>' +
-      '<div class="job-card__heading">' +
       '<h3 class="job-card__title" id="b-card-title-' +
       job.id +
       '">' +
+      '<button type="button" class="job-card__open" data-action="open-sheet" data-job="' +
+      job.id +
+      '" data-focus-key="b-open-' +
+      job.id +
+      '" aria-haspopup="dialog" aria-label="Open ' +
       esc(job.name) +
+      ' details">' +
+      esc(job.name) +
+      '</button>' +
       '</h3>' +
-      '<div class="job-card__id">' +
-      esc(job.id) +
+      statusBadge +
       '</div>' +
-      '</div>' +
-      '<p class="job-card__desc">' +
-      esc(job.description) +
-      '</p>' +
-      cardProgress +
-      '<div class="card-result' +
-      (job.lastStatus === 'error' ? ' card-result--error' : '') +
-      '">' +
-      '<div class="card-result__line">' +
-      last.icon +
-      '<span class="card-result__status">' +
-      esc(last.status) +
-      '</span>' +
-      (last.time
-        ? '<span class="card-result__time">' + esc(last.time) + '</span>'
-        : '') +
-      '</div>' +
-      (last.meta
-        ? '<div class="card-result__meta">' + esc(last.meta) + '</div>'
-        : '') +
-      (job.lastMessage
-        ? '<p class="card-result__msg' +
-          (expanded ? ' is-expanded' : '') +
-          '" id="' +
-          msgId +
-          '">' +
-          esc(job.lastMessage) +
-          '</p>' +
-          (long
-            ? '<button type="button" class="link-btn" data-action="toggle-message" data-msg-key="' +
-              esc(msgKey) +
-              '" data-target="' +
-              msgId +
-              '" data-expand-label="Show full message" aria-expanded="' +
-              expanded +
-              '" aria-controls="' +
-              msgId +
-              '">' +
-              (expanded ? 'Show less' : 'Show full message') +
-              '</button>'
-            : '')
-        : '') +
-      '</div>' +
-      '<div class="card-schedule">' +
-      '<span class="card-schedule__left' +
-      (job.cron ? '' : ' card-schedule__left--muted') +
-      '">' +
-      icon('calendarClock', 12) +
-      ' ' +
-      esc(scheduleSummary(job)) +
-      '</span>' +
-      '<span class="card-schedule__right">' +
-      (job.cron
-        ? job.enabled
-          ? 'Next ' + esc(formatStamp(nextRunDate(job.cron)))
-          : 'No next run'
-        : 'No automatic runs') +
-      '</span>' +
-      '</div>' +
+      renderBCardResult(job) +
+      renderBCardError(job) +
       '<div class="job-card__footer">' +
-      '<button type="button" class="btn btn-primary btn-sm" data-action="run-now" data-job="' +
+      '<span class="job-card__next">' +
+      esc(nextRunLabelB(job)) +
+      '</span>' +
+      '<button type="button" class="btn btn-outline btn-sm" data-action="run-now" data-job="' +
       job.id +
       '" data-focus-key="b-run-' +
       job.id +
       '"' +
       (runDisabled ? ' disabled' : '') +
       '>' +
-      icon(runDisabled ? 'loader' : 'play', 14, job.running ? 'spinner' : '') +
+      icon(runDisabled ? 'loader' : 'play', 14, job.queued ? 'spinner' : '') +
       ' ' +
       runLabel +
       '</button>' +
-      '<button type="button" class="btn btn-outline btn-sm" data-action="open-sheet" data-job="' +
-      job.id +
-      '" data-focus-key="b-details-' +
-      job.id +
-      '">' +
-      icon('sliders', 14) +
-      ' Details</button>' +
       '</div>' +
       '</article>'
+    );
+  }
+
+  function renderBHistoryBody(job) {
+    if (state.historyError[job.id]) {
+      return (
+        '<div class="history-error" role="alert">' +
+        '<p class="history-error__title">Could not load the history</p>' +
+        '<p class="history-error__desc">The jobs service did not return the run history for this job.</p>' +
+        '<button type="button" class="btn btn-outline btn-sm" data-action="retry-history" data-job="' +
+        job.id +
+        '" data-focus-key="history-retry-b-' +
+        job.id +
+        '">' +
+        icon('refresh', 13) +
+        ' Retry</button>' +
+        '</div>'
+      );
+    }
+    if (state.historyLoading[job.id] || !state.historyLoaded[job.id]) {
+      return (
+        '<div class="history-loading" role="status">' +
+        '<span class="sr-only">Loading the history…</span>' +
+        '<div class="history-skeleton" aria-hidden="true">' +
+        '<span></span><span></span></div>' +
+        '</div>'
+      );
+    }
+    if (!job.history.length) {
+      return '<p class="history-empty">No runs recorded yet.</p>';
+    }
+    var rows = job.history
+      .map(function (exec) {
+        var status =
+          exec.status === 'running'
+            ? '<span class="badge badge-secondary badge-xs">' +
+              icon('loader', 10, 'spinner') +
+              'Running</span>'
+            : exec.status === 'success'
+              ? '<span class="badge badge-success badge-xs">' +
+                icon('circleCheck', 10) +
+                'Success</span>'
+              : '<span class="badge badge-error badge-xs">' +
+                icon('circleX', 10) +
+                'Error</span>';
+        var trigger =
+          exec.trigger === 'schedule'
+            ? '<span class="badge badge-outline badge-xs">Scheduled</span>'
+            : '<span class="badge badge-outline badge-xs">Manual</span>';
+        var duration = fmtDuration(exec.durationMs);
+        var counts = countsText(exec.ok, exec.failed);
+        return (
+          '<div class="history-row" role="listitem">' +
+          '<div class="history-row__meta">' +
+          '<span class="history-row__time">' +
+          esc(formatStamp(exec.startedAt)) +
+          '</span>' +
+          trigger +
+          status +
+          (duration ? '<span>' + esc(duration) + '</span>' : '') +
+          (counts ? '<span>' + esc(counts) + '</span>' : '') +
+          '</div>' +
+          (exec.message
+            ? '<p class="history-row__message">' + esc(exec.message) + '</p>'
+            : '') +
+          '</div>'
+        );
+      })
+      .join('');
+    return (
+      '<div class="history-panel" role="list" aria-label="Run history of ' +
+      esc(job.name) +
+      '">' +
+      rows +
+      '</div>'
+    );
+  }
+
+  function renderBLastBlock(job) {
+    if (job.running && job.progress) {
+      var p = job.progress;
+      var pct = p.total > 0 ? Math.round((p.done / p.total) * 100) : 0;
+      var elapsed = fmtDuration(p.elapsedMs);
+      var runningMeta = [fmtNum(p.done) + ' of ' + fmtNum(p.total) + ' files'];
+      if (p.failed > 0) runningMeta.push(fmtNum(p.failed) + ' failed');
+      if (elapsed) runningMeta.push(elapsed + ' elapsed');
+      return (
+        '<div class="b-last b-last--running">' +
+        '<div class="b-last__line">' +
+        icon('loader', 14, 'spinner') +
+        '<span class="b-last__status">Running</span>' +
+        '<span class="b-last__meta">Step ' +
+        p.stepIndex +
+        ' of ' +
+        p.stepTotal +
+        ' · ' +
+        esc(p.stepLabel) +
+        '</span>' +
+        '</div>' +
+        '<div class="progress" aria-hidden="true">' +
+        '<div class="progress__bar" style="width:' +
+        pct +
+        '%"></div>' +
+        '</div>' +
+        '<p class="b-last__meta">' +
+        esc(runningMeta.join(' · ')) +
+        ' · ' +
+        pct +
+        '%</p>' +
+        '</div>'
+      );
+    }
+    if (!job.lastRunAt || !job.lastStatus) {
+      return (
+        '<p class="b-last__empty">' +
+        icon('clock', 14) +
+        '<span>Never ran</span></p>'
+      );
+    }
+    var ok = job.lastStatus === 'success';
+    var parts = [fmtDuration(job.lastDurationMs), countsText(job.lastOk, job.lastFailed)].filter(Boolean);
+    return (
+      '<div class="b-last' +
+      (ok ? '' : ' b-last--error') +
+      '">' +
+      '<div class="b-last__line">' +
+      (ok
+        ? icon('circleCheck', 14, 'result-icon--ok')
+        : icon('circleX', 14, 'result-icon--error')) +
+      '<span class="b-last__status' +
+      (ok ? '' : ' b-last__status--error') +
+      '">' +
+      (ok ? 'Succeeded' : 'Failed') +
+      '</span>' +
+      '<span class="b-last__meta">' +
+      esc(formatStamp(job.lastRunAt)) +
+      (parts.length ? ' · ' + esc(parts.join(' · ')) : '') +
+      '</span>' +
+      '</div>' +
+      (job.lastMessage
+        ? '<p class="b-last__message">' + esc(job.lastMessage) + '</p>'
+        : '') +
+      '</div>'
+    );
+  }
+
+  function renderBRunButton(job, focusKey) {
+    var disabled = job.running || job.queued;
+    var label = job.queued ? 'Queued…' : job.running ? 'Running…' : 'Run now';
+    return (
+      '<button type="button" class="btn btn-primary btn-block" data-action="run-now" data-job="' +
+      job.id +
+      '" data-focus-key="' +
+      focusKey +
+      '"' +
+      (disabled ? ' disabled' : '') +
+      '>' +
+      icon(job.running || job.queued ? 'loader' : 'play', 15, job.running ? 'spinner' : '') +
+      ' ' +
+      label +
+      '</button>'
+    );
+  }
+
+  function renderBDetails(job) {
+    var cat = CATEGORIES[job.category] || { label: job.category };
+    var histOpen = isHistoryOpen(job.id);
+    var feedback = state.cronFeedback[job.id];
+    var saving = feedback && feedback.type === 'saving';
+    var draft =
+      state.cronDrafts[job.id] !== undefined
+        ? state.cronDrafts[job.id]
+        : job.cron || '';
+    var invalid = Boolean(feedback && feedback.type === 'error');
+    var feedbackHtml = '';
+    if (feedback && feedback.type === 'error') {
+      feedbackHtml =
+        '<p class="field-error" role="alert">' +
+        icon('triangleAlert', 13) +
+        '<span>' +
+        esc(feedback.message) +
+        '</span></p>';
+    } else if (feedback && feedback.type === 'success') {
+      feedbackHtml =
+        '<p class="field-success" role="status">' + esc(feedback.message) + '</p>';
+    }
+    var historyLoaded =
+      Boolean(state.historyLoaded[job.id]) &&
+      !state.historyLoading[job.id] &&
+      !state.historyError[job.id];
+    var historyCount =
+      historyLoaded && job.history.length > 0
+        ? job.history.length + ' run' + (job.history.length === 1 ? '' : 's')
+        : '';
+    var nextLine =
+      !job.enabled || !job.cron
+        ? 'Next run: —'
+        : (function () {
+            var d = nextRunDate(job.cron);
+            return d ? 'Next run: ' + formatStamp(d) : 'Next run: —';
+          })();
+    return (
+      '<div class="b-sheet">' +
+      '<div class="job-details__head b-sheet__head">' +
+      '<div class="job-details__heading">' +
+      '<div class="job-details__eyebrow">' +
+      icon(job.category === 'scans' ? 'library' : job.category === 'maintenance' ? 'briefcase' : 'sliders', 12) +
+      '<span>' +
+      esc(cat.label) +
+      '</span>' +
+      '<span aria-hidden="true">·</span>' +
+      '<code>' +
+      esc(job.id) +
+      '</code>' +
+      '</div>' +
+      '<h2 class="job-details__title" id="b-sheet-title-' +
+      job.id +
+      '">' +
+      esc(job.name) +
+      '</h2>' +
+      '</div>' +
+      '<button type="button" class="btn btn-ghost btn-icon btn-sm" data-action="close-sheet" data-focus-key="sheet-close" aria-label="Close job details">' +
+      icon('x', 16) +
+      '</button>' +
+      '</div>' +
+      '<div class="job-sheet__scroll">' +
+      '<div class="job-details__body b-sheet__body">' +
+      '<p class="job-details__desc">' +
+      esc(job.description) +
+      '</p>' +
+      '<section class="b-section" aria-label="' +
+      (job.running ? 'Running now' : 'Last run') +
+      '">' +
+      '<div class="b-section__label">' +
+      (job.running ? 'Running now' : 'Last run') +
+      '</div>' +
+      renderBLastBlock(job) +
+      '</section>' +
+      '<div class="b-sheet__action">' +
+      renderBRunButton(job, 'b-sheet-run-' + job.id) +
+      '</div>' +
+      '<div class="details-rule"></div>' +
+      '<section class="b-section" aria-label="Schedule">' +
+      '<div class="switch-row">' +
+      '<span class="switch-label" id="b-switch-label-' +
+      job.id +
+      '">Automatic schedule</span>' +
+      '<button type="button" class="switch" role="switch" aria-checked="' +
+      job.enabled +
+      '" aria-labelledby="b-switch-label-' +
+      job.id +
+      '" data-action="toggle-schedule" data-job="' +
+      job.id +
+      '" data-focus-key="switch-' +
+      job.id +
+      '"></button>' +
+      '</div>' +
+      '<form class="cron-form" data-cron-form data-job="' +
+      job.id +
+      '" novalidate>' +
+      '<label class="field-label" for="b-cron-' +
+      job.id +
+      '">Cron schedule</label>' +
+      '<div class="cron-row">' +
+      '<input class="input" id="b-cron-' +
+      job.id +
+      '" name="cron" type="text" inputmode="text" autocomplete="off" spellcheck="false" value="' +
+      esc(draft) +
+      '" placeholder="0 4 * * *" aria-describedby="b-cron-hint-' +
+      job.id +
+      '"' +
+      (invalid ? ' aria-invalid="true"' : '') +
+      ' data-cron-input data-job="' +
+      job.id +
+      '">' +
+      '<button type="submit" class="btn btn-outline btn-sm" data-focus-key="cron-save-' +
+      job.id +
+      '"' +
+      (saving ? ' disabled' : '') +
+      '>' +
+      (saving ? 'Saving…' : 'Save') +
+      '</button>' +
+      '</div>' +
+      '<div class="field-hint" id="b-cron-hint-' +
+      job.id +
+      '">5 fields · empty clears the schedule.</div>' +
+      feedbackHtml +
+      '</form>' +
+      '<p class="b-next-run">' +
+      esc(nextLine) +
+      '</p>' +
+      '</section>' +
+      '<div class="details-rule"></div>' +
+      '<section class="b-section" aria-label="History">' +
+      '<div class="history-head">' +
+      '<span class="b-section__label">History</span>' +
+      '<div class="history-head__right">' +
+      (historyCount
+        ? '<span class="history-count">' + esc(historyCount) + '</span>'
+        : '') +
+      '<button type="button" class="btn btn-ghost btn-sm" data-action="toggle-history" data-job="' +
+      job.id +
+      '" data-focus-key="history-' +
+      job.id +
+      '" aria-expanded="' +
+      histOpen +
+      '" aria-controls="b-history-' +
+      job.id +
+      '">' +
+      icon('history', 14) +
+      ' ' +
+      (histOpen ? 'Hide history' : 'Show history') +
+      '</button>' +
+      '</div>' +
+      '</div>' +
+      '<div id="b-history-' +
+      job.id +
+      '">' +
+      (histOpen ? renderBHistoryBody(job) : '') +
+      '</div>' +
+      '</section>' +
+      '</div>' +
+      '</div>' +
+      '<div class="b-sheet__foot">' +
+      renderBRunButton(job, 'b-sheet-run-foot-' + job.id) +
+      '</div>' +
+      '</div>'
     );
   }
 
@@ -1975,24 +2252,38 @@
     }
     var running = runningJob();
     var jobs = filteredJobs();
+    var rest = jobs.filter(function (job) {
+      return !job.running;
+    });
+    var runningMatches =
+      Boolean(running) &&
+      (state.filter === 'all' || running.category === state.filter);
+    var emptyTitle = runningMatches
+      ? 'No other jobs in this category'
+      : 'No jobs in this category';
+    var emptyDesc = runningMatches
+      ? 'The running job is shown above.'
+      : 'Try another category filter.';
     body.innerHTML =
       renderBanner(running) +
       renderBFilter() +
-      (jobs.length
-        ? '<div class="cards-grid">' + jobs.map(renderBCard).join('') + '</div>'
-        : '<div class="screen-state state-panel board-empty" role="status"><div class="state-panel__title">No jobs in this category</div><p class="state-panel__desc">Try another category filter.</p></div>');
+      (rest.length
+        ? '<div class="cards-grid">' + rest.map(renderBCard).join('') + '</div>'
+        : '<div class="screen-state state-panel board-empty" role="status"><div class="state-panel__title">' +
+          emptyTitle +
+          '</div><p class="state-panel__desc">' +
+          emptyDesc +
+          '</p></div>');
 
     var dialog = document.getElementById('b-details-dialog');
     if (dialog && dialog.open && state.selectedId) {
       var prevScroll = 0;
       var prevScrollEl = dialog.querySelector('.job-sheet__scroll');
       if (prevScrollEl) prevScroll = prevScrollEl.scrollTop;
-      dialog.innerHTML =
-        '<div class="job-sheet__scroll">' +
-        renderJobDetails(getJob(state.selectedId), 'b-sheet', 'close-sheet') +
-        '</div>';
+      dialog.innerHTML = renderBDetails(getJob(state.selectedId));
+      dialog.setAttribute('aria-labelledby', 'b-sheet-title-' + state.selectedId);
       var nextScrollEl = dialog.querySelector('.job-sheet__scroll');
-      if (nextScrollEl) nextScrollEl.scrollTop = prevScroll;
+      if (nextScrollEl && prevScroll) nextScrollEl.scrollTop = prevScroll;
       ensureHistoryLoaded(state.selectedId);
     }
     restoreFocus(opts.focusKey);
@@ -2002,7 +2293,7 @@
   /* Dialogs                                                                */
   /* ---------------------------------------------------------------------- */
 
-  function openDetailsSheet(jobId) {
+  function openDetailsSheet(jobId, openerKey) {
     var job = getJob(jobId);
     if (!job) return;
     var dialog = document.getElementById('b-details-dialog');
@@ -2013,15 +2304,14 @@
       return;
     }
     state.suppressBDialogClose = false;
+    if (openerKey) state.bSheetOpenerKey = openerKey;
+    else if (!state.bSheetOpenerKey) state.bSheetOpenerKey = 'b-open-' + jobId;
     state.selectedId = jobId;
     state.sheetOpen = true;
     var prevScroll = 0;
     var prevScrollEl = dialog.querySelector('.job-sheet__scroll');
     if (dialog.open && prevScrollEl) prevScroll = prevScrollEl.scrollTop;
-    dialog.innerHTML =
-      '<div class="job-sheet__scroll">' +
-      renderJobDetails(job, 'b-sheet', 'close-sheet') +
-      '</div>';
+    dialog.innerHTML = renderBDetails(job);
     dialog.setAttribute('aria-labelledby', 'b-sheet-title-' + job.id);
     if (!dialog.open) dialog.showModal();
     var nextScrollEl = dialog.querySelector('.job-sheet__scroll');
@@ -2050,6 +2340,11 @@
   function openRunDialog(jobId) {
     var job = getJob(jobId);
     var dialog = document.getElementById('run-dialog');
+    var active = document.activeElement;
+    state.runOpenerKey =
+      active && typeof active.getAttribute === 'function'
+        ? active.getAttribute('data-focus-key')
+        : null;
     if (!job || !dialog) return;
     state.confirmJobId = jobId;
     var duration = fmtDuration(job.lastDurationMs);
@@ -2114,8 +2409,9 @@
     if ((aDialog && aDialog.open) || (bDialog && bDialog.open)) {
       return 'sheet-close';
     }
+    if (state.runOpenerKey) return state.runOpenerKey;
     if (currentVariant() === 'a') return 'row-' + jobId;
-    return 'b-details-' + jobId;
+    return 'b-open-' + jobId;
   }
 
   function confirmRun() {
@@ -2127,6 +2423,7 @@
       return;
     }
     var focusKey = focusKeyAfterRun(jobId);
+    state.runOpenerKey = null;
     job.queued = true;
     state.confirmJobId = null;
     state.pendingRunFocusKey = focusKey;
@@ -2415,7 +2712,12 @@
         break;
       }
       case 'open-sheet': {
-        if (jobId) openDetailsSheet(jobId);
+        if (jobId) {
+          openDetailsSheet(
+            jobId,
+            actionEl.getAttribute('data-focus-key') || null,
+          );
+        }
         break;
       }
       case 'close-sheet': {
@@ -2465,8 +2767,11 @@
           }
           var rowId = state.selectedId || (JOBS[0] ? JOBS[0].id : null);
           focusKey = rowId ? 'row-' + rowId : null;
-        } else if (JOBS[0]) {
-          focusKey = 'b-details-' + JOBS[0].id;
+        } else {
+          var firstCard = JOBS.filter(function (j) {
+            return !j.running;
+          })[0];
+          if (firstCard) focusKey = 'b-open-' + firstCard.id;
         }
         renderVariant({ focusKey: focusKey });
         toast('Jobs reloaded.', 'refresh');
@@ -2603,13 +2908,18 @@
         clearDialog(bDialog);
         if (state.suppressBDialogClose) {
           state.suppressBDialogClose = false;
+          state.bSheetOpenerKey = null;
           return;
         }
         var id = state.selectedId;
+        var opener = state.bSheetOpenerKey;
         state.selectedId = null;
         state.sheetOpen = false;
+        state.bSheetOpenerKey = null;
         if (currentVariant() === 'b') {
-          renderB({ focusKey: id ? 'b-details-' + id : null });
+          renderB({
+            focusKey: opener || (id ? 'b-open-' + id : null),
+          });
         }
       });
     }
