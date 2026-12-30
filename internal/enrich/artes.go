@@ -11,6 +11,7 @@ package enrich
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"log"
 	"strconv"
@@ -28,9 +29,11 @@ const (
 )
 
 // ArtworkRefreshResult reports the outcome of ONE artwork inventory refresh.
-// Attempted is false when the entity had no usable external ids or no active
-// provider supports its type -- in that case the entity is left untouched so
-// it becomes eligible when a provider or key appears.
+// Attempted is false when the entity had no usable external ids, no active
+// provider supports its type, or no provider had a usable id for the type. In
+// the first two cases the entity is left untouched; in the last case
+// artwork_checked_at is recorded while artwork_status stays NULL so the sweep
+// retries only after the retry window instead of on every run.
 type ArtworkRefreshResult struct {
 	Attempted bool
 	Status    string
@@ -121,6 +124,9 @@ func (s *Servico) activeArtworkProvidersForType(entityType string) []provider.Pr
 // movie, after the series tree (when the seasons already exist, so that the
 // season artworks can be routed), and by the artwork sweep.
 func (s *Servico) enriquecerArtes(ctx context.Context, entityID, tipo string, langs []string) ArtworkRefreshResult {
+	if tipo == tipoSerie {
+		s.recuperarTvdbCruzadoDoCache(ctx, entityID)
+	}
 	ids, ok := s.idsExternosDe(ctx, entityID)
 	if !ok {
 		return ArtworkRefreshResult{} // no usable external id: nothing to cross
@@ -131,7 +137,12 @@ func (s *Servico) enriquecerArtes(ctx context.Context, entityID, tipo string, la
 	}
 	found := false
 	failed := false
+	attempted := false
 	for _, prov := range providers {
+		if idProv, ok := prov.(provider.ArtworkIDProvider); ok && !idProv.ArtworkIDsUsable(ctx, ids, tipo) {
+			continue // provider has no usable id for this type: not a real attempt
+		}
+		attempted = true
 		ap := prov.(provider.ArteProvider)
 		artes, err := ap.BuscarArtes(ctx, ids, tipo, langs)
 		if err != nil {
@@ -151,6 +162,12 @@ func (s *Servico) enriquecerArtes(ctx context.Context, entityID, tipo string, la
 			found = true
 		}
 	}
+	if !attempted {
+		if err := s.recordArtworkSkipped(ctx, entityID); err != nil {
+			log.Printf("enrich: record skipped artwork check for %s failed (continuing): %v", entityID, err)
+		}
+		return ArtworkRefreshResult{}
+	}
 	status := ArtworkStatusEmpty
 	if found {
 		status = ArtworkStatusFound
@@ -161,6 +178,76 @@ func (s *Servico) enriquecerArtes(ctx context.Context, entityID, tipo string, la
 		log.Printf("enrich: record artwork status for %s failed (continuing): %v", entityID, err)
 	}
 	return ArtworkRefreshResult{Attempted: true, Status: status}
+}
+
+// recuperarTvdbCruzadoDoCache fills a missing tvdb cross-id for a series from
+// the already cached external detail (media_external), using the provider's
+// optional TvdbCruzadoProvider capability. This heals legacy series whose
+// external_ids_json only has tmdb while the cached TMDB payload already carries
+// detail.external_ids.tvdb_id; no network call is made and an existing tvdb is
+// never overwritten. A cached row is trusted only when its source_id matches the
+// entity's current id for that source (the MD4 identity invariant).
+func (s *Servico) recuperarTvdbCruzadoDoCache(ctx context.Context, entityID string) {
+	ent, err := s.leitura().ObterEntity(ctx, entityID)
+	if err != nil {
+		log.Printf("enrich: read entity %s for cached tvdb recovery failed (continuing): %v", entityID, err)
+		return
+	}
+	idsAtuais := map[string]string{}
+	if ent.ExternalIdsJson.Valid && ent.ExternalIdsJson.String != "" {
+		bruto := map[string]any{}
+		if json.Unmarshal([]byte(ent.ExternalIdsJson.String), &bruto) == nil {
+			for chave, valor := range bruto {
+				idsAtuais[chave] = comoString(valor)
+			}
+		}
+	}
+	if idsAtuais["tvdb"] != "" {
+		return
+	}
+	rows, err := s.leitura().ListarMediaExternalPorEntity(ctx, entityID)
+	if err != nil {
+		log.Printf("enrich: list cached external layers for %s during tvdb recovery failed (continuing): %v", entityID, err)
+		return
+	}
+	for _, row := range rows {
+		if !row.PayloadJson.Valid || row.PayloadJson.String == "" {
+			continue
+		}
+		if !row.SourceID.Valid || row.SourceID.String == "" {
+			continue // legacy/rich layer without a source id: cannot prove identity
+		}
+		if idsAtuais[chaveExternalID(row.Source)] == "" || idsAtuais[chaveExternalID(row.Source)] != row.SourceID.String {
+			continue // cached layer belongs to a different identity; never trust it
+		}
+		prov, ok := s.provFonte(row.Source)
+		if !ok {
+			continue
+		}
+		cruzado, ok := prov.(provider.TvdbCruzadoProvider)
+		if !ok {
+			continue
+		}
+		tvdbID, ok := cruzado.TvdbIDDoDetalheSerie(json.RawMessage(row.PayloadJson.String))
+		if !ok || tvdbID == "" {
+			continue
+		}
+		if err := s.mesclarExternalIdSeAusenteComPrecondicao(ctx, entityID, "tvdb", tvdbID, row.Source, row.SourceID.String); err != nil {
+			log.Printf("enrich: merge cached tvdb cross-id for %s (source %s) failed (continuing): %v", entityID, row.Source, err)
+			continue
+		}
+		return
+	}
+}
+
+// recordArtworkSkipped marks the artwork evaluation without claiming a provider
+// answered (artwork_status NULL): the entity is not due until the retry window,
+// and it never receives the false empty status.
+func (s *Servico) recordArtworkSkipped(ctx context.Context, entityID string) error {
+	return s.escrita().UpdateEntityArtworkStatus(ctx, sqlcgen.UpdateEntityArtworkStatusParams{
+		ArtworkStatus: sql.NullString{},
+		ID:            entityID,
+	})
 }
 
 // recordArtworkStatus writes artwork_checked_at=now and artwork_status on the

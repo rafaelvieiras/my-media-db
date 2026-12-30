@@ -25,6 +25,7 @@ type fakeArteProvider struct {
 	err         error
 	unavailable bool
 	types       map[string]bool // nil = supports every type
+	idsUsable   *bool
 }
 
 func (f *fakeArteProvider) Nome() string {
@@ -46,6 +47,13 @@ func (f *fakeArteProvider) ArtworkAvailableForType(entityType string) bool {
 }
 
 func (f *fakeArteProvider) ArtesDisponiveis() bool { return !f.unavailable }
+
+func (f *fakeArteProvider) ArtworkIDsUsable(context.Context, provider.ExternalIDs, string) bool {
+	if f.idsUsable != nil {
+		return *f.idsUsable
+	}
+	return true
+}
 
 func (f *fakeArteProvider) Buscar(context.Context, string, string, string) ([]provider.ResultadoExterno, error) {
 	return nil, nil
@@ -354,7 +362,7 @@ func temporadaComSortIndex(t *testing.T, r *sqlcgen.Queries, serieID string, idx
 }
 
 // TestArtworkRefreshStatusMarking covers the status contract after a real
-// artwork attempt: found, empty, error, and the no-mark cases (no usable id,
+// artwork attempt: found, empty, error, and the unmarked cases (no external ids,
 // no active provider for the type).
 func TestArtworkRefreshStatusMarking(t *testing.T) {
 	cases := []struct {
@@ -414,6 +422,41 @@ func TestArtworkRefreshStatusMarking(t *testing.T) {
 }
 
 func enrichWriteQueries(database *db.DB) *sqlcgen.Queries { return sqlcgen.New(database.Write) }
+
+// TestArtworkRefreshSkipsProviderWithoutUsableIDs proves the provider contract:
+// when the provider needs an external id the entity does not have (for example a
+// tv entity without tvdb), it is not called; artwork_checked_at is recorded while
+// artwork_status stays NULL so the entity is not falsely empty and is not due on
+// every sweep.
+func TestArtworkRefreshSkipsProviderWithoutUsableIDs(t *testing.T) {
+	database := setupDB(t)
+	ctx := context.Background()
+	noIDs := false
+	prov := &fakeArteProvider{artes: []provider.Arte{{Kind: "poster", URL: "https://x/p.jpg"}}, idsUsable: &noIDs}
+	svc := New(database, provider.NovaRegistry(prov), t.TempDir())
+	if _, err := enrichWriteQueries(database).CriarEntity(ctx, sqlcgen.CriarEntityParams{
+		ID: "tv-no-tvdb", Type: "tv", Title: "Serie", ExternalIdsJson: nsValid(`{"tmdb":"3370"}`),
+	}); err != nil {
+		t.Fatalf("CriarEntity: %v", err)
+	}
+	res := svc.RefreshArtworkInventory(ctx, "tv-no-tvdb", "tv", nil)
+	if res.Attempted {
+		t.Errorf("Attempted = true, want false when provider has no usable id")
+	}
+	if prov.chamadas != 0 {
+		t.Errorf("provider called %d times, want 0", prov.chamadas)
+	}
+	ent, err := enrichWriteQueries(database).ObterEntity(ctx, "tv-no-tvdb")
+	if err != nil {
+		t.Fatalf("ObterEntity: %v", err)
+	}
+	if !ent.ArtworkCheckedAt.Valid {
+		t.Error("skipped artwork evaluation should record artwork_checked_at")
+	}
+	if ent.ArtworkStatus.Valid {
+		t.Errorf("skipped artwork status = %v, want NULL (never false empty)", ent.ArtworkStatus)
+	}
+}
 
 // TestArtworkRefreshFiltersProvidersByTypeAndAvailability proves that only
 // providers that support the entity type and are available are called.

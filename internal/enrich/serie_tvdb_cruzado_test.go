@@ -9,7 +9,9 @@ package enrich
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"strconv"
 	"testing"
 
 	"github.com/rafaelvieiras/my-media-db/internal/db/sqlcgen"
@@ -47,15 +49,24 @@ func (tmdbBaseComTvdbFake) BuscarSerieArvore(context.Context, string, []string) 
 	return provider.SerieArvore{DefaultSeasonType: "official", SeasonTypes: []string{"official"}}, nil
 }
 func (f tmdbBaseComTvdbFake) TvdbIDDoDetalheSerie(raw json.RawMessage) (string, bool) {
-	var d struct {
-		ExternalIds struct {
-			TvdbID string `json:"tvdb_id"`
-		} `json:"external_ids"`
+	type externalIDs struct {
+		TvdbID string `json:"tvdb_id"`
 	}
-	if err := json.Unmarshal(raw, &d); err != nil {
+	var direct struct {
+		ExternalIds externalIDs `json:"external_ids"`
+	}
+	if err := json.Unmarshal(raw, &direct); err == nil && direct.ExternalIds.TvdbID != "" {
+		return direct.ExternalIds.TvdbID, true
+	}
+	var envelope struct {
+		Detail struct {
+			ExternalIds externalIDs `json:"external_ids"`
+		} `json:"detail"`
+	}
+	if err := json.Unmarshal(raw, &envelope); err != nil {
 		return "", false
 	}
-	return d.ExternalIds.TvdbID, d.ExternalIds.TvdbID != ""
+	return envelope.Detail.ExternalIds.TvdbID, envelope.Detail.ExternalIds.TvdbID != ""
 }
 
 // TestEnriquecerSerieSemTvdbCapturaCrossId: a series whose tree comes ONLY from TMDB
@@ -127,6 +138,98 @@ func TestEnriquecerSerieSemTvdbIdempotente(t *testing.T) {
 	}
 }
 
+// TestRefreshArtworkInventoryRecoversTvdbFromCachedTMDB proves the legacy-series
+// recovery: the entity only has tmdb in external_ids_json, but the cached TMDB
+// payload already carries detail.external_ids.tvdb_id. The artwork refresh must
+// merge and persist tvdb before calling the provider, so the provider gets the
+// usable id and the inventory is persisted (no network call for the recovery).
+func TestRefreshArtworkInventoryRecoversTvdbFromCachedTMDB(t *testing.T) {
+	database := setupDB(t)
+	ctx := context.Background()
+	base := tmdbBaseComTvdbFake{imgURL: "http://example.invalid", tvdbID: "76296"}
+	arte := &fakeArteProvider{artes: []provider.Arte{
+		{Kind: "poster", URL: "https://assets.fanart.tv/tv.jpg"},
+	}}
+	svc := New(database, provider.NovaRegistry(base, arte), t.TempDir())
+
+	w := enrichWriteQueries(database)
+	if _, err := w.CriarEntity(ctx, sqlcgen.CriarEntityParams{
+		ID: "s-cache", Type: tipoSerie, Title: "Eek! The Cat",
+		ExternalIdsJson: nsValid(`{"tmdb":"3370"}`),
+	}); err != nil {
+		t.Fatalf("CriarEntity: %v", err)
+	}
+	if _, err := w.UpsertMediaExternal(ctx, sqlcgen.UpsertMediaExternalParams{
+		ID: "me-s-cache", EntityID: "s-cache", Source: "tmdb", SourceID: nsValid("3370"),
+		PayloadJson: nsValid(`{"detail":{"external_ids":{"tvdb_id":"76296"}}}`),
+	}); err != nil {
+		t.Fatalf("UpsertMediaExternal: %v", err)
+	}
+
+	res := svc.RefreshArtworkInventory(ctx, "s-cache", tipoSerie, nil)
+	if !res.Attempted || res.Status != ArtworkStatusFound {
+		t.Fatalf("RefreshArtworkInventory = %+v, want found", res)
+	}
+	ent, err := sqlcgen.New(database.Read).ObterEntity(ctx, "s-cache")
+	if err != nil {
+		t.Fatalf("ObterEntity: %v", err)
+	}
+	if ent.ExternalIDTvdb.String != "76296" {
+		t.Errorf("external_id_tvdb = %q, want 76296", ent.ExternalIDTvdb.String)
+	}
+	if arte.recebeu.Tvdb != "76296" {
+		t.Errorf("BuscarArtes recebeu Tvdb=%q, want 76296", arte.recebeu.Tvdb)
+	}
+	lerInventario(t, sqlcgen.New(database.Read), "s-cache")
+}
+
+// TestRefreshArtworkInventoryRejectsUnprovenCachedTVDB covers the identity
+// invariant: a cached row whose source_id does not match the current external id
+// (or is missing) is never trusted, and an existing tvdb is never overwritten.
+func TestRefreshArtworkInventoryRejectsUnprovenCachedTVDB(t *testing.T) {
+	cases := []struct {
+		name     string
+		sourceID sql.NullString
+		ext      string
+		payload  string
+		wantTVDB string
+	}{
+		{"mismatched source id", nsValid("9999"), `{"tmdb":"3370"}`, `{"detail":{"external_ids":{"tvdb_id":"76296"}}}`, ""},
+		{"missing source id", sql.NullString{}, `{"tmdb":"3370"}`, `{"detail":{"external_ids":{"tvdb_id":"76296"}}}`, ""},
+		{"malformed payload", nsValid("3370"), `{"tmdb":"3370"}`, `not-json`, ""},
+		{"existing tvdb preserved", nsValid("3370"), `{"tmdb":"3370","tvdb":"111"}`, `{"detail":{"external_ids":{"tvdb_id":"76296"}}}`, "111"},
+	}
+	for i, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			database := setupDB(t)
+			ctx := context.Background()
+			base := tmdbBaseComTvdbFake{imgURL: "http://example.invalid", tvdbID: "76296"}
+			arte := &fakeArteProvider{}
+			svc := New(database, provider.NovaRegistry(base, arte), t.TempDir())
+			id := "s-case-" + strconv.Itoa(i)
+			w := enrichWriteQueries(database)
+			if _, err := w.CriarEntity(ctx, sqlcgen.CriarEntityParams{
+				ID: id, Type: tipoSerie, Title: "Serie", ExternalIdsJson: nsValid(tc.ext),
+			}); err != nil {
+				t.Fatalf("CriarEntity: %v", err)
+			}
+			if _, err := w.UpsertMediaExternal(ctx, sqlcgen.UpsertMediaExternalParams{
+				ID: "me-" + id, EntityID: id, Source: "tmdb", SourceID: tc.sourceID, PayloadJson: nsValid(tc.payload),
+			}); err != nil {
+				t.Fatalf("UpsertMediaExternal: %v", err)
+			}
+			svc.RefreshArtworkInventory(ctx, id, tipoSerie, nil)
+			ent, err := sqlcgen.New(database.Read).ObterEntity(ctx, id)
+			if err != nil {
+				t.Fatalf("ObterEntity: %v", err)
+			}
+			if ent.ExternalIDTvdb.String != tc.wantTVDB {
+				t.Errorf("external_id_tvdb = %q, want %q", ent.ExternalIDTvdb.String, tc.wantTVDB)
+			}
+		})
+	}
+}
+
 // TestSerieComTvdbConfiguradoNaoRegride (non-regression criterion): when the
 // base source of the tree IS ALREADY TVDB (the tvdb client does not implement TvdbCruzadoProvider),
 // mesclarTvdbCruzado is a no-op -- the tvdb keeps coming, as it always came, from
@@ -157,4 +260,39 @@ func TestSerieComTvdbConfiguradoNaoRegride(t *testing.T) {
 		t.Errorf("BuscarArtes recebeu Tvdb=%q, quero 71663 (sem regressao)", arte.recebeu.Tvdb)
 	}
 	lerInventario(t, r, serieID)
+}
+
+// TestMesclarExternalIdSeAusentePreconditionInsideTransaction exercises the
+// in-transaction identity precondition directly: a stale source id must not merge
+// the tvdb cross-id, while the matching identity does.
+func TestMesclarExternalIdSeAusentePreconditionInsideTransaction(t *testing.T) {
+	database := setupDB(t)
+	ctx := context.Background()
+	svc := New(database, provider.NovaRegistry(), t.TempDir())
+	w := enrichWriteQueries(database)
+	if _, err := w.CriarEntity(ctx, sqlcgen.CriarEntityParams{
+		ID: "s-precond", Type: tipoSerie, Title: "Serie", ExternalIdsJson: nsValid(`{"tmdb":"3370"}`),
+	}); err != nil {
+		t.Fatalf("CriarEntity: %v", err)
+	}
+	if err := svc.mesclarExternalIdSeAusenteComPrecondicao(ctx, "s-precond", "tvdb", "76296", "tmdb", "9999"); err != nil {
+		t.Fatalf("wrong identity merge: %v", err)
+	}
+	ent, err := sqlcgen.New(database.Read).ObterEntity(ctx, "s-precond")
+	if err != nil {
+		t.Fatalf("ObterEntity: %v", err)
+	}
+	if ent.ExternalIDTvdb.String != "" {
+		t.Errorf("external_id_tvdb = %q after wrong identity, want empty", ent.ExternalIDTvdb.String)
+	}
+	if err := svc.mesclarExternalIdSeAusenteComPrecondicao(ctx, "s-precond", "tvdb", "76296", "tmdb", "3370"); err != nil {
+		t.Fatalf("matching identity merge: %v", err)
+	}
+	ent, err = sqlcgen.New(database.Read).ObterEntity(ctx, "s-precond")
+	if err != nil {
+		t.Fatalf("ObterEntity after merge: %v", err)
+	}
+	if ent.ExternalIDTvdb.String != "76296" {
+		t.Errorf("external_id_tvdb = %q after matching identity, want 76296", ent.ExternalIDTvdb.String)
+	}
 }

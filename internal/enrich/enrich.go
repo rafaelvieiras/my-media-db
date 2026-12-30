@@ -612,10 +612,26 @@ func aplicarIdentidadeExclusiva(ctx context.Context, q *sqlcgen.Queries, entityI
 // base source). It preserves the other keys. value=="" is a no-op. A read/write error is
 // propagated for the caller to degrade.
 func (s *Servico) mesclarExternalIdSeAusente(ctx context.Context, entityID, chave, valor string) error {
+	return s.mesclarExternalIdSeAusenteComPrecondicao(ctx, entityID, chave, valor, "", "")
+}
+
+// mesclarExternalIdSeAusenteComPrecondicao is the transactional merge of one auxiliary
+// cross-id. When sourceCond is set, the merge only happens if the entity still has the
+// expected source id inside the same write transaction (the identity validated before
+// reading a cached payload). The transaction protects this read-modify-write from other
+// calls to this helper; other identity writers (such as mesclarExternalIds) remain
+// outside this transaction and can still race with it.
+func (s *Servico) mesclarExternalIdSeAusenteComPrecondicao(ctx context.Context, entityID, chave, valor, sourceCond, sourceIDCond string) error {
 	if valor == "" {
 		return nil
 	}
-	ent, err := s.leitura().ObterEntity(ctx, entityID)
+	tx, err := s.database.Write.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	q := sqlcgen.New(tx)
+	ent, err := q.ObterEntity(ctx, entityID)
 	if err != nil {
 		return err
 	}
@@ -633,15 +649,23 @@ func (s *Servico) mesclarExternalIdSeAusente(ctx context.Context, entityID, chav
 	if ids[chave] != "" {
 		return nil // it already has an authoritative value -- does not overwrite (non-destructive)
 	}
+	if sourceCond != "" {
+		if ids[chaveExternalID(sourceCond)] == "" || ids[chaveExternalID(sourceCond)] != sourceIDCond {
+			return nil // identity changed since the cached row was validated
+		}
+	}
 	ids[chave] = valor
 	b, err := json.Marshal(ids)
 	if err != nil {
 		return err
 	}
-	if err := s.escrita().AtualizarExternalIds(ctx, sqlcgen.AtualizarExternalIdsParams{
+	if err := q.AtualizarExternalIds(ctx, sqlcgen.AtualizarExternalIdsParams{
 		ExternalIdsJson: nsValid(string(b)),
 		ID:              entityID,
 	}); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
 		return err
 	}
 	// Retroactive backfill: only the source that actually changed here (not the whole
