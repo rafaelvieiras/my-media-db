@@ -20,8 +20,9 @@ func (r *registroGravado) Progresso(p execqueue.Progresso) { r.progressos = appe
 func (r *registroGravado) Evento(e execqueue.Evento)       { r.eventos = append(r.eventos, e) }
 
 // TestRecalcularCompletudeNarraPosicaoETotal covers the denominator of the bar: the
-// sweep walks EVERY entity (the draft is counted in the position and skipped), and
-// every snapshot carries the total, so the screen can draw a moving bar.
+// sweep walks only the non-draft entities of the configured types (drafts and
+// unconfigured types are outside both the position and the total), and every snapshot
+// carries the total, so the screen can draw a moving bar.
 func TestRecalcularCompletudeNarraPosicaoETotal(t *testing.T) {
 	h, d := setupEntitiesServer(t)
 	corpo := catalogCompletenessSettings{"movie": {Description: true}}
@@ -31,6 +32,7 @@ func TestRecalcularCompletudeNarraPosicaoETotal(t *testing.T) {
 	semearEntity(t, d, "m1", "movie", "Sem sinopse")
 	semearEntity(t, d, "d1", "movie", "Draft")
 	definirStatus(t, d, "d1", "draft")
+	semearEntity(t, d, "col1", "collection", "Unconfigured type")
 
 	reg := &registroGravado{}
 	avaliados, _, err := New("v-teste", d).RecalcularCompletudeCatalogacao(context.Background(), reg)
@@ -38,21 +40,18 @@ func TestRecalcularCompletudeNarraPosicaoETotal(t *testing.T) {
 		t.Fatalf("RecalcularCompletudeCatalogacao: %v", err)
 	}
 	if avaliados != 1 {
-		t.Fatalf("avaliados = %d, quero 1 (o draft é pulado)", avaliados)
+		t.Fatalf("avaliados = %d, want 1 (the draft and the unconfigured type are skipped)", avaliados)
 	}
-	if len(reg.progressos) != 2 {
-		t.Fatalf("progressos = %d, quero 2 (um por entity andada, draft incluído)", len(reg.progressos))
+	if len(reg.progressos) != 1 {
+		t.Fatalf("progressos = %d, want 1 (only the configured non-draft entity)", len(reg.progressos))
 	}
-	for i, p := range reg.progressos {
-		if p.Total != 2 {
-			t.Errorf("progresso[%d].Total = %d, quero 2 (o denominador da barra)", i, p.Total)
-		}
-		if p.Item == "" {
-			t.Errorf("progresso[%d].Item vazio, quero o título da entity", i)
-		}
+	if reg.progressos[0].Total != 1 {
+		t.Errorf("progresso[0].Total = %d, want 1 (denominator of the bar)", reg.progressos[0].Total)
 	}
-	if reg.progressos[0].Atual != 1 || reg.progressos[1].Atual != 2 {
-		t.Errorf("Atual = %d,%d, quero 1,2 (a posição anda mesmo quando o item é pulado)",
-			reg.progressos[0].Atual, reg.progressos[1].Atual)
+	if reg.progressos[0].Item == "" {
+		t.Error("progresso[0].Item is empty, want the entity title")
+	}
+	if reg.progressos[0].Atual != 1 {
+		t.Errorf("progresso[0].Atual = %d, want 1", reg.progressos[0].Atual)
 	}
 }

@@ -372,11 +372,9 @@ const contarEntities = `-- name: ContarEntities :one
 SELECT COUNT(*) AS total FROM entity
 `
 
-// Total of entities in the table -- the denominator of the progress bar of the
-// completeness sweep (RecalcularCompletudeCatalogacao, internal/server). The sweep
-// walks ListarEntities (every type and every status, drafts included: it reports the
-// POSITION it is on, and skips the draft afterwards), so the count must be the whole
-// table, not the non-draft subset.
+// Total of entities in the table. Kept for whole-table counts; the completeness sweep
+// (RecalcularCompletudeCatalogacao, internal/server) no longer uses it -- its
+// denominator is CountNonDraftEntitiesByType across the configured types.
 func (q *Queries) ContarEntities(ctx context.Context) (int64, error) {
 	row := q.db.QueryRowContext(ctx, contarEntities)
 	var total int64
@@ -730,6 +728,8 @@ type ListarEntitiesParams struct {
 	Offset int64
 }
 
+// Whole-table paged listing, kept for callers/tests that need every entity. The
+// completeness sweep uses ListNonDraftEntitiesByType (configured types only) instead.
 func (q *Queries) ListarEntities(ctx context.Context, arg ListarEntitiesParams) ([]Entity, error) {
 	rows, err := q.db.QueryContext(ctx, listarEntities, arg.Limit, arg.Offset)
 	if err != nil {

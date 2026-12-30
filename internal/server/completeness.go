@@ -30,8 +30,8 @@ const statusDraft = "draft"
 // dadosCompletude is the shape DECOUPLED from the data origin, evaluated against
 // the ruler of ONE type (tipoCompletenessConfig): filled both from an
 // already resolved resolver.Entidade (live detail path, via
-// dadosCompletudeDeEntidade) and by a lighter read inside the batch job (which
-// today reuses the SAME resolverEntity -- see completeness_recalc.go).
+// dadosCompletudeDeEntidade) and by a lighter resolution inside the batch job
+// (evaluateCatalogCompleteness -- see completeness_recalc.go).
 type dadosCompletude struct {
 	Description    *string
 	Runtime        *int

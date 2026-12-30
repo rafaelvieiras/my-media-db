@@ -2,140 +2,341 @@ package server
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
-	"errors"
 	"log"
+	"sort"
 
 	"github.com/rafaelvieiras/my-media-db/internal/db/sqlcgen"
 	"github.com/rafaelvieiras/my-media-db/internal/execqueue"
+	"github.com/rafaelvieiras/my-media-db/internal/resolver"
 )
 
 // This file implements the BATCH PATH of catalog completeness:
 // RecalcularCompletudeCatalogacao is called by the `saude_biblioteca` job
 // (internal/job/libraryhealth) at the end of each run, and recalculates the persisted
-// CACHE (entity_catalog_completeness) that the listing/`/members` read — see the long
+// CACHE (entity_catalog_completeness) that the listing/`/members` read -- see the long
 // note in completeness.go on why the listing does NOT compute live per item (the
 // detail page computes, this file does not).
 
-// paginaRecalculoCompletude is the page size used when sweeping ALL the entities
-// (ListarEntities/LIMIT+OFFSET): large enough for few round trips to the database,
-// small enough not to hold a giant page in memory at once. It is an INTERNAL pagination
-// step of the job, which is why it does not reuse limitMaximo (entities.go) — that one
-// is an HTTP response ceiling, this one is just the sweeper step.
-const paginaRecalculoCompletude = 200
+// completenessSweepPageSize is the page size used when sweeping the entities of each
+// configured type (ListNonDraftEntitiesByType, LIMIT/OFFSET): large enough for few
+// round trips to the database, small enough not to hold a giant page in memory at
+// once. It is an INTERNAL pagination step of the job, which is why it does not reuse
+// limitMaximo (entities.go) -- that one is an HTTP response ceiling, this one is just
+// the sweeper step.
+const completenessSweepPageSize = 200
 
-// RecalcularCompletudeCatalogacao sweeps ALL NON-DRAFT entities in pages (same internal
-// pagination pattern as the package) and writes the outcome of the catalog completeness
-// evaluation into entity_catalog_completeness. It satisfies
-// libraryhealth.CompletenessRecalculator (injected in server.WithLibraryHealthJob) so
-// the `saude_biblioteca` job can call this step at the end of each run.
+// RecalcularCompletudeCatalogacao sweeps only the NON-DRAFT entities whose type is
+// present in the configured catalog completeness ruler, evaluates each one against
+// that ruler, and persists the outcome in entity_catalog_completeness. It satisfies
+// libraryhealth.CompletenessRecalculator (injected in server.WithLibraryHealthJob)
+// so the `saude_biblioteca` job can call this step at the end of each run.
+//
+// Only configured types are evaluated and persisted: an unconfigured type (episode,
+// faixa, season under the default movie/tv ruler) has "nothing required", so it needs
+// neither a resolver pass nor a cache row. Cache rows that no longer match an active
+// configured entity (a type that left the ruler, an entity that became a draft, or an
+// orphan row) are removed before the sweep so a stale incomplete result can never keep
+// showing in the listing (the card queries read the cache through a LEFT JOIN; a
+// missing row serializes as null and the UI treats null as no alert, exactly like
+// complete).
 //
 // An error on ONE item (e.g. sql.ErrNoRows on an entity purged between the listing and
-// the processing) does NOT abort the others — best-effort, the same spirit as
-// escanearTodas/autoMatchLote: it only logs and moves on to the next one. Only a
-// LISTING error (the page itself failing) interrupts the sweep — at that point there is
-// no way to know what else exists to evaluate.
-func (s *Server) RecalcularCompletudeCatalogacao(ctx context.Context, registro execqueue.Registro) (avaliados, incompletos int, err error) {
+// the processing, or a draft transitioned after the page query) does NOT abort the
+// others -- best-effort, the same spirit as escanearTodas/autoMatchLote: it only logs
+// and moves on to the next one. Writes are batched in one transaction per page to avoid
+// one commit per row; if that page transaction fails, it is rolled back and each item is
+// retried in its own transaction, so only the bad row is skipped. Only a listing/cleanup
+// or transaction-level write failure interrupts the sweep.
+func (s *Server) RecalcularCompletudeCatalogacao(ctx context.Context, registro execqueue.Registro) (evaluated, incomplete int, err error) {
 	registro = orNullRegistry(registro)
 	cfg, err := s.obterCatalogCompletenessSettings(ctx)
 	if err != nil {
 		return 0, 0, err
 	}
-	w := sqlcgen.New(s.db.Write)
-	// The denominator of the bar: the sweep walks ListarEntities, i.e. the whole table
-	// (drafts included, skipped after being counted). Measured once, before the first
-	// page -- 34 thousand rows of a read-only COUNT are cheaper than a bar that lies.
-	total, err := s.leitura().ContarEntities(ctx)
-	if err != nil {
+
+	configuredTypes := sortedCompletenessTypes(cfg)
+	if err := s.deleteStaleCompletenessRows(ctx, configuredTypes); err != nil {
 		return 0, 0, err
 	}
 
-	var offset, posicao int64
-	for {
-		ents, err := s.leitura().ListarEntities(ctx, sqlcgen.ListarEntitiesParams{
-			Limit: paginaRecalculoCompletude, Offset: offset,
-		})
+	read := s.leitura()
+	// The denominator of the progress bar: the non-draft entities of the configured
+	// types. Measured once, before the first page, so the bar has a fixed total.
+	typeCounts := make(map[string]int64, len(configuredTypes))
+	var total int64
+	for _, entityType := range configuredTypes {
+		n, err := read.CountNonDraftEntitiesByType(ctx, entityType)
 		if err != nil {
-			return avaliados, incompletos, err
+			return 0, 0, err
 		}
-		if len(ents) == 0 {
-			break
-		}
-		for _, ent := range ents {
-			// 34.153 items in production: the counter is the only narration that fits
-			// (the Progresso throttle turns this into one write every 500 ms).
-			// Atual is the POSITION in the sweep, not the number of items evaluated:
-			// a draft is walked and skipped, and the bar must still move past it.
-			posicao++
-			registro.Progresso(execqueue.Progresso{Item: ent.Title, Atual: int(posicao), Total: int(total)})
-			if ehDraft(ent.Status) {
-				continue
-			}
-			resultado, itemErr := s.avaliarERecalcularUmItem(ctx, w, cfg, ent)
-			if itemErr != nil {
-				log.Printf("saude_biblioteca: recalculo de completude de catalogacao falhou para %s (best-effort, ignorado): %v", ent.ID, itemErr)
-				continue
-			}
-			avaliados++
-			if !resultado.Complete {
-				incompletos++
-			}
-		}
-		if len(ents) < paginaRecalculoCompletude {
-			break
-		}
-		offset += paginaRecalculoCompletude
+		typeCounts[entityType] = n
+		total += n
 	}
-	return avaliados, incompletos, nil
+
+	var langCfg languageSettings
+	if total > 0 {
+		langCfg, err = s.obterLanguageSettings(ctx)
+		if err != nil {
+			return 0, 0, err
+		}
+	}
+
+	var position int64
+	for _, entityType := range configuredTypes {
+		if typeCounts[entityType] == 0 {
+			continue
+		}
+		var offset int64
+		for {
+			rows, err := read.ListNonDraftEntitiesByType(ctx, sqlcgen.ListNonDraftEntitiesByTypeParams{
+				Type:   entityType,
+				Limit:  completenessSweepPageSize,
+				Offset: offset,
+			})
+			if err != nil {
+				return evaluated, incomplete, err
+			}
+			if len(rows) == 0 {
+				break
+			}
+
+			batch := make([]completenessUpsert, 0, len(rows))
+			for _, row := range rows {
+				position++
+				registro.Progresso(execqueue.Progresso{Item: row.Title, Atual: int(position), Total: int(total)})
+
+				result, ok, itemErr := s.evaluateCatalogCompleteness(ctx, cfg, langCfg, row.ID)
+				if itemErr != nil {
+					log.Printf("saude_biblioteca: catalog completeness recalculation failed for %s (best-effort, ignored): %v", row.ID, itemErr)
+					continue
+				}
+				if !ok {
+					// Entity became a draft between the page query and the reload: do
+					// not write a cache row for it.
+					continue
+				}
+				missingJSON, marshalErr := json.Marshal(result.Missing)
+				if marshalErr != nil {
+					log.Printf("saude_biblioteca: catalog completeness serialization failed for %s (best-effort, ignored): %v", row.ID, marshalErr)
+					continue
+				}
+				complete := int64(0)
+				if result.Complete {
+					complete = 1
+				}
+				batch = append(batch, completenessUpsert{
+					params: sqlcgen.UpsertEntityCatalogCompletenessParams{
+						EntityID:    row.ID,
+						Complete:    complete,
+						MissingJson: string(missingJSON),
+					},
+					complete: result.Complete,
+				})
+			}
+
+			if len(batch) > 0 {
+				written, writtenIncomplete, writeErr := s.writeCompletenessBatch(ctx, batch)
+				evaluated += written
+				incomplete += writtenIncomplete
+				if writeErr != nil {
+					return evaluated, incomplete, writeErr
+				}
+			}
+
+			if len(rows) < completenessSweepPageSize {
+				break
+			}
+			offset += completenessSweepPageSize
+		}
+	}
+	return evaluated, incomplete, nil
 }
 
-// avaliarERecalcularUmItem evaluates ONE non-draft entity against the `cfg` ruler and
-// writes the result (UPSERT) into entity_catalog_completeness.
+// sortedCompletenessTypes returns the configured entity types in a deterministic
+// order (progress and pagination stay stable across runs).
+func sortedCompletenessTypes(cfg catalogCompletenessSettings) []string {
+	types := make([]string, 0, len(cfg))
+	for entityType := range cfg {
+		types = append(types, entityType)
+	}
+	sort.Strings(types)
+	return types
+}
+
+// deleteStaleCompletenessRows removes cached rows that no longer match an active
+// configured entity: types that left the ruler, entities that became drafts, and
+// orphan rows. With an empty ruler every cached row is stale and is removed through
+// the dedicated query (NOT IN cannot be expressed with an empty slice).
+func (s *Server) deleteStaleCompletenessRows(ctx context.Context, configuredTypes []string) error {
+	write := sqlcgen.New(s.db.Write)
+	if len(configuredTypes) == 0 {
+		return write.DeleteAllEntityCatalogCompleteness(ctx)
+	}
+	return write.DeleteStaleEntityCatalogCompleteness(ctx, configuredTypes)
+}
+
+// evaluateCatalogCompleteness evaluates ONE entity against the configured ruler using
+// only the resolution pieces that feed completeness: base row, language chain, files
+// (ownership), assets (artwork), override, external layers, plus the same
+// tree-ownership completion as resolverEntity. It deliberately skips the detail-only
+// annotations (ancestors, aggregated ownership, orderings, still, fanart inheritance,
+// person/collection internal ids, credit proxying) because none of them affect the
+// evaluated fields. The rule itself stays in avaliarCompletude (completeness.go).
 //
-// When the type of `ent` is not in `cfg`, it writes {true,[]} STRAIGHT AWAY, without
-// calling the resolver — it avoids the resolution cost (files/assets/override/
-// external/ancestors/ownership) for types with no ruler at all. Otherwise it calls
-// s.resolverEntity with an empty language (a neutral base — completeness depends on the
-// PRESENCE of the field, not on which language filled it) and reuses
-// resolvida.CatalogCompleteness, which resolverEntity ALREADY computes internally
-// (anotarCompletudeCatalogacao, entities.go, the same path as the detail page) — it does
-// not duplicate the rich-field extraction nor the assets read here.
-func (s *Server) avaliarERecalcularUmItem(ctx context.Context, w *sqlcgen.Queries, cfg catalogCompletenessSettings, ent sqlcgen.Entity) (resultadoCompletude, error) {
-	var resultado resultadoCompletude
-	if _, achou := cfg[ent.Type]; !achou {
-		resultado = resultadoCompletude{Complete: true, Missing: []string{}}
-	} else {
-		resolvida, ok, err := s.resolverEntity(ctx, ent.ID, "", true)
-		if err != nil {
-			return resultadoCompletude{}, err
-		}
-		if !ok {
-			return resultadoCompletude{}, sql.ErrNoRows
-		}
-		if resolvida.CatalogCompleteness == nil {
-			// It should not happen for an item already filtered as non-draft
-			// (anotarCompletudeCatalogacao only leaves nil for a draft) — degrade
-			// with an explicit error instead of writing a misleading zero-value.
-			return resultadoCompletude{}, errors.New("resolverEntity não calculou catalog_completeness para item não-draft")
-		}
-		resultado = *resolvida.CatalogCompleteness
+// The entity is reloaded by id; if it became a draft in the meantime, `evaluated` is
+// false and no result is returned, so the sweep writes no cache row for it. The caller
+// loads the language settings once per sweep and passes them in.
+func (s *Server) evaluateCatalogCompleteness(ctx context.Context, cfg catalogCompletenessSettings, langCfg languageSettings, entityID string) (resultadoCompletude, bool, error) {
+	ent, err := s.leitura().ObterEntity(ctx, entityID)
+	if err != nil {
+		return resultadoCompletude{}, false, err
+	}
+	if ehDraft(ent.Status) {
+		return resultadoCompletude{}, false, nil
 	}
 
-	missingJSON, err := json.Marshal(resultado.Missing)
+	lang := langCfg.Primary
+	cadeia := langCfg.cadeiaDeIdiomas(lang, ent.OriginalLanguage)
+
+	files, err := s.listarFilesDaEntity(ctx, ent)
 	if err != nil {
-		return resultadoCompletude{}, err
+		return resultadoCompletude{}, false, err
 	}
-	var complete int64
-	if resultado.Complete {
-		complete = 1
+	assets, err := s.leitura().ListarAssetsPorEntity(ctx, entityID)
+	if err != nil {
+		return resultadoCompletude{}, false, err
 	}
-	if err := w.UpsertEntityCatalogCompleteness(ctx, sqlcgen.UpsertEntityCatalogCompletenessParams{
-		EntityID:    ent.ID,
-		Complete:    complete,
-		MissingJson: string(missingJSON),
-	}); err != nil {
-		return resultadoCompletude{}, err
+	override, err := s.carregarOverride(ctx, entityID)
+	if err != nil {
+		return resultadoCompletude{}, false, err
 	}
-	return resultado, nil
+	externo, err := s.montarExterno(ctx, entityID)
+	if err != nil {
+		return resultadoCompletude{}, false, err
+	}
+
+	resolved := resolver.Resolver(resolver.Camadas{
+		Entity:          ent,
+		Files:           files,
+		Override:        override,
+		Externo:         externo,
+		LangPedido:      lang,
+		Cadeia:          cadeia,
+		IdiomaPrincipal: langCfg.Primary,
+	})
+	// Same tree-ownership completion resolverEntity applies before completeness:
+	// an item owned only through a descendant counts as having a media file.
+	if !resolved.Owned {
+		if ownedInTree, err := s.leitura().EntityTemPosseNaArvore(ctx, entityID); err == nil && ownedInTree {
+			resolved.Owned = true
+		}
+	}
+
+	typeCfg, found := cfg[ent.Type]
+	return avaliarCompletude(typeCfg, found, dadosCompletudeDeEntidade(resolved, assets)), true, nil
+}
+
+// completenessUpsert is one item of a page write: the sqlc params plus the
+// completeness outcome the sweep counters need.
+type completenessUpsert struct {
+	params   sqlcgen.UpsertEntityCatalogCompletenessParams
+	complete bool
+}
+
+// writeCompletenessBatch persists one page of results in a single transaction, so
+// the sweep pays one commit per page instead of one per row. If the batch transaction
+// fails, it is rolled back and every item is retried individually (same fallback as
+// scanner's escreverLote/escreverLoteIsolado): a single bad row (e.g. an entity
+// purged after evaluation -> FK error) is logged and skipped without aborting the
+// sweep or losing the other rows of the page. Only a transaction-level failure
+// (BeginTx/commit infrastructure error or context cancellation) is returned.
+// Returns the number of rows actually persisted and how many of those are incomplete.
+func (s *Server) writeCompletenessBatch(ctx context.Context, batch []completenessUpsert) (written, incomplete int, err error) {
+	if len(batch) == 0 {
+		return 0, 0, nil
+	}
+
+	tx, err := s.db.Write.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, 0, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	queries := sqlcgen.New(tx)
+	for _, item := range batch {
+		if err := queries.UpsertEntityCatalogCompleteness(ctx, item.params); err != nil {
+			_ = tx.Rollback()
+			if cerr := ctx.Err(); cerr != nil {
+				return 0, 0, cerr
+			}
+			return s.writeCompletenessIndividually(ctx, batch)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		if cerr := ctx.Err(); cerr != nil {
+			return 0, 0, cerr
+		}
+		return s.writeCompletenessIndividually(ctx, batch)
+	}
+
+	for _, item := range batch {
+		written++
+		if !item.complete {
+			incomplete++
+		}
+	}
+	return written, incomplete, nil
+}
+
+// writeCompletenessIndividually is the fallback of writeCompletenessBatch: the same
+// items, one transaction each. A failed item is logged and skipped, and the rest keep
+// committing. Only a transaction-level failure (could not begin a transaction or the
+// context was cancelled) escapes.
+func (s *Server) writeCompletenessIndividually(ctx context.Context, batch []completenessUpsert) (written, incomplete int, err error) {
+	for _, item := range batch {
+		if cerr := ctx.Err(); cerr != nil {
+			return written, incomplete, cerr
+		}
+		writeErr, fatal := s.writeCompletenessItem(ctx, item.params)
+		if fatal != nil {
+			return written, incomplete, fatal
+		}
+		if writeErr != nil {
+			log.Printf("saude_biblioteca: catalog completeness write failed for %s (best-effort, ignored): %v", item.params.EntityID, writeErr)
+			continue
+		}
+		written++
+		if !item.complete {
+			incomplete++
+		}
+	}
+	return written, incomplete, nil
+}
+
+// writeCompletenessItem writes ONE item in its own transaction. An item-level error
+// (write or commit) is returned as writeErr so the caller logs and continues; a
+// transaction-level error (could not begin, or context cancelled) is returned as fatal.
+func (s *Server) writeCompletenessItem(ctx context.Context, params sqlcgen.UpsertEntityCatalogCompletenessParams) (writeErr, fatal error) {
+	tx, err := s.db.Write.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	queries := sqlcgen.New(tx)
+	if err := queries.UpsertEntityCatalogCompleteness(ctx, params); err != nil {
+		_ = tx.Rollback()
+		if cerr := ctx.Err(); cerr != nil {
+			return nil, cerr
+		}
+		return err, nil
+	}
+	if err := tx.Commit(); err != nil {
+		if cerr := ctx.Err(); cerr != nil {
+			return nil, cerr
+		}
+		return err, nil
+	}
+	return nil, nil
 }
