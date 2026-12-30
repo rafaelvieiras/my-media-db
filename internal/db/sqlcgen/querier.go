@@ -240,11 +240,9 @@ type Querier interface {
 	// ownership. It does NOT receive the total here (the total = number of children,
 	// computed by the caller from the relations).
 	ContarEntidadesComPosse(ctx context.Context, arg ContarEntidadesComPosseParams) (int64, error)
-	// Total of entities in the table -- the denominator of the progress bar of the
-	// completeness sweep (RecalcularCompletudeCatalogacao, internal/server). The sweep
-	// walks ListarEntities (every type and every status, drafts included: it reports the
-	// POSITION it is on, and skips the draft afterwards), so the count must be the whole
-	// table, not the non-draft subset.
+	// Total of entities in the table. Kept for whole-table counts; the completeness sweep
+	// (RecalcularCompletudeCatalogacao, internal/server) no longer uses it -- its
+	// denominator is CountNonDraftEntitiesByType across the configured types.
 	ContarEntities(ctx context.Context) (int64, error)
 	// Aggregate reads for GET /api/v1/health/system: database
 	// size via PRAGMA (outside this file, it runs straight from Go -- see
@@ -294,6 +292,9 @@ type Querier interface {
 	// answer is a boolean, not a number.
 	ContarMediaFilesPresentesNaPasta(ctx context.Context, arg ContarMediaFilesPresentesNaPastaParams) (int64, error)
 	ContarRascunhosVazios(ctx context.Context) (int64, error)
+	// Denominator of the progress bar for ONE configured type: the sweep reports position
+	// over the non-draft entities of the types present in the catalog completeness settings.
+	CountNonDraftEntitiesByType(ctx context.Context, type_ string) (int64, error)
 	// CRUD for asset (poster/fanart/... referenced by an entity).
 	// Comments in ASCII and explicit columns -- see the note in entity.sql.
 	CriarAsset(ctx context.Context, arg CriarAssetParams) (Asset, error)
@@ -411,8 +412,18 @@ type Querier interface {
 	// Idempotent removal: called whenever the entity gets a real identity (correct, confirm,
 	// candidate applied, import) -- the hint described a state that no longer exists.
 	DeletarMatchSuggestion(ctx context.Context, entityID string) error
+	// Removes every cached catalog completeness row. Used when the configured ruler has no
+	// types at all: the slice-based stale cleanup above cannot express NOT IN with an empty
+	// list.
+	DeleteAllEntityCatalogCompleteness(ctx context.Context) error
 	DeletePlugin(ctx context.Context, id string) (int64, error)
 	DeletePluginConfig(ctx context.Context, pluginID string) error
+	// Removes cached catalog completeness rows that no longer correspond to a non-draft
+	// entity of a configured type: rows of a type removed from the ruler, rows of an
+	// entity that became a draft, and orphan rows whose entity no longer exists. Any such
+	// row would keep showing a stale cached result (for example an old incomplete badge)
+	// in the listing, which reads entity_catalog_completeness through a LEFT JOIN.
+	DeleteStaleEntityCatalogCompleteness(ctx context.Context, configuredTypes []string) error
 	// The owner ignored the hint. The row is KEPT with dismissed=1: it tells the next screen
 	// open that the question was already answered, so the sources are not queried again (and
 	// the warning does not come back).
@@ -486,6 +497,16 @@ type Querier interface {
 	// puts it back in the missing-media sweep. The tree below a series does not need it: a
 	// changed identity DISCARDS the tree and imports a new one, whose rows are born without NFO.
 	LimparNfoDaEntity(ctx context.Context, id string) error
+	// Queries for the batch recalculation of catalog completeness
+	// (RecalcularCompletudeCatalogacao, internal/server/completeness_recalc.go).
+	// The sweep evaluates and persists only the entity types present in the configured
+	// catalog completeness ruler, and cleans up cached rows that no longer match an
+	// active configured entity (types that left the ruler, entities that became drafts,
+	// or orphan rows).
+	// Paged sweep for ONE configured entity type. Returns only the columns the sweep needs
+	// (id, type, title): the resolver reloads the full entity by id, so shipping every
+	// entity column here would be waste. Stable order for LIMIT/OFFSET paging.
+	ListNonDraftEntitiesByType(ctx context.Context, arg ListNonDraftEntitiesByTypeParams) ([]ListNonDraftEntitiesByTypeRow, error)
 	// Access to plugin management tables (ADR-0062). ASCII only (sqlc v1.31
 	// corrupts accents in query files). A plugin row holds the admin-approved
 	// metadata snapshot (manifest, pinned checksum, granted permissions); the
@@ -575,6 +596,8 @@ type Querier interface {
 	// (music: the artist never links media_file directly, ADR-0027) that the sibling query
 	// already uses.
 	ListarElegiveisReprocessamentoArtes(ctx context.Context, arg ListarElegiveisReprocessamentoArtesParams) ([]ListarElegiveisReprocessamentoArtesRow, error)
+	// Whole-table paged listing, kept for callers/tests that need every entity. The
+	// completeness sweep uses ListNonDraftEntitiesByType (configured types only) instead.
 	ListarEntities(ctx context.Context, arg ListarEntitiesParams) ([]Entity, error)
 	// Eligible universe of the `midias_faltantes` job FOR MUSIC: every entity
 	// artist/album with at least one descendant (track, via artist->album->track or
