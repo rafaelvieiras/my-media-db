@@ -12,6 +12,8 @@ import (
 	"github.com/rafaelvieiras/my-media-db/internal/pluginapi"
 	"github.com/rafaelvieiras/my-media-db/internal/provider/fanartplugin"
 	"github.com/rafaelvieiras/my-media-db/internal/provider/fanarttv"
+	"github.com/rafaelvieiras/my-media-db/internal/provider/imvdb"
+	"github.com/rafaelvieiras/my-media-db/internal/provider/imvdbplugin"
 	"github.com/rafaelvieiras/my-media-db/internal/provider/tmdb"
 	"github.com/rafaelvieiras/my-media-db/internal/provider/tmdbplugin"
 )
@@ -38,6 +40,11 @@ func builtinPluginSpecs() []builtinPluginSpec {
 			id:           builtinFanartID,
 			descriptor:   fanarttv.NovoDescriptorIntegracao(),
 			capabilities: append([]string{}, fanartplugin.Capabilities()...),
+		},
+		{
+			id:           builtinIMVDBID,
+			descriptor:   imvdb.NovoDescriptorIntegracao(),
+			capabilities: append([]string{}, imvdbplugin.Capabilities()...),
 		},
 	}
 }
@@ -270,6 +277,10 @@ func (m *Manager) builtinConfigSupplier(id string) func() json.RawMessage {
 			payload = fanartplugin.Config{
 				APIKey: effective["api_key"],
 				Tipos:  effective["tipos"],
+			}
+		case builtinIMVDBID:
+			payload = imvdbplugin.Config{
+				APIKey: effective["api_key"],
 			}
 		default:
 			return nil

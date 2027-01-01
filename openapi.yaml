@@ -1465,7 +1465,7 @@ paths:
           required: false
           schema:
             type: string
-            enum: [movie, tv]
+            enum: [movie, tv, music_video]
         - name: include
           in: query
           description: >
@@ -1581,7 +1581,7 @@ paths:
           description: "Item type at the source (movie|tv)."
           schema:
             type: string
-            enum: [movie, tv]
+            enum: [movie, tv, music_video]
         - name: id
           in: path
           required: true
@@ -3380,7 +3380,7 @@ components:
         id: { type: string }
         type:
           type: string
-          enum: [movie, tv, collection, season, episode, album, artista, faixa]
+          enum: [movie, tv, collection, season, episode, album, artista, faixa, music_video]
           description: >
             Canonical type of the entity. `season`/`episode` (0031) compose the series
             tree: GET /members of a `tv` brings the `season`s; of a `season`, the
@@ -3958,7 +3958,7 @@ components:
           description: Item id AT THE SOURCE (required).
         type:
           type: string
-          enum: [movie, tv, collection, artista, faixa]
+          enum: [movie, tv, collection, artista, faixa, music_video]
           description: >
             Canonical item type (required). `collection` (0025) imports the whole
             collection: it creates the `type='collection'` entity and imports/links the member movies.
@@ -4571,7 +4571,7 @@ components:
         id: { type: string }
         type:
           type: string
-          enum: [movie, tv, collection, season, episode, album, artista, faixa]
+          enum: [movie, tv, collection, season, episode, album, artista, faixa, music_video]
           description: >
             Canonical type of the entity. `season`/`episode` (0031) are the internal nodes of the
             series tree (same resolved shape; navigated by GET /members).

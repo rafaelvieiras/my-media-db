@@ -114,6 +114,9 @@ export function aspectPorTipo(type: string): string {
   if (type === 'album' || type === 'artista') {
     return 'aspect-square'
   }
+  if (type === 'music_video') {
+    return 'aspect-video'
+  }
   return 'aspect-[2/3]'
 }
 

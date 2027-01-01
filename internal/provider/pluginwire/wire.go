@@ -74,6 +74,7 @@ const (
 	MethodArtworkIDsUsable    = "artwork_ids_usable"
 	MethodLibraryTypeDescribe = "library_type_describe"
 	MethodLibraryTypeClassify = "library_type_classify"
+	MethodSupportsEntityType  = "supports_entity_type"
 )
 
 // Optional capability names a plugin advertises in its initialize manifest.
@@ -90,6 +91,7 @@ const (
 	CapabilityIDResolver        = "id_resolver"
 	CapabilityArtwork           = "artwork"
 	CapabilityLibraryType       = "library_type"
+	CapabilityEntityType        = "entity_type"
 )
 
 // JSON-RPC application error codes of the provider wire contract.
@@ -228,4 +230,14 @@ type LibraryTypeClassifyParams struct {
 // LibraryTypeClassifyResult is the result object of library_type_classify.
 type LibraryTypeClassifyResult struct {
 	Items []librarytype.ClassifyResult `json:"items"`
+}
+
+// SupportsEntityTypeParams is the params object of supports_entity_type.
+type SupportsEntityTypeParams struct {
+	Type string `json:"type"`
+}
+
+// SupportsEntityTypeResult is the result object of supports_entity_type.
+type SupportsEntityTypeResult struct {
+	Supported bool `json:"supported"`
 }

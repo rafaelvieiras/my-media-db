@@ -215,3 +215,13 @@ func TestEscreverAtomicoNaoDeixaArquivoPrivado(t *testing.T) {
 		t.Errorf("modo = %04o, quero 0664", modo)
 	}
 }
+
+func TestURLImagemPermitidaScopesIMVDBS3(t *testing.T) {
+	s := New("test", nil)
+	if _, ok := s.urlImagemPermitida("https://s3.amazonaws.com/images.imvdb.com/video/a.jpg"); !ok {
+		t.Error("IMVDb image path should be allowed")
+	}
+	if _, ok := s.urlImagemPermitida("https://s3.amazonaws.com/other-bucket/a.jpg"); ok {
+		t.Error("foreign S3 bucket should be rejected")
+	}
+}

@@ -27,6 +27,14 @@ var ErrNaoEncontrado = errors.New("provider: item nao encontrado na fonte")
 // tried. Compare with errors.Is(err, provider.ErrUnavailable).
 var ErrUnavailable = errors.New("provider: source temporarily unavailable")
 
+// EntityTypeProvider is the OPTIONAL CAPABILITY of a provider that serves only
+// specific entity types (ADR-0057): a provider registered for a vertical (for
+// example IMVDb serving music_video) declares it so search, auto-match and
+// import default-source selection never ask it about other types.
+type EntityTypeProvider interface {
+	SupportsEntityType(entityType string) bool
+}
+
 // Provider is an external metadata source. Implementations are injected into the server
 // through an option; nil means "external search off" (it degrades to local results only,
 // without an error).
@@ -368,10 +376,11 @@ type CreditoFilmografia struct {
 // one of a specific release/pressing; the Cover Art Archive accepts that mbid directly in the
 // /release-group/{mbid} endpoint.
 type ExternalIDs struct {
-	Tmdb string
-	Imdb string
-	Tvdb string
-	Mbid string
+	Tmdb  string
+	Imdb  string
+	Tvdb  string
+	Mbid  string
+	Imvdb string
 }
 
 // Arte is a canonical art of the inventory of an ArteProvider. Kind is our normalized kind

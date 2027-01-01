@@ -41,6 +41,29 @@ WHERE id = ?;
 -- (ADR-0040, issue #69) and the whole row would be waste for a label.
 SELECT title FROM entity WHERE id = ?;
 
+-- name: ObterEntityPorExternalIDTipo :one
+-- Type-scoped lookup by one key inside external_ids_json for sources without a
+-- generated column (for example music_video -> imvdb). Keeps import idempotent.
+-- json_extract scans the rows of the type; the call frequency is low (import,
+-- collision check), so no extra index is kept.
+SELECT id, type, title, original_title, description, release_date,
+    status, tags_json, external_ids_json, extension_data_json,
+    created_at, updated_at, external_id_tmdb, external_id_imdb, original_language, external_id_tvdb, last_external_match_attempt_at, nfo_path, nfo_written_at,
+    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid, artwork_checked_at, artwork_status
+FROM entity
+WHERE type = sqlc.arg('type') AND json_extract(external_ids_json, sqlc.arg('json_path')) = sqlc.arg('json_value')
+LIMIT 1;
+
+-- name: ListarEntitiesPorExternalIDTipoExcetoID :many
+-- Same lookup excluding the target entity, used by the duplicate-collision check
+-- for sources without a generated column (imvdb).
+SELECT id, type, title, original_title, description, release_date,
+    status, tags_json, external_ids_json, extension_data_json,
+    created_at, updated_at, external_id_tmdb, external_id_imdb, original_language, external_id_tvdb, last_external_match_attempt_at, nfo_path, nfo_written_at,
+    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid, artwork_checked_at, artwork_status
+FROM entity
+WHERE type = sqlc.arg('type') AND json_extract(external_ids_json, sqlc.arg('json_path')) = sqlc.arg('json_value') AND id != sqlc.arg('alvo_id');
+
 -- name: ObterEntityPorTmdb :one
 -- Lookup by external tmdb id via generated column + index (doc 04, search without GIN).
 SELECT id, type, title, original_title, description, release_date,
@@ -49,6 +72,19 @@ SELECT id, type, title, original_title, description, release_date,
     watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid, artwork_checked_at, artwork_status
 FROM entity
 WHERE external_id_tmdb = ?;
+
+-- name: ObterEntityPorExtensionData :one
+-- Type-scoped lookup by one value inside extension_data_json (a plugin type
+-- namespace key, e.g. the group_key of a music video clip). Used by the
+-- scanner to resolve repeated versions of the same plugin-typed work without
+-- creating a duplicate entity on every scan.
+SELECT id, type, title, original_title, description, release_date,
+    status, tags_json, external_ids_json, extension_data_json,
+    created_at, updated_at, external_id_tmdb, external_id_imdb, original_language, external_id_tvdb, last_external_match_attempt_at, nfo_path, nfo_written_at,
+    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid, artwork_checked_at, artwork_status
+FROM entity
+WHERE type = sqlc.arg('type') AND json_extract(extension_data_json, sqlc.arg('json_path')) = sqlc.arg('json_value')
+LIMIT 1;
 
 -- name: ObterEntityPorTvdb :one
 -- Lookup by external tvdb id via generated column + index (migration 0007, ADR-0021).

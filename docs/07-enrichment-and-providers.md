@@ -252,14 +252,31 @@ file facts.
   extensions}`. `type` is the value accepted by `POST /api/v1/library`; the
   `namespace` must live under `plugin.<plugin-id>` and the type cannot collide
   with a core type (`movie`, `tv`, `series`, `music`).
-- `library_type_classify` takes `{files: [{path, name, dir, siblings, size,
-  duration_ms, tags}]}` and returns `{items: [{path, group_key, title, artist,
+- `library_type_classify` takes `{files: [{path, name, dir, sibling_count,
+  siblings, size, duration_ms, tags}]}` and returns `{items: [{path, group_key, title, artist,
   album, year, confidence, external_ids, extra}]}`. `group_key` groups versions
   of the same work (for example a folder-per-clip layout); an empty key makes
   the file its own work. The call is pure: no filesystem, database or network
   access.
+- A provider that serves only specific entity types advertises the optional
+  `entity_type` capability and answers `supports_entity_type` (`{type}` ->
+  `{supported}`). Type-filtered search, auto-match and default import-source
+  selection only ask providers that answer true; without the capability the
+  host returns false, keeping core providers (TMDB, fanart.tv) untouched for
+  plugin types.
 - `GET /api/v1/library/types` lists the built-in descriptors plus the types
   declared by enabled plugins. The server registers accepted types with the
   library service and the scanner uses `content_type` to dispatch to the
   plugin. The host applies a bounded timeout and caches each successful
   descriptor per process.
+
+The bundled `imvdb` plugin is the first consumer: it declares `music_video`
+(namespace `plugin.imvdb@1`) and also serves the IMVDb provider (search,
+detail, canonical mapping, poster still). Its `api_key` arrives through the
+plugin config (environment `MYMEDIADB_IMVDB_API_KEY` or the Plugins page) and is
+sent in the `IMVDB-APP-KEY` header. Search/detail answer only `music_video`
+(`provider.EntityTypeProvider`), the scanner creates draft entities, and the
+generic auto-match promotes them after the IMVDb candidate is applied (or the
+owner imports one from search). Existing media keep working if the plugin is
+disabled: entities stay in the catalog and the type is only hidden from new
+library creation while the plugin is off.

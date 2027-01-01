@@ -251,6 +251,30 @@ func TestLibraryTypeCapabilityRoundTrip(t *testing.T) {
 	}
 }
 
+func TestEntityTypeCapabilityCrossesPluginBoundary(t *testing.T) {
+	t.Parallel()
+	h, _ := openHost(t, fixtureConfig{caps: []string{pluginwire.CapabilityEntityType}})
+	et, ok := h.(provider.EntityTypeProvider)
+	if !ok {
+		t.Fatal("host does not implement provider.EntityTypeProvider")
+	}
+	if !et.SupportsEntityType("music_video") {
+		t.Error("SupportsEntityType(music_video) = false, want true")
+	}
+	if et.SupportsEntityType("movie") {
+		t.Error("SupportsEntityType(movie) = true, want false")
+	}
+
+	plain, _ := openHost(t, fixtureConfig{})
+	pet, ok := plain.(provider.EntityTypeProvider)
+	if !ok {
+		t.Fatal("plain host does not implement provider.EntityTypeProvider")
+	}
+	if pet.SupportsEntityType("music_video") {
+		t.Error("plain host without entity_type capability answered true")
+	}
+}
+
 func TestAllFacadeMasks(t *testing.T) {
 	t.Parallel()
 	for mask := 0; mask < 1<<len(capabilityTable); mask++ {

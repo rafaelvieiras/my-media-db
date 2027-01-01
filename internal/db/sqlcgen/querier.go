@@ -605,6 +605,9 @@ type Querier interface {
 	// Without it, album cover/artist photo were never materialized by the job/toggle
 	// of auto-download (they only covered movie/tv).
 	ListarEntitiesMusicaComFaixaPossuida(ctx context.Context) ([]string, error)
+	// Same lookup excluding the target entity, used by the duplicate-collision check
+	// for sources without a generated column (imvdb).
+	ListarEntitiesPorExternalIDTipoExcetoID(ctx context.Context, arg ListarEntitiesPorExternalIDTipoExcetoIDParams) ([]Entity, error)
 	// Mirrors ListarEntitiesPorTmdbExcetoId, for the imdb source.
 	ListarEntitiesPorImdbExcetoId(ctx context.Context, arg ListarEntitiesPorImdbExcetoIdParams) ([]Entity, error)
 	// Mirrors ListarEntitiesPorTmdbExcetoId, for the mbid source (MusicBrainz) -- used by
@@ -1084,6 +1087,16 @@ type Querier interface {
 	// levels below, without EVER using media_file_entity for a track. Generic to any
 	// depth and to any relation kind (not hardcoded to music).
 	ObterEntityCard(ctx context.Context, id string) (ObterEntityCardRow, error)
+	// Type-scoped lookup by one value inside extension_data_json (a plugin type
+	// namespace key, e.g. the group_key of a music video clip). Used by the
+	// scanner to resolve repeated versions of the same plugin-typed work without
+	// creating a duplicate entity on every scan.
+	ObterEntityPorExtensionData(ctx context.Context, arg ObterEntityPorExtensionDataParams) (Entity, error)
+	// Type-scoped lookup by one key inside external_ids_json for sources without a
+	// generated column (for example music_video -> imvdb). Keeps import idempotent.
+	// json_extract scans the rows of the type; the call frequency is low (import,
+	// collision check), so no extra index is kept.
+	ObterEntityPorExternalIDTipo(ctx context.Context, arg ObterEntityPorExternalIDTipoParams) (Entity, error)
 	ObterEntityPorImdb(ctx context.Context, externalIDImdb sql.NullString) (Entity, error)
 	// TYPE-SCOPED lookup by imdb id, same reasoning as ObterEntityPorTmdbTipo: imdb
 	// episodes and titles share the tt space.

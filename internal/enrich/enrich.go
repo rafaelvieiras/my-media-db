@@ -164,6 +164,14 @@ func (s *Servico) enriquecerBase(ctx context.Context, entityID, source, sourceID
 		// importarArtista).
 		s.enriquecerArtes(ctx, entityID, tipo, langs)
 	}
+	if sincronizarArvore && tipo != tipoFilme && tipo != tipoSerie && tipo != tipoArtista {
+		// Plugin-declared entity types (ADR-0065) with an active artwork
+		// provider: the provider itself declares which types it serves, so this
+		// stays generic. No-op when no active provider supports the type.
+		if s.HasActiveArtworkProvider(tipo) {
+			s.enriquecerArtes(ctx, entityID, tipo, langs)
+		}
+	}
 	if tipo == tipoSerie {
 		// TVDB cross-id captured from the base-source detail, when it supports the
 		// optional capability (today only the TMDB client): it closes the gap that left
@@ -254,6 +262,14 @@ func (s *Servico) importarItemSemArvore(ctx context.Context, source, sourceID, t
 // new trigger inside enriquecerBase does not fire — the one that fires is importarItem
 // itself, right below (see its comment). It is no longer "harmless" for
 // movie/collection: the parameter now has a real effect for movies too.
+func isCoreEntityType(tipo string) bool {
+	switch tipo {
+	case "movie", "tv", "collection", "season", "episode", "album", "artista", "faixa":
+		return true
+	}
+	return false
+}
+
 func (s *Servico) importarItemBase(ctx context.Context, source, sourceID, tipo string, langs []string) (string, bool, error) {
 	if existente, ok, err := s.acharPorIDExterno(ctx, source, sourceID, tipo); err != nil {
 		return "", false, err
@@ -276,11 +292,15 @@ func (s *Servico) importarItemBase(ctx context.Context, source, sourceID, tipo s
 	// confidence -> enrich THAT draft instead of creating a second entity (the orphan
 	// "draft with a file, without metadata" + "imported with metadata, without a file"
 	// that motivated this work). No candidate: follow the normal creation flow,
-	// unchanged.
-	if idDraft, achou, err := s.tentarCasarComDraftLocal(ctx, titulo, s.anoDoPayload(source, raw), tipo); err != nil {
-		return "", false, err
-	} else if achou {
-		return idDraft, false, s.enriquecerBase(ctx, idDraft, source, sourceID, tipo, langs, false, false)
+	// unchanged. Plugin-declared types are skipped: their title is only the clip
+	// title (artist lives in extension_data), so a title-only match could adopt
+	// the draft of a different clip.
+	if isCoreEntityType(tipo) {
+		if idDraft, achou, err := s.tentarCasarComDraftLocal(ctx, titulo, s.anoDoPayload(source, raw), tipo); err != nil {
+			return "", false, err
+		} else if achou {
+			return idDraft, false, s.enriquecerBase(ctx, idDraft, source, sourceID, tipo, langs, false, false)
+		}
 	}
 
 	extIDs, err := json.Marshal(map[string]string{source: sourceID})
@@ -436,7 +456,19 @@ func (s *Servico) acharPorIDExterno(ctx context.Context, source, sourceID, tipo 
 			ExternalIDTvdb: nsValid(sourceID), Type: tipo,
 		})
 	default:
-		return "", false, nil
+		key := chaveExternalID(source)
+		var jsonPath string
+		switch source {
+		case "imvdb":
+			jsonPath = `$."imvdb"`
+		default:
+			jsonPath = `$."` + strings.ReplaceAll(key, `"`, `\"`) + `"`
+		}
+		ent, err = s.leitura().ObterEntityPorExternalIDTipo(ctx, sqlcgen.ObterEntityPorExternalIDTipoParams{
+			Type:      tipo,
+			JsonPath:  jsonPath,
+			JsonValue: nsValid(sourceID),
+		})
 	}
 	if err != nil {
 		if isNoRows(err) {

@@ -55,11 +55,24 @@ var hostsImagemPadrao = map[string]bool{
 	// fanart.tv: the inventory artwork URLs (poster/logo/clearart/...) come from this
 	// host; /artwork already serves them through the proxy.
 	"assets.fanart.tv": true,
+	// IMVDb video stills live on S3 under images.imvdb.com (and the bare host is
+	// the documented URL form); both exact hosts are allowed.
+	"s3.amazonaws.com": true,
+	"images.imvdb.com": true,
 }
 
 // clienteImagemPadrao is the proxy's http.Client (short timeout). It lives here to keep
 // server.go free of a "time" dependency; New injects it into Server.httpImagem.
-func clienteImagemPadrao() *http.Client { return &http.Client{Timeout: timeoutProxyImagem} }
+func clienteImagemPadrao() *http.Client {
+	return &http.Client{
+		Timeout: timeoutProxyImagem,
+		// Never follow a redirect: the allowlist is checked on the initial URL
+		// only, so following a hop could reach a host outside the allowlist.
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+}
 
 // getImageProxy handles GET /api/v1/images?src=<url>. 503 without assetsDir; 400 missing
 // or invalid src, or a host outside the allowlist; 502 if the source fails; 200 with the
@@ -105,6 +118,9 @@ func (s *Server) urlImagemPermitida(raw string) (string, bool) {
 		return "", false
 	}
 	if !s.hostsImagem[u.Host] {
+		return "", false
+	}
+	if u.Host == "s3.amazonaws.com" && !strings.HasPrefix(u.Path, "/images.imvdb.com/") {
 		return "", false
 	}
 	return u.String(), true

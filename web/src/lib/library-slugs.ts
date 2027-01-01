@@ -8,6 +8,7 @@ export const LIBRARY_SLUG_TO_TYPE: Record<string, string> = {
   movies: 'movie',
   series: 'tv',
   artists: 'artista',
+  'music-videos': 'music_video',
 }
 
 const TYPE_TO_LIBRARY_SLUG: Record<string, string> = Object.fromEntries(

@@ -309,7 +309,7 @@ func TestParseManifestInvalidCases(t *testing.T) {
 }
 
 func TestParseManifestReservedIDs(t *testing.T) {
-	for _, id := range []string{"tmdb", "tvdb", "fanarttv", "musicbrainz", "acoustid"} {
+	for _, id := range []string{"tmdb", "tvdb", "fanarttv", "imvdb", "musicbrainz", "acoustid"} {
 		t.Run(id, func(t *testing.T) {
 			payload := baseManifest(id)
 			_, err := parseManifest(encodeManifest(t, payload), id)

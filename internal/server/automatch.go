@@ -240,6 +240,14 @@ func recusarEmpate(ent sqlcgen.Entity, origem string, empate bool) bool {
 // net for merges) must not be applied blindly by the auto-match — the item stays
 // pending in the queue, like any candidate that did not reach the threshold.
 func (s *Server) tentarAutoMatch(ctx context.Context, ent sqlcgen.Entity) (autoMatchResultDTO, error) {
+	// A plugin-typed work can already carry a deterministic external id from the
+	// file/folder name (for example [imvdb-123]). Apply it directly: it is a
+	// 100% identity and does not depend on the provider's text search.
+	if s.pluginEntityTypes[ent.Type] {
+		if cand, ok := s.candidatoPorIdentidadeAtual(ent); ok {
+			return s.aplicarCandidatoExterno(ctx, ent, cand, confiancaConfirmada)
+		}
+	}
 	variantes, err := s.variantesTituloAno(ctx, ent)
 	if err != nil {
 		return autoMatchResultDTO{}, err
@@ -260,25 +268,33 @@ func (s *Server) tentarAutoMatch(ctx context.Context, ent sqlcgen.Entity) (autoM
 	// returns the HIGHEST-scored non-discarded one regardless of threshold (to also
 	// serve the preview without a cut) -- the >= LimiarAutoMatch cut is decided HERE,
 	// by the caller.
-	alvo, achou, err := s.melhorCandidatoLocalEntre(ctx, ent, variantes)
-	if err != nil {
-		return autoMatchResultDTO{}, err
-	}
-	if achou && alvo.Score >= LimiarAutoMatch {
-		// A TIE IS NOT AN ANSWER (ADR-0053). Two entities of the catalog accept the same query
-		// with a score the cut allows: merging into the higher one is a coin toss, and the merge
-		// is not undone by the next scan -- it hands the files of one work to the other. The item
-		// stays pending, which is where the owner sees it.
-		if recusarEmpate(ent, "do catalogo", alvo.Empate) {
-			return autoMatchNone, nil
-		}
-		if err := s.fundirEntities(ctx, alvo.ID, ent.ID); err != nil {
+	// Plugin-typed works do not use the local merge: their entity title is only
+	// the clip title (the artist lives in extension_data), so two different
+	// clips with a common song title could score 100 and one would be merged
+	// into the other. Identical plugin files already share the group_key in the
+	// scanner; external identity is applied through the provider (which has the
+	// imvdb collision check).
+	if !s.pluginEntityTypes[ent.Type] {
+		alvo, achou, err := s.melhorCandidatoLocalEntre(ctx, ent, variantes)
+		if err != nil {
 			return autoMatchResultDTO{}, err
 		}
-		return autoMatchResultDTO{
-			Resolved: true, Method: "local", Score: alvo.Score,
-			Target: &autoMatchTargetDTO{ID: alvo.ID, Title: alvo.Title, Year: alvo.Year},
-		}, nil
+		if achou && alvo.Score >= LimiarAutoMatch {
+			// A TIE IS NOT AN ANSWER (ADR-0053). Two entities of the catalog accept the same query
+			// with a score the cut allows: merging into the higher one is a coin toss, and the merge
+			// is not undone by the next scan -- it hands the files of one work to the other. The item
+			// stays pending, which is where the owner sees it.
+			if recusarEmpate(ent, "do catalogo", alvo.Empate) {
+				return autoMatchNone, nil
+			}
+			if err := s.fundirEntities(ctx, alvo.ID, ent.ID); err != nil {
+				return autoMatchResultDTO{}, err
+			}
+			return autoMatchResultDTO{
+				Resolved: true, Method: "local", Score: alvo.Score,
+				Target: &autoMatchTargetDTO{ID: alvo.ID, Title: alvo.Title, Year: alvo.Year},
+			}, nil
+		}
 	}
 
 	// 2) External: only when local did not reach it. With no provider capable of the
@@ -305,6 +321,38 @@ func (s *Server) tentarAutoMatch(ctx context.Context, ent sqlcgen.Entity) (autoM
 	}
 
 	return s.aplicarCandidatoExterno(ctx, ent, buscado.Candidato, buscado.Score)
+}
+
+// candidatoPorIdentidadeAtual builds the external candidate for a plugin-typed
+// entity from its current external_ids_json when a registered provider serves
+// that type and has an id present. Used by the deterministic embedded-id path.
+func (s *Server) candidatoPorIdentidadeAtual(ent sqlcgen.Entity) (provider.ResultadoExterno, bool) {
+	ids := identidadesAtuaisDe(ent)
+	if len(ids) == 0 {
+		return provider.ResultadoExterno{}, false
+	}
+	for _, p := range s.providersOrdenados() {
+		tp, ok := p.(provider.EntityTypeProvider)
+		if !ok || !tp.SupportsEntityType(ent.Type) {
+			continue
+		}
+		sourceID := ids[p.Nome()]
+		if sourceID == "" {
+			continue
+		}
+		cand := provider.ResultadoExterno{
+			Source:   p.Nome(),
+			SourceID: sourceID,
+			Type:     ent.Type,
+			Title:    ent.Title,
+		}
+		if ano := anoDeReleaseDate(ent.ReleaseDate); ano > 0 {
+			year := strconv.Itoa(ano)
+			cand.Year = &year
+		}
+		return cand, true
+	}
+	return provider.ResultadoExterno{}, false
 }
 
 // aplicarCandidatoExterno applies ONE already chosen external candidate (score >=
@@ -393,6 +441,11 @@ func (s *Server) variantesTituloAno(ctx context.Context, ent sqlcgen.Entity) ([]
 		// of it, so the raw name still carries information the copy lost (the subtitle after
 		// the dash, the brackets).
 		out = append(out, s.variantesDaPastaDoFilme(ctx, ent, files[0])...)
+		if t := strings.TrimSpace(ent.Title); t != "" {
+			out = append(out, consultaTituloAno{Titulo: t, Ano: anoDeReleaseDate(ent.ReleaseDate)})
+		}
+	}
+	if s.pluginEntityTypes[ent.Type] {
 		if t := strings.TrimSpace(ent.Title); t != "" {
 			out = append(out, consultaTituloAno{Titulo: t, Ano: anoDeReleaseDate(ent.ReleaseDate)})
 		}
@@ -997,6 +1050,21 @@ func (e errStatus) Error() string {
 // resolverSerieMiss already applies to the series path (the entity stays
 // cataloged/draft, pending in the Review queue).
 func (s *Server) TentarAutoMatchFilme(ctx context.Context, entityID string) (bool, error) {
+	ent, err := s.leitura().ObterEntity(ctx, entityID)
+	if err != nil {
+		return false, err
+	}
+	resultado, err := s.tentarAutoMatch(ctx, ent)
+	if err != nil {
+		return false, err
+	}
+	return resultado.Resolved, nil
+}
+
+// TentarAutoMatchTipo is the adapter that satisfies scanner.TipoImportador:
+// plugin-typed works created by the scan use the same generic auto-match flow
+// and threshold as movies/pending review items.
+func (s *Server) TentarAutoMatchTipo(ctx context.Context, entityID string) (bool, error) {
 	ent, err := s.leitura().ObterEntity(ctx, entityID)
 	if err != nil {
 		return false, err

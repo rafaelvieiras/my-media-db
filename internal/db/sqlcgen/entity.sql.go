@@ -786,6 +786,81 @@ func (q *Queries) ListarEntities(ctx context.Context, arg ListarEntitiesParams) 
 	return items, nil
 }
 
+const listarEntitiesPorExternalIDTipoExcetoID = `-- name: ListarEntitiesPorExternalIDTipoExcetoID :many
+SELECT id, type, title, original_title, description, release_date,
+    status, tags_json, external_ids_json, extension_data_json,
+    created_at, updated_at, external_id_tmdb, external_id_imdb, original_language, external_id_tvdb, last_external_match_attempt_at, nfo_path, nfo_written_at,
+    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid, artwork_checked_at, artwork_status
+FROM entity
+WHERE type = ?1 AND json_extract(external_ids_json, ?2) = ?3 AND id != ?4
+`
+
+type ListarEntitiesPorExternalIDTipoExcetoIDParams struct {
+	Type      string
+	JsonPath  interface{}
+	JsonValue sql.NullString
+	AlvoID    string
+}
+
+// Same lookup excluding the target entity, used by the duplicate-collision check
+// for sources without a generated column (imvdb).
+func (q *Queries) ListarEntitiesPorExternalIDTipoExcetoID(ctx context.Context, arg ListarEntitiesPorExternalIDTipoExcetoIDParams) ([]Entity, error) {
+	rows, err := q.db.QueryContext(ctx, listarEntitiesPorExternalIDTipoExcetoID,
+		arg.Type,
+		arg.JsonPath,
+		arg.JsonValue,
+		arg.AlvoID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Entity{}
+	for rows.Next() {
+		var i Entity
+		if err := rows.Scan(
+			&i.ID,
+			&i.Type,
+			&i.Title,
+			&i.OriginalTitle,
+			&i.Description,
+			&i.ReleaseDate,
+			&i.Status,
+			&i.TagsJson,
+			&i.ExternalIdsJson,
+			&i.ExtensionDataJson,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.ExternalIDTmdb,
+			&i.ExternalIDImdb,
+			&i.OriginalLanguage,
+			&i.ExternalIDTvdb,
+			&i.LastExternalMatchAttemptAt,
+			&i.NfoPath,
+			&i.NfoWrittenAt,
+			&i.Watched,
+			&i.PlayCount,
+			&i.UserRating,
+			&i.LastPlayedAt,
+			&i.ResumePositionSeconds,
+			&i.ResumeTotalSeconds,
+			&i.ExternalIDMbid,
+			&i.ArtworkCheckedAt,
+			&i.ArtworkStatus,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listarEntitiesPorImdbExcetoId = `-- name: ListarEntitiesPorImdbExcetoId :many
 SELECT id, type, title, original_title, description, release_date,
     status, tags_json, external_ids_json, extension_data_json,
@@ -1852,6 +1927,118 @@ func (q *Queries) ObterEntityCard(ctx context.Context, id string) (ObterEntityCa
 		&i.HasPoster,
 		&i.CompletenessComplete,
 		&i.CompletenessMissingJson,
+	)
+	return i, err
+}
+
+const obterEntityPorExtensionData = `-- name: ObterEntityPorExtensionData :one
+SELECT id, type, title, original_title, description, release_date,
+    status, tags_json, external_ids_json, extension_data_json,
+    created_at, updated_at, external_id_tmdb, external_id_imdb, original_language, external_id_tvdb, last_external_match_attempt_at, nfo_path, nfo_written_at,
+    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid, artwork_checked_at, artwork_status
+FROM entity
+WHERE type = ?1 AND json_extract(extension_data_json, ?2) = ?3
+LIMIT 1
+`
+
+type ObterEntityPorExtensionDataParams struct {
+	Type      string
+	JsonPath  interface{}
+	JsonValue sql.NullString
+}
+
+// Type-scoped lookup by one value inside extension_data_json (a plugin type
+// namespace key, e.g. the group_key of a music video clip). Used by the
+// scanner to resolve repeated versions of the same plugin-typed work without
+// creating a duplicate entity on every scan.
+func (q *Queries) ObterEntityPorExtensionData(ctx context.Context, arg ObterEntityPorExtensionDataParams) (Entity, error) {
+	row := q.db.QueryRowContext(ctx, obterEntityPorExtensionData, arg.Type, arg.JsonPath, arg.JsonValue)
+	var i Entity
+	err := row.Scan(
+		&i.ID,
+		&i.Type,
+		&i.Title,
+		&i.OriginalTitle,
+		&i.Description,
+		&i.ReleaseDate,
+		&i.Status,
+		&i.TagsJson,
+		&i.ExternalIdsJson,
+		&i.ExtensionDataJson,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ExternalIDTmdb,
+		&i.ExternalIDImdb,
+		&i.OriginalLanguage,
+		&i.ExternalIDTvdb,
+		&i.LastExternalMatchAttemptAt,
+		&i.NfoPath,
+		&i.NfoWrittenAt,
+		&i.Watched,
+		&i.PlayCount,
+		&i.UserRating,
+		&i.LastPlayedAt,
+		&i.ResumePositionSeconds,
+		&i.ResumeTotalSeconds,
+		&i.ExternalIDMbid,
+		&i.ArtworkCheckedAt,
+		&i.ArtworkStatus,
+	)
+	return i, err
+}
+
+const obterEntityPorExternalIDTipo = `-- name: ObterEntityPorExternalIDTipo :one
+SELECT id, type, title, original_title, description, release_date,
+    status, tags_json, external_ids_json, extension_data_json,
+    created_at, updated_at, external_id_tmdb, external_id_imdb, original_language, external_id_tvdb, last_external_match_attempt_at, nfo_path, nfo_written_at,
+    watched, play_count, user_rating, last_played_at, resume_position_seconds, resume_total_seconds, external_id_mbid, artwork_checked_at, artwork_status
+FROM entity
+WHERE type = ?1 AND json_extract(external_ids_json, ?2) = ?3
+LIMIT 1
+`
+
+type ObterEntityPorExternalIDTipoParams struct {
+	Type      string
+	JsonPath  interface{}
+	JsonValue sql.NullString
+}
+
+// Type-scoped lookup by one key inside external_ids_json for sources without a
+// generated column (for example music_video -> imvdb). Keeps import idempotent.
+// json_extract scans the rows of the type; the call frequency is low (import,
+// collision check), so no extra index is kept.
+func (q *Queries) ObterEntityPorExternalIDTipo(ctx context.Context, arg ObterEntityPorExternalIDTipoParams) (Entity, error) {
+	row := q.db.QueryRowContext(ctx, obterEntityPorExternalIDTipo, arg.Type, arg.JsonPath, arg.JsonValue)
+	var i Entity
+	err := row.Scan(
+		&i.ID,
+		&i.Type,
+		&i.Title,
+		&i.OriginalTitle,
+		&i.Description,
+		&i.ReleaseDate,
+		&i.Status,
+		&i.TagsJson,
+		&i.ExternalIdsJson,
+		&i.ExtensionDataJson,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ExternalIDTmdb,
+		&i.ExternalIDImdb,
+		&i.OriginalLanguage,
+		&i.ExternalIDTvdb,
+		&i.LastExternalMatchAttemptAt,
+		&i.NfoPath,
+		&i.NfoWrittenAt,
+		&i.Watched,
+		&i.PlayCount,
+		&i.UserRating,
+		&i.LastPlayedAt,
+		&i.ResumePositionSeconds,
+		&i.ResumeTotalSeconds,
+		&i.ExternalIDMbid,
+		&i.ArtworkCheckedAt,
+		&i.ArtworkStatus,
 	)
 	return i, err
 }

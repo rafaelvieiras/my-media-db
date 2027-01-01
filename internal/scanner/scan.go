@@ -2,6 +2,7 @@ package scanner
 
 import (
 	"context"
+	"fmt"
 	"io/fs"
 	"log"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"github.com/rafaelvieiras/my-media-db/internal/db/sqlcgen"
 	"github.com/rafaelvieiras/my-media-db/internal/execqueue"
 	"github.com/rafaelvieiras/my-media-db/internal/library"
+	"github.com/rafaelvieiras/my-media-db/internal/librarytype"
 	"github.com/rafaelvieiras/my-media-db/internal/localmedia"
 	"github.com/rafaelvieiras/my-media-db/internal/naming"
 )
@@ -146,6 +148,9 @@ type scanRun struct {
 	// block on the SINGLE write connection (ADR-0010) -- deadlock. See
 	// despacharNovos.
 	novos []entidadeNova
+
+	// plugin-sibling index and binding used by plugin library types (ADR-0065).
+	siblings map[string][]string
 }
 
 // entidadeNova is an entity created by this scan, with the type and the
@@ -240,6 +245,13 @@ type fileFacts struct {
 	// provisional episode. nil when there is nothing to create.
 	prov *provisorioEpisodio
 
+	// Fields of the plugin library type path (ADR-0065).
+	isPluginType     bool
+	pluginNamespace  string
+	pluginEntityType string
+	pluginResult     librarytype.ClassifyResult
+	pluginConfidence float64
+
 	// Fields of the MUSIC path (0107), filled only when content_type='music'.
 	isMusica  bool    // marks the music flow (branches gravarArquivo)
 	faixaID   string  // FAIXA entity already resolved; media_file.entity_id points DIRECTLY to it (1:1, ADR-0027 item 5)
@@ -264,6 +276,11 @@ func (m *Manager) executarScan(ctx context.Context, source library.Source, progr
 	if !r.probeAtivo {
 		log.Printf("scanner: ffprobe indisponível; mediainfo ficará vazio no scan de %q", source.ID)
 	}
+	if !isBuiltinContentType(source.ContentType) {
+		if _, ok := m.pluginTypeFor(source.ContentType); !ok {
+			return 0, fmt.Errorf("scanner: unsupported content_type %q", source.ContentType)
+		}
+	}
 
 	arquivos, naoVideos, parcial, err := coletarArquivos(source.Path, r.extensoesPrincipais())
 	if err != nil {
@@ -277,6 +294,13 @@ func (m *Manager) executarScan(ctx context.Context, source library.Source, progr
 		log.Printf("scanner: varredura parcial de %q (subpasta(s) ilegível(is) durante o walk); ciclo de vida NÃO marcará arquivos ausentes nesta rodada", source.ID)
 	}
 	r.filesTotal = len(arquivos)
+	if _, ok := m.pluginTypeFor(source.ContentType); ok {
+		r.siblings = make(map[string][]string)
+		for _, p := range arquivos {
+			d := filepath.Dir(p)
+			r.siblings[d] = append(r.siblings[d], semExtensao(filepath.Base(p)))
+		}
+	}
 	r.reportarProgresso()
 	// NON-video file classification (an extension of the managed/unmanaged
 	// storage accounting): it reuses the SAME WalkDir pass of coletarArquivos
@@ -335,6 +359,12 @@ func (r *scanRun) processarLotes(ctx context.Context, arquivos []string) error {
 			}
 			fatos = append(fatos, f)
 		}
+		if err := r.classifyPluginBatch(ctx, fatos); err != nil {
+			for _, f := range fatos {
+				r.registrarProblema(f.path, err)
+			}
+			continue
+		}
 		if err := r.escreverLote(ctx, fatos); err != nil {
 			return err
 		}
@@ -365,16 +395,20 @@ func (r *scanRun) computarFacts(ctx context.Context, path string) (fileFacts, er
 	// content, only on the name/folder -- and the re-scan of episode links needs
 	// to run on every execution (see gravarArquivoSerie).
 	var f fileFacts
-	switch r.source.ContentType {
-	case contentTypeSeries:
-		f = r.factsSerie(ctx, path)
-	case contentTypeMusic:
-		// Music (0107) NEEDS the mediainfo (audio tags) in order to match --
-		// unlike series (name/folder only), that is why it receives `mi` (and
-		// size/mtime, for the incrementality short-circuit) here.
-		f = r.factsMusica(ctx, path, mi, info.Size(), mtime)
-	default:
-		f = montarFacts(r.source.Path, path)
+	if binding, ok := r.m.pluginTypeFor(r.source.ContentType); ok {
+		f = r.factsPluginType(path, binding)
+	} else {
+		switch r.source.ContentType {
+		case contentTypeSeries:
+			f = r.factsSerie(ctx, path)
+		case contentTypeMusic:
+			// Music (0107) NEEDS the mediainfo (audio tags) in order to match --
+			// unlike series (name/folder only), that is why it receives `mi` (and
+			// size/mtime, for the incrementality short-circuit) here.
+			f = r.factsMusica(ctx, path, mi, info.Size(), mtime)
+		default:
+			f = montarFacts(r.source.Path, path)
+		}
 	}
 	f.size = info.Size()
 	f.mtime = mtime
@@ -694,6 +728,11 @@ type arquivoBruto struct {
 func (r *scanRun) extensoesPrincipais() map[string]bool {
 	if r.source.ContentType == contentTypeMusic {
 		return extensoesAudio
+	}
+	if binding, ok := r.m.pluginTypeFor(r.source.ContentType); ok {
+		if exts := pluginExtensions(binding.descriptor); len(exts) > 0 {
+			return exts
+		}
 	}
 	return extensoesVideo
 }

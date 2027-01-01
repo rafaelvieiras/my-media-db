@@ -112,7 +112,7 @@ func (s *Server) importar(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_body", "corpo JSON inválido")
 		return
 	}
-	if !tipoImportavel(body.Type) {
+	if !s.tipoImportavel(body.Type) {
 		writeError(w, http.StatusUnprocessableEntity, "invalid_body", "type inválido (use movie, tv, collection, artista ou faixa)")
 		return
 	}
@@ -227,11 +227,23 @@ func respondSemFonteParaTipo(w http.ResponseWriter, tipo string) {
 // through the source actually registered.
 func (s *Server) fonteDefault(tipo string) (string, bool) {
 	for _, p := range s.providersOrdenados() {
-		if provedorCapaz(p, tipo) {
-			return p.Nome(), true
+		if !s.provedorCapaz(p, tipo) {
+			continue
 		}
+		return p.Nome(), true
 	}
 	return "", false
+}
+
+// provedorCapaz applies the static capability check plus, for entity types
+// declared by library_type plugins, the provider's own type declaration
+// (provider.EntityTypeProvider, ADR-0057/ADR-0065).
+func (s *Server) provedorCapaz(p provider.Provider, tipo string) bool {
+	if s.pluginEntityTypes[tipo] {
+		tp, ok := p.(provider.EntityTypeProvider)
+		return ok && tp.SupportsEntityType(tipo)
+	}
+	return provedorCapaz(p, tipo)
 }
 
 // resolverFonte returns the source to use for a `tipo`: `sourceExplicito` when the
@@ -257,8 +269,20 @@ func (s *Server) resolverFonte(w http.ResponseWriter, tipo, sourceExplicito stri
 // that is already internal, it requires body.ParentID; see ImportarFaixaAvulsa
 // in importar() above). The other fine grains (season/episode/album) keep
 // coming in only through the provider tree (series/music), not through a direct import.
-func tipoImportavel(tipo string) bool {
-	return tipo == "movie" || tipo == "tv" || tipo == "collection" || tipo == "artista" || tipo == "faixa"
+func (s *Server) tipoImportavel(tipo string) bool {
+	switch tipo {
+	case "movie", "tv", "collection", "artista", "faixa":
+		return true
+	}
+	if s.pluginEntityTypes[tipo] {
+		return true
+	}
+	for _, p := range s.providersOrdenados() {
+		if tp, ok := p.(provider.EntityTypeProvider); ok && tp.SupportsEntityType(tipo) {
+			return true
+		}
+	}
+	return false
 }
 
 // resolverSourceID returns the source_id to use: the one from the body (`sourceIDBody`),

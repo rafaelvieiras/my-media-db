@@ -152,6 +152,39 @@ function ItemFaltandoComAcao({ chave }: { chave: string }) {
   return <li>{rotuloItemFaltando(chave, t)}</li>
 }
 
+// MusicVideoMeta shows the artist/album metadata that a library type plugin
+// stores in extension_data (ADR-0065) -- generic enough to read any namespace
+// object with artist/album keys.
+function MusicVideoMeta({
+  extensionData,
+}: {
+  extensionData: Record<string, unknown> | undefined
+}) {
+  const t = useT()
+  const fields: { label: string; value: string }[] = []
+  for (const value of Object.values(extensionData ?? {})) {
+    if (!value || typeof value !== 'object') continue
+    const obj = value as Record<string, unknown>
+    if (typeof obj.artist === 'string' && obj.artist.trim() !== '') {
+      fields.push({ label: t('common.entityType.artista'), value: obj.artist })
+    }
+    if (typeof obj.album === 'string' && obj.album.trim() !== '') {
+      fields.push({ label: t('common.entityType.album'), value: obj.album })
+    }
+  }
+  if (fields.length === 0) return null
+  return (
+    <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
+      {fields.map((field) => (
+        <div key={`${field.label}-${field.value}`} className="contents">
+          <dt className="text-muted-foreground">{field.label}</dt>
+          <dd>{field.value}</dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
 // SecaoCompletudeIncompleta lists, in the interface language, what is still missing for the item
 // to meet the CATALOGING completeness ruler — DIFFERENT from ownership
 // (`SeloPosse` above). It stays near the top/metadata (not hidden at
@@ -452,6 +485,9 @@ export function EntityDetailScreen() {
                 ) : null}
                 {/* A series/season with the "Temporadas" panel keeps the tree there; a
                     type without that panel (none today) would still see it here. */}
+                {data.type === 'music_video' ? (
+                  <MusicVideoMeta extensionData={data.extension_data} />
+                ) : null}
                 <ProdutorasBand companies={detail.companies} />
                 <KeywordsSection keywords={detail.keywords} />
                 <ExternalLinksRow links={detail.externalLinks} />

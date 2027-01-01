@@ -1,7 +1,7 @@
 //go:build ignore
 
 // gen_facade.go generates facade_gen.go: one facade struct per subset of the
-// ten optional provider capabilities. Run with `go generate ./internal/provider/pluginhost`.
+// ten optional provider capabilities plus EntityTypeProvider. Run with `go generate ./internal/provider/pluginhost`.
 package main
 
 import (
@@ -39,7 +39,7 @@ func main() {
 	fmt.Fprintln(&buf, "import \"github.com/rafaelvieiras/my-media-db/internal/provider\"")
 	fmt.Fprintln(&buf)
 	for mask := 0; mask < 1<<len(specs); mask++ {
-		fmt.Fprintf(&buf, "type facade%03d struct {\n\t*controller\n\tprovider.Provider\n", mask)
+		fmt.Fprintf(&buf, "type facade%03d struct {\n\t*controller\n\tprovider.Provider\n\tprovider.EntityTypeProvider\n", mask)
 		for i, s := range specs {
 			if mask&(1<<i) != 0 {
 				fmt.Fprintf(&buf, "\t%s\n", s.iface)
@@ -55,7 +55,7 @@ func main() {
 	fmt.Fprintln(&buf, "func newFacade(mask uint16, ctl *controller, a adapters) Host {")
 	fmt.Fprintln(&buf, "\tswitch mask {")
 	for mask := 0; mask < 1<<len(specs); mask++ {
-		fmt.Fprintf(&buf, "\tcase %d:\n\t\treturn &facade%03d{ctl, a.provider", mask, mask)
+		fmt.Fprintf(&buf, "\tcase %d:\n\t\treturn &facade%03d{ctl, a.provider, a.entityType", mask, mask)
 		for i, s := range specs {
 			if mask&(1<<i) != 0 {
 				fmt.Fprintf(&buf, ", a.%s", s.field)
@@ -64,7 +64,7 @@ func main() {
 		fmt.Fprintln(&buf, "}")
 	}
 	fmt.Fprintln(&buf, "\tdefault:")
-	fmt.Fprintln(&buf, "\t\treturn &facade000{ctl, a.provider}")
+	fmt.Fprintln(&buf, "\t\treturn &facade000{ctl, a.provider, a.entityType}")
 	fmt.Fprintln(&buf, "\t}")
 	fmt.Fprintln(&buf, "}")
 	src, err := format.Source(buf.Bytes())

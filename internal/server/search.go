@@ -344,6 +344,12 @@ func (s *Server) mesclarBuscas(ctx context.Context, termo, tipo, lang string) ([
 	vistos := make(map[string]bool)
 	algum := false
 	for _, p := range s.providersOrdenados() {
+		if tipo != "" && s.pluginEntityTypes[tipo] {
+			tp, ok := p.(provider.EntityTypeProvider)
+			if !ok || !tp.SupportsEntityType(tipo) {
+				continue
+			}
+		}
 		res, err := p.Buscar(ctx, termo, tipo, lang)
 		if err != nil {
 			continue // this source degrades

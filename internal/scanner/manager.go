@@ -32,6 +32,7 @@ import (
 	"github.com/rafaelvieiras/my-media-db/internal/enrich"
 	"github.com/rafaelvieiras/my-media-db/internal/execqueue"
 	"github.com/rafaelvieiras/my-media-db/internal/library"
+	"github.com/rafaelvieiras/my-media-db/internal/librarytype"
 	"github.com/rafaelvieiras/my-media-db/internal/mediainfo"
 	"github.com/rafaelvieiras/my-media-db/internal/provider"
 )
@@ -276,6 +277,12 @@ type Manager struct {
 	fingerprintCalculador FingerprintCalculador
 	fingerprintProvider   provider.Provider
 
+	// pluginTypes are the library types declared by enabled library_type plugins
+	// (ADR-0065), keyed by content_type. Read-only after server boot.
+	pluginTypesMu sync.RWMutex
+	pluginTypes   map[string]pluginTypeBinding
+	pluginMatcher TipoImportador
+
 	// muStorage protects storageNaoVideo -- small state in memory, PER SOURCE,
 	// of the result of the managed/unmanaged classification (see
 	// StorageNaoVideo). Its own mutex, separate from any execution
@@ -321,6 +328,33 @@ func (m *Manager) ConfigurarFilmes(imp FilmeImportador) {
 // (0089), consumed after any successful auto-import of the scan (movie or
 // series). Without calling this, the scan never materializes artwork
 // automatically, even with the settings toggle on.
+// ConfigurarTipoDeBiblioteca registers one library type plugin (ADR-0065).
+// The scanner uses its content_type to pick the plugin path and its
+// entity_type/namespace to create the work entities.
+func (m *Manager) ConfigurarTipoDeBiblioteca(descriptor librarytype.Descriptor, provider librarytype.Provider) {
+	if descriptor.ContentType == "" {
+		descriptor.ContentType = descriptor.Type
+	}
+	if descriptor.EntityType == "" {
+		descriptor.EntityType = descriptor.Type
+	}
+	if descriptor.Type == "" || provider == nil {
+		return
+	}
+	m.pluginTypesMu.Lock()
+	if m.pluginTypes == nil {
+		m.pluginTypes = map[string]pluginTypeBinding{}
+	}
+	m.pluginTypes[descriptor.ContentType] = pluginTypeBinding{descriptor: descriptor, provider: provider}
+	m.pluginTypesMu.Unlock()
+}
+
+// ConfigurarTipoImportador injects the post-commit auto-match hook for plugin
+// library types (implemented by *Server and reusing the generic auto-match).
+func (m *Manager) ConfigurarTipoImportador(imp TipoImportador) {
+	m.pluginMatcher = imp
+}
+
 func (m *Manager) ConfigurarMaterializacao(mat Materializador) {
 	m.materializador = mat
 }
