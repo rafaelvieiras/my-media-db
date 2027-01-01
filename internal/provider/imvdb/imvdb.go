@@ -23,6 +23,10 @@ import (
 )
 
 const (
+	// userAgent identifies the client to IMVDb. The default Go HTTP user
+	// agent is blocked by the site's Cloudflare rules with an HTML block page
+	// instead of the JSON API response.
+	userAgent = "my-media-db/imvdb"
 	// Name is the provider name and the plugin id.
 	Name = "imvdb"
 	// EntityType is the only entity type the provider serves.
@@ -260,6 +264,7 @@ func (c *Client) getBytes(ctx context.Context, path string, params url.Values) (
 		return nil, err
 	}
 	req.Header.Set("Accept", "application/json")
+	req.Header.Set("User-Agent", userAgent)
 	if key := strings.TrimSpace(c.credencialAtual().APIKey); key != "" {
 		req.Header.Set("IMVDB-APP-KEY", key)
 	}

@@ -17,6 +17,10 @@ func TestClientSearchDetailAndArtwork(t *testing.T) {
 			http.Error(w, "missing key", http.StatusForbidden)
 			return
 		}
+		if r.Header.Get("User-Agent") != userAgent {
+			http.Error(w, "missing user agent", http.StatusForbidden)
+			return
+		}
 		authSeen = true
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
