@@ -56,6 +56,7 @@ func TestParseSubcommand(t *testing.T) {
 		{"server args ignored", []string{"--port", "8080"}, "", false},
 		{"plugin tmdb", []string{"plugin", "tmdb"}, "tmdb", false},
 		{"plugin fanarttv", []string{"plugin", "fanarttv"}, "fanarttv", false},
+		{"plugin imvdb", []string{"plugin", "imvdb"}, "imvdb", false},
 		{"plugin missing name", []string{"plugin"}, "", true},
 		{"unknown plugin", []string{"plugin", "tvdb"}, "", true},
 		{"extra args", []string{"plugin", "tmdb", "extra"}, "", true},

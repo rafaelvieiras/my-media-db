@@ -1254,7 +1254,23 @@ func (s *Server) montarExterno(ctx context.Context, id string) ([]resolver.Camad
 	}
 
 	var camadas []resolver.CamadaExterna
+	vistas := make(map[string]bool, len(rows))
 	for _, fonte := range prioridadeFontes {
+		vistas[fonte] = true
+		camadas = append(camadas, s.camadasDaFonte(rows, fonte)...)
+	}
+	// Sources declared by plugins (for example imvdb) are not in the core
+	// priority list; append the remaining sources present in the cache in
+	// deterministic order so their external layers still resolve (ADR-0065).
+	extras := make([]string, 0)
+	for _, row := range rows {
+		if !vistas[row.Source] {
+			vistas[row.Source] = true
+			extras = append(extras, row.Source)
+		}
+	}
+	sort.Strings(extras)
+	for _, fonte := range extras {
 		camadas = append(camadas, s.camadasDaFonte(rows, fonte)...)
 	}
 	return camadas, nil

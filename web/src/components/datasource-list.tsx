@@ -147,7 +147,9 @@ function DatasourceRow({ source }: { source: Source }) {
             <span>
               {source.type === 'tv'
                 ? t('common.entityTypePlural.tv')
-                : t('common.entityTypePlural.movie')}
+                : source.type === 'music_video'
+                  ? t('common.entityTypePlural.music_video')
+                  : t('common.entityTypePlural.movie')}
             </span>
             <EstadoBadge state={source.state} />
           </div>

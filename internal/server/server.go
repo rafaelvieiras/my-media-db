@@ -173,6 +173,9 @@ type Server struct {
 	// Disponivel() and degrades with 503 when the ffmpeg binary is not in the
 	// environment.
 	audioTagWriter *audiotag.Writer
+	// pluginEntityTypes records the entity types declared by enabled library_type
+	// plugins, so the generic auto-match can derive search variants for them.
+	pluginEntityTypes map[string]bool
 	// plugins is the plugin manager (ADR-0062) consumed by /plugins in
 	// plugins.go. Nil until WithPluginManager is applied; the plugin handlers
 	// degrade with 503 unavailable in that case.
@@ -537,15 +540,27 @@ func (s *Server) montarServicos(database *db.DB) {
 	if s.scanner != nil && s.enrich != nil {
 		s.scanner.ConfigurarSeries(s.enrich, s.idiomasScanner)
 	}
-	// Library types declared by enabled library_type plugins (ADR-0065) become
-	// accepted values of library_source.type.
-	if s.library != nil && s.plugins != nil {
-		if lister, ok := s.plugins.(interface {
-			LibraryTypeBindings(context.Context) []librarytype.Binding
-		}); ok {
-			for _, binding := range lister.LibraryTypeBindings(context.Background()) {
+	// Library types declared by plugins (ADR-0065): register the type in the
+	// library service and the plugin in the scanner, and remember the entity
+	// types for the generic auto-match.
+	if s.pluginEntityTypes == nil {
+		s.pluginEntityTypes = map[string]bool{}
+	}
+	if lister, ok := s.plugins.(interface {
+		LibraryTypeBindings(context.Context) []librarytype.Binding
+	}); ok {
+		for _, binding := range lister.LibraryTypeBindings(context.Background()) {
+			if s.library != nil {
 				s.library.RegisterType(binding.Descriptor.Type)
 			}
+			if s.scanner != nil {
+				s.scanner.ConfigurarTipoDeBiblioteca(binding.Descriptor, binding.Provider)
+			}
+			entityType := binding.Descriptor.EntityType
+			if entityType == "" {
+				entityType = binding.Descriptor.Type
+			}
+			s.pluginEntityTypes[entityType] = true
 		}
 	}
 	// Turns on the immediate AUTO-MATCH of movies during the scan: the new
@@ -556,6 +571,9 @@ func (s *Server) montarServicos(database *db.DB) {
 	// already degrades silently (autoMatchNone) when s.enrich is nil.
 	if s.scanner != nil {
 		s.scanner.ConfigurarFilmes(s)
+	}
+	if s.scanner != nil {
+		s.scanner.ConfigurarTipoImportador(s)
 	}
 	// Turns on music matching in the scanner (ADR-0027): the import by MBID
 	// (idempotent, via s.enrich) and the MusicBrainz provider (textual search +

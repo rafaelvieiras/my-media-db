@@ -23,9 +23,13 @@ files.
      `content_type`, `entity_type`, display `name`, extension-data `namespace`,
      labels, accepted extensions and description.
    - `library_type_classify` receives a batch of local file facts (path, name,
-     directory, sibling base names, size, optional duration and tags) and
+     directory, sibling count, sibling base names when the directory is small,
+     size, optional duration and tags) and
      returns one result per file with a `group_key` (versions of the same work),
-     title/artist/album/year, confidence and optional extra metadata.
+     title/artist/album/year, confidence, optional external_ids and extra
+     metadata. `external_ids` is restricted by the host to the declaring plugin's
+     own source key (derived from its namespace); a plugin cannot inject another
+     provider's identity.
    The host keeps ownership of filesystem walking, hashing, ffprobe, database
    writes, the queue, assets, artwork materialization and the UI. A plugin
    never touches the filesystem, the database or the network from a classify

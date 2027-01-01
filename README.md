@@ -128,6 +128,7 @@ ignored.
 | `MYMEDIADB_TMDB_TOKEN`          | _(empty)_                             | TMDB plugin read token (v4, preferred) |
 | `MYMEDIADB_TMDB_API_KEY`        | _(empty)_                             | TMDB plugin key (v3, alternative)   |
 | `MYMEDIADB_FANARTTV_API_KEY`    | _(empty)_                             | fanart.tv plugin key, artwork only  |
+| `MYMEDIADB_IMVDB_API_KEY`       | _(empty)_                             | IMVDb plugin key (music_video type) |
 | `MYMEDIADB_TTDB_API_KEY`        | _(empty)_                             | TheTVDB, series metadata            |
 | `MYMEDIADB_ACOUSTID_CLIENT_KEY` | _(empty)_                             | AcoustID, audio fingerprint         |
 

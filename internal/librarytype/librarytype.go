@@ -26,32 +26,39 @@ type Descriptor struct {
 
 // FileFact is one local file handed to a type plugin for classification. The
 // host computed these facts already; the plugin never touches the filesystem
-// or the database. Siblings lists the base names (without extension) of the
-// other media files in the same directory, so the plugin can tell a
-// folder-per-clip layout from loose files.
+// or the database. SiblingCount is the total number of media files in the
+// whole directory; Siblings lists their base names (without extension) only
+// when the directory is small enough (the host omits the list for huge flat
+// directories to keep the RPC payload bounded).
 type FileFact struct {
-	Path       string            `json:"path"`
-	Name       string            `json:"name"`
-	Dir        string            `json:"dir,omitempty"`
-	Siblings   []string          `json:"siblings,omitempty"`
-	Size       int64             `json:"size,omitempty"`
-	DurationMS int64             `json:"duration_ms,omitempty"`
-	Tags       map[string]string `json:"tags,omitempty"`
+	Path         string            `json:"path"`
+	Name         string            `json:"name"`
+	Dir          string            `json:"dir,omitempty"`
+	SiblingCount int               `json:"sibling_count,omitempty"`
+	Siblings     []string          `json:"siblings,omitempty"`
+	Size         int64             `json:"size,omitempty"`
+	DurationMS   int64             `json:"duration_ms,omitempty"`
+	Tags         map[string]string `json:"tags,omitempty"`
 }
 
 // ClassifyResult is the plugin's pure classification of one FileFact. Path
 // echoes the input FileFact.Path. GroupKey groups versions of the same work
-// (an empty GroupKey means the file is its own work). Extra is optional
-// type-specific metadata copied into the entity extension_data namespace.
+// (an empty GroupKey means the file is its own work). Confidence uses the same
+// 0-100 scale as the scanner (100 embedded external id, 70 title+year/artist,
+// 40 title only, 0 unidentified); learning which local signals deserve which
+// score is the plugin's job. ExternalIDs seeds external_ids_json (the
+// deterministic identity path); Extra is optional type-specific metadata copied
+// into the entity extension_data namespace.
 type ClassifyResult struct {
-	Path       string         `json:"path"`
-	GroupKey   string         `json:"group_key,omitempty"`
-	Title      string         `json:"title,omitempty"`
-	Artist     string         `json:"artist,omitempty"`
-	Album      string         `json:"album,omitempty"`
-	Year       string         `json:"year,omitempty"`
-	Confidence float64        `json:"confidence,omitempty"`
-	Extra      map[string]any `json:"extra,omitempty"`
+	Path        string            `json:"path"`
+	GroupKey    string            `json:"group_key,omitempty"`
+	Title       string            `json:"title,omitempty"`
+	Artist      string            `json:"artist,omitempty"`
+	Album       string            `json:"album,omitempty"`
+	Year        string            `json:"year,omitempty"`
+	Confidence  float64           `json:"confidence,omitempty"`
+	ExternalIDs map[string]string `json:"external_ids,omitempty"`
+	Extra       map[string]any    `json:"extra,omitempty"`
 }
 
 // Provider is the host-side view of a type plugin. Describe is called once

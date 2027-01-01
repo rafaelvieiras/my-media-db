@@ -279,9 +279,10 @@ func (s *Servico) idsExternosDe(ctx context.Context, entityID string) (provider.
 			// (Cover Art Archive) never receives the id it needs to cross the
 			// album cover.
 			ids.Mbid = comoString(bruto["mbid"])
+			ids.Imvdb = comoString(bruto["imvdb"])
 		}
 	}
-	if ids.Tmdb == "" && ids.Imdb == "" && ids.Tvdb == "" && ids.Mbid == "" {
+	if ids.Tmdb == "" && ids.Imdb == "" && ids.Tvdb == "" && ids.Mbid == "" && ids.Imvdb == "" {
 		return provider.ExternalIDs{}, false
 	}
 	return ids, true

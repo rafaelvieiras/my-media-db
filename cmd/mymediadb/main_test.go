@@ -31,7 +31,7 @@ func setupBancoTeste(t *testing.T) *db.DB {
 	// rows disabled so the plugin manager refreshes their metadata but never
 	// spawns a child; runtime boot is covered by pluginmgr and plugin packages.
 	q := sqlcgen.New(database.Write)
-	for _, id := range []string{"tmdb", "fanarttv"} {
+	for _, id := range []string{"tmdb", "fanarttv", "imvdb"} {
 		if _, err := q.UpsertPlugin(context.Background(), sqlcgen.UpsertPluginParams{
 			ID:               id,
 			Name:             id,

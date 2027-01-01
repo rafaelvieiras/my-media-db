@@ -79,6 +79,7 @@ export const common = defineDomain({
       album: 'Album',
       artista: 'Artist',
       faixa: 'Track',
+      music_video: 'Music Video',
     },
     entityTypePlural: {
       movie: 'Movies',
@@ -89,6 +90,7 @@ export const common = defineDomain({
       album: 'Albums',
       artista: 'Artists',
       faixa: 'Tracks',
+      music_video: 'Music Videos',
     },
     statusCataloged: 'cataloged',
     completenessSeasons: 'seasons',
@@ -179,6 +181,7 @@ export const common = defineDomain({
       album: 'Álbum',
       artista: 'Artista',
       faixa: 'Faixa',
+      music_video: 'Videoclipe',
     },
     entityTypePlural: {
       movie: 'Filmes',
@@ -189,6 +192,7 @@ export const common = defineDomain({
       album: 'Álbuns',
       artista: 'Artistas',
       faixa: 'Faixas',
+      music_video: 'Videoclipes',
     },
     statusCataloged: 'catalogado',
     completenessSeasons: 'temporadas',
@@ -279,6 +283,7 @@ export const common = defineDomain({
       album: 'Álbum',
       artista: 'Artista',
       faixa: 'Pista',
+      music_video: 'Videoclip',
     },
     entityTypePlural: {
       movie: 'Películas',
@@ -289,6 +294,7 @@ export const common = defineDomain({
       album: 'Álbumes',
       artista: 'Artistas',
       faixa: 'Pistas',
+      music_video: 'Videoclips',
     },
     statusCataloged: 'catalogado',
     completenessSeasons: 'temporadas',

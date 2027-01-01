@@ -264,17 +264,23 @@ func (s *Server) tentarEnriquecerOuSinalizar(ctx context.Context, ent sqlcgen.En
 	}
 
 	// 1) Local-first (same order as tentarAutoMatch): it never duplicates an entity
-	// already cataloged.
-	melhorLocal, achouLocal, err := s.melhorCandidatoLocalEntre(ctx, ent, variantes)
-	if err != nil {
-		return "", "", 0, err
-	}
-	aplicado, err := s.aplicarLocalSeDecidivel(ctx, ent, melhorLocal, achouLocal)
-	if err != nil {
-		return "", "", 0, err
-	}
-	if aplicado {
-		return "applied", "local", melhorLocal.Score, nil
+	// already cataloged. Plugin-typed works skip the local merge (their title
+	// carries no artist, so two different clips could share it); identity comes
+	// from the provider, where the imvdb collision check applies.
+	var melhorLocal candidatoPontuado
+	var achouLocal bool
+	if !s.pluginEntityTypes[ent.Type] {
+		melhorLocal, achouLocal, err = s.melhorCandidatoLocalEntre(ctx, ent, variantes)
+		if err != nil {
+			return "", "", 0, err
+		}
+		aplicado, err := s.aplicarLocalSeDecidivel(ctx, ent, melhorLocal, achouLocal)
+		if err != nil {
+			return "", "", 0, err
+		}
+		if aplicado {
+			return "applied", "local", melhorLocal.Score, nil
+		}
 	}
 
 	// 2) External: only when local did not hit the application threshold.

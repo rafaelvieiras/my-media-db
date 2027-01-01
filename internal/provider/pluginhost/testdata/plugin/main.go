@@ -302,6 +302,13 @@ func main() {
 					Namespace:   "plugin.musicvideo@1",
 				}, nil
 
+			case pluginwire.MethodSupportsEntityType:
+				var p pluginwire.SupportsEntityTypeParams
+				if err := json.Unmarshal(params, &p); err != nil {
+					return nil, err
+				}
+				return pluginwire.SupportsEntityTypeResult{Supported: p.Type == "music_video"}, nil
+
 			case pluginwire.MethodLibraryTypeClassify:
 				var p pluginwire.LibraryTypeClassifyParams
 				if err := json.Unmarshal(params, &p); err != nil {

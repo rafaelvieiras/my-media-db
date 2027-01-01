@@ -17,11 +17,9 @@ import (
 // other entity → merge automatically (the duplicate goes away); with investment → answer
 // 409 without writing anything.
 //
-// The collision is only detectable for sources with an indexed generated column
-// (tmdb/imdb/tvdb, ADR-0011/ADR-0021; mbid too, ADR-0027 item 6) — the same scope as the
-// import's find-or-create (enrich.acharPorIDExterno for tmdb/imdb/tvdb;
-// ObterEntityPorMbid for the music vertical). Sources without a column of their own
-// cannot collide today (the import's find-or-create does not dedupe on them either).
+// The collision is detectable for sources with an indexed generated column
+// (tmdb/imdb/tvdb, ADR-0011/ADR-0021; mbid too, ADR-0027 item 6) and for imvdb
+// through the type-scoped json_extract lookup (ListarEntitiesPorExternalIDTipoExcetoID).
 
 // headerDuplicataFundida is the response header that signals to the frontend that a
 // duplicate was merged (removed) during this write — the body remains the usual resolved
@@ -95,6 +93,13 @@ func (s *Server) acharColisaoExterna(ctx context.Context, alvoID, tipo, source, 
 	case "tvdb":
 		candidatas, err = r.ListarEntitiesPorTvdbExcetoId(ctx, sqlcgen.ListarEntitiesPorTvdbExcetoIdParams{
 			TvdbID: sid, AlvoID: alvoID,
+		})
+	case "imvdb":
+		candidatas, err = r.ListarEntitiesPorExternalIDTipoExcetoID(ctx, sqlcgen.ListarEntitiesPorExternalIDTipoExcetoIDParams{
+			Type:      tipo,
+			JsonPath:  `$."imvdb"`,
+			JsonValue: sid,
+			AlvoID:    alvoID,
 		})
 	case musicext.FonteMusicBrainz, musicext.ChaveExternalIDMbid:
 		// Two `source` values reach here for the SAME id: aplicarCandidatoExterno/

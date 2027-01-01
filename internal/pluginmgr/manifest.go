@@ -30,6 +30,7 @@ const (
 const (
 	builtinTMDBID   = "tmdb"
 	builtinFanartID = "fanarttv"
+	builtinIMVDBID  = "imvdb"
 
 	permissionNetwork = "network"
 	permissionSecrets = "secrets"
@@ -54,6 +55,7 @@ var slugPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
 var reservedPluginIDs = map[string]bool{
 	builtinTMDBID:   true,
 	builtinFanartID: true,
+	builtinIMVDBID:  true,
 	"tvdb":          true,
 	"musicbrainz":   true,
 	"acoustid":      true,
@@ -61,7 +63,7 @@ var reservedPluginIDs = map[string]bool{
 
 // builtinPluginIDs is the canonical built-in order: TMDB first, fanart.tv
 // second. Providers() and manifest seeding use this order.
-var builtinPluginIDs = []string{builtinTMDBID, builtinFanartID}
+var builtinPluginIDs = []string{builtinTMDBID, builtinFanartID, builtinIMVDBID}
 
 func isBuiltinPluginID(id string) bool {
 	for _, builtin := range builtinPluginIDs {
@@ -97,6 +99,7 @@ var knownCapabilities = map[string]bool{
 	pluginwire.CapabilityIDResolver:        true,
 	pluginwire.CapabilityArtwork:           true,
 	pluginwire.CapabilityLibraryType:       true,
+	pluginwire.CapabilityEntityType:        true,
 }
 
 // manifest is the parsed manifest.json of a plugin. The same shape is stored

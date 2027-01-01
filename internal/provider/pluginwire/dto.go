@@ -425,29 +425,32 @@ func (t SeriesTree) ToProvider() provider.SerieArvore {
 
 // ExternalIDs mirrors provider.ExternalIDs: the external ids an item carries.
 type ExternalIDs struct {
-	Tmdb string `json:"tmdb,omitempty"`
-	Imdb string `json:"imdb,omitempty"`
-	Tvdb string `json:"tvdb,omitempty"`
-	Mbid string `json:"mbid,omitempty"`
+	Tmdb  string `json:"tmdb,omitempty"`
+	Imdb  string `json:"imdb,omitempty"`
+	Tvdb  string `json:"tvdb,omitempty"`
+	Mbid  string `json:"mbid,omitempty"`
+	Imvdb string `json:"imvdb,omitempty"`
 }
 
 // ExternalIDsFromProvider converts provider.ExternalIDs to its wire form.
 func ExternalIDsFromProvider(ids provider.ExternalIDs) ExternalIDs {
 	return ExternalIDs{
-		Tmdb: ids.Tmdb,
-		Imdb: ids.Imdb,
-		Tvdb: ids.Tvdb,
-		Mbid: ids.Mbid,
+		Tmdb:  ids.Tmdb,
+		Imdb:  ids.Imdb,
+		Tvdb:  ids.Tvdb,
+		Mbid:  ids.Mbid,
+		Imvdb: ids.Imvdb,
 	}
 }
 
 // ToProvider converts the wire external ids back to provider.ExternalIDs.
 func (ids ExternalIDs) ToProvider() provider.ExternalIDs {
 	return provider.ExternalIDs{
-		Tmdb: ids.Tmdb,
-		Imdb: ids.Imdb,
-		Tvdb: ids.Tvdb,
-		Mbid: ids.Mbid,
+		Tmdb:  ids.Tmdb,
+		Imdb:  ids.Imdb,
+		Tvdb:  ids.Tvdb,
+		Mbid:  ids.Mbid,
+		Imvdb: ids.Imvdb,
 	}
 }
 

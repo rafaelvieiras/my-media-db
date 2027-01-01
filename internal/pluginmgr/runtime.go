@@ -235,7 +235,7 @@ func (m *Manager) verifyCapabilities(row sqlcgen.Plugin, host pluginhost.Host) e
 		allowed[capability] = true
 	}
 	var extra []string
-	for _, capability := range host.Capabilities() {
+	for _, capability := range host.Info().Capabilities {
 		if !allowed[capability] {
 			extra = append(extra, capability)
 		}

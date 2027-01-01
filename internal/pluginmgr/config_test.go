@@ -13,6 +13,7 @@ import (
 	"github.com/rafaelvieiras/my-media-db/internal/pluginapi"
 	"github.com/rafaelvieiras/my-media-db/internal/provider/fanartplugin"
 	"github.com/rafaelvieiras/my-media-db/internal/provider/fanarttv"
+	"github.com/rafaelvieiras/my-media-db/internal/provider/imvdbplugin"
 	"github.com/rafaelvieiras/my-media-db/internal/provider/pluginhost"
 	"github.com/rafaelvieiras/my-media-db/internal/provider/tmdb"
 	"github.com/rafaelvieiras/my-media-db/internal/provider/tmdbplugin"
@@ -490,7 +491,7 @@ func TestBuiltinEnvPrecedence(t *testing.T) {
 }
 
 func TestBuiltinSeedsEnabledAndDatabaseIsAuthoritative(t *testing.T) {
-	t.Run("fresh database enables both builtins and boots one host each", func(t *testing.T) {
+	t.Run("fresh database enables all builtins and boots one host each", func(t *testing.T) {
 		database := newEmptyTestDB(t)
 		dir := t.TempDir()
 		ctx := context.Background()
@@ -514,6 +515,8 @@ func TestBuiltinSeedsEnabledAndDatabaseIsAuthoritative(t *testing.T) {
 					caps = tmdbplugin.Capabilities()
 				case "fanarttv":
 					caps = fanartplugin.Capabilities()
+				case "imvdb":
+					caps = imvdbplugin.Capabilities()
 				default:
 					t.Fatalf("unexpected builtin id %q", id)
 				}
@@ -523,10 +526,10 @@ func TestBuiltinSeedsEnabledAndDatabaseIsAuthoritative(t *testing.T) {
 			logf:       func(string, ...any) {},
 		}
 		m := newTestManager(t, Config{DB: database, Dir: dir, Version: "1.0.0"}, hooks)
-		if strings.Join(opened, ",") != "tmdb,fanarttv" {
-			t.Fatalf("builtin open order = %v, want [tmdb fanarttv]", opened)
+		if strings.Join(opened, ",") != "tmdb,fanarttv,imvdb" {
+			t.Fatalf("builtin open order = %v, want [tmdb fanarttv imvdb]", opened)
 		}
-		for _, id := range []string{"tmdb", "fanarttv"} {
+		for _, id := range []string{"tmdb", "fanarttv", "imvdb"} {
 			row, err := m.readQ().GetPlugin(ctx, id)
 			if err != nil {
 				t.Fatalf("GetPlugin %s: %v", id, err)
@@ -543,8 +546,8 @@ func TestBuiltinSeedsEnabledAndDatabaseIsAuthoritative(t *testing.T) {
 			}
 		}
 		providers := m.Providers()
-		if len(providers) != 2 || providers[0].Nome() != "tmdb" || providers[1].Nome() != "fanarttv" {
-			t.Errorf("Providers order = %v, want [tmdb fanarttv]", providers)
+		if len(providers) != 3 || providers[0].Nome() != "tmdb" || providers[1].Nome() != "fanarttv" || providers[2].Nome() != "imvdb" {
+			t.Errorf("Providers order = %v, want [tmdb fanarttv imvdb]", providers)
 		}
 		if _, err := m.SetEnabled(ctx, "tmdb", false); err != nil {
 			t.Fatalf("SetEnabled tmdb false: %v", err)
@@ -593,7 +596,7 @@ func TestBuiltinSeedsEnabledAndDatabaseIsAuthoritative(t *testing.T) {
 			logf:       func(string, ...any) {},
 		}
 		m := newTestManager(t, Config{DB: database, Dir: dir, Version: "1.0.0"}, hooks)
-		for _, id := range []string{"tmdb", "fanarttv"} {
+		for _, id := range []string{"tmdb", "fanarttv", "imvdb"} {
 			row, err := m.readQ().GetPlugin(ctx, id)
 			if err != nil {
 				t.Fatalf("GetPlugin %s: %v", id, err)

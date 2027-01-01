@@ -37,6 +37,9 @@ func (r *scanRun) gravarArquivo(ctx context.Context, q *sqlcgen.Queries, f fileF
 	if f.isMusica {
 		return r.gravarArquivoMusica(ctx, q, f)
 	}
+	if f.isPluginType {
+		return r.gravarArquivoPlugin(ctx, q, f)
+	}
 	existente, err := q.ObterMediaFilePorContentHash(ctx, nsOpt(f.hash))
 	if err == nil {
 		return r.reencontrar(ctx, q, existente, f)
@@ -132,6 +135,10 @@ func (r *scanRun) despacharNovos(ctx context.Context) {
 			}
 			for _, albumID := range r.albumsDaFaixa(ctx, n.id) {
 				r.materializar(ctx, albumID, materializados)
+			}
+		default:
+			if matched := r.dispararAutoMatchTipo(ctx, n.id); matched {
+				r.materializar(ctx, n.id, materializados)
 			}
 		}
 	}

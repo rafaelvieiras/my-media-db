@@ -89,7 +89,15 @@ bring **their own identity rule and their own provider**, isolated in
 `extension_data` (see [04](04-data-model.md)) — **without touching the core, the
 schema or the resolver**:
 
-- **Music video** → **IMVDB** provider (e.g. namespace `core.musicvideo@1`).
+- **Music video** → **IMVDB** provider (library type `music_video`, plugin
+  namespace `plugin.imvdb@1`). The scanner accepts both a folder per clip (the
+  folder name is the work, files inside are versions) and loose files; files are
+  grouped by the same parsed `Artist - Title (Year)` prefix when several versions
+  share a generic folder. A clip is a top-level entity independent from the
+  music vertical; artist/album metadata lives in the plugin `extension_data`
+  namespace. An embedded `[imvdb-<id>]` in the name is a 100% identity, and
+  otherwise the generic auto-match searches IMVDB and imports the clip (poster
+  still cached as the entity poster asset).
 - **Comics** → `ComicInfo.xml` / the Komga-Kavita ecosystem.
 
 ## Post-scan: the scan closes its own cycle

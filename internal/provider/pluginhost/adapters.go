@@ -34,6 +34,7 @@ type libraryTypeCapability interface {
 // the method set of the returned provider matches the manifest exactly.
 type adapters struct {
 	provider          provider.Provider
+	entityType        provider.EntityTypeProvider
 	collection        provider.ColecaoProvider
 	alternativeTitles provider.TituloAlternativoProvider
 	series            provider.SerieProvider
@@ -49,6 +50,7 @@ type adapters struct {
 func adaptersFor(c *core) adapters {
 	return adapters{
 		provider:          &providerAdapter{c: c},
+		entityType:        &providerAdapter{c: c},
 		collection:        &collectionAdapter{c: c},
 		alternativeTitles: &alternateTitlesAdapter{c: c},
 		series:            &seriesAdapter{c: c},
@@ -82,6 +84,32 @@ func (a *providerAdapter) BuscarDetalhe(ctx context.Context, sourceID, tipo stri
 		return nil, err
 	}
 	return out.Payload, nil
+}
+
+// SupportsEntityType implements provider.EntityTypeProvider for plugin hosts:
+// a plugin declares the optional entity_type capability and answers which
+// entity types its provider serves (ADR-0057). Without the capability the host
+// answers false without an RPC, so core providers (tmdb, fanart.tv) stay
+// untouched for type-filtered search.
+func (a *providerAdapter) SupportsEntityType(entityType string) bool {
+	supported := false
+	for _, capability := range a.c.client.Info().Capabilities {
+		if capability == pluginwire.CapabilityEntityType {
+			supported = true
+			break
+		}
+	}
+	if !supported {
+		return false
+	}
+	ctx, cancel := a.c.pureContext()
+	defer cancel()
+	var out pluginwire.SupportsEntityTypeResult
+	params := pluginwire.SupportsEntityTypeParams{Type: entityType}
+	if err := a.c.call(ctx, pluginwire.MethodSupportsEntityType, params, &out); err != nil {
+		return false
+	}
+	return out.Supported
 }
 
 func (a *providerAdapter) MapearDetalhe(raw json.RawMessage) (map[string]any, error) {

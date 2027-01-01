@@ -1949,6 +1949,7 @@ export interface components {
         | 'album'
         | 'artista'
         | 'faixa'
+        | 'music_video'
       title: string
       status: string
       /** @description Derived ownership (EXISTS media_file present). */
@@ -2237,7 +2238,7 @@ export interface components {
        * @description Canonical item type (required). `collection` (0025) imports the whole collection: it creates the `type='collection'` entity and imports/links the member movies. `artista` (0106) imports the whole discography (albums + tracks). `faixa` (briefing 0115 Part 2) imports ONE standalone track missing from an album already internal -- it requires `parent_id`.
        * @enum {string}
        */
-      type: 'movie' | 'tv' | 'collection' | 'artista' | 'faixa'
+      type: 'movie' | 'tv' | 'collection' | 'artista' | 'faixa' | 'music_video'
       /** @description INTERNAL id of the parent album to link (entity_relation kind=music_album) -- required when type=faixa; ignored in the other types. */
       parent_id?: string
     }
@@ -2509,6 +2510,7 @@ export interface components {
         | 'album'
         | 'artista'
         | 'faixa'
+        | 'music_video'
       title: string
       original_title: string | null
       description: string | null
@@ -4794,7 +4796,7 @@ export interface operations {
         /** @description Search term (required). */
         q: string
         /** @description Filters by type (movie, tv). Absent = all. */
-        type?: 'movie' | 'tv'
+        type?: 'movie' | 'tv' | 'music_video'
         /** @description Re-links sub-nodes of the series tree in the local results, which by default are left out (the search is top-level: movie/tv/collection). CSV, accepts `season` and/or `episode` (e.g. `include=season,episode`); values outside that set are ignored. The sub-nodes come in the same `local[]`, distinguishable by the `type` field — the UI splits them into sections. */
         include?: string
         /** @description Requested language (BCP-47/TMDB code, e.g. `pt-BR`). Absent = primary language from settings. Outside the allowed set → 400. In the list, it validates the contract; the cards serve the neutral title (per-language resolution belongs to the detail page). */
@@ -4893,7 +4895,7 @@ export interface operations {
         /** @description External source (e.g. tmdb). */
         source: string
         /** @description Item type at the source (movie|tv). */
-        type: 'movie' | 'tv'
+        type: 'movie' | 'tv' | 'music_video'
         /** @description Item id AT THE SOURCE (source_id). */
         id: string
       }

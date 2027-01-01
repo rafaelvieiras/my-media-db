@@ -72,7 +72,7 @@ func TestListDiscoveryAndGet(t *testing.T) {
 		byID[summary.ID] = summary
 		ids = append(ids, summary.ID)
 	}
-	wantIDs := []string{"alpha", "beta", "broken", "escape", "fanarttv", "mismatch", "tmdb"}
+	wantIDs := []string{"alpha", "beta", "broken", "escape", "fanarttv", "imvdb", "mismatch", "tmdb"}
 	if len(ids) != len(wantIDs) {
 		t.Fatalf("ids = %v, want %v", ids, wantIDs)
 	}
@@ -191,7 +191,7 @@ func TestListMissingPluginsDir(t *testing.T) {
 	if err != nil {
 		t.Fatalf("List with missing dir: %v", err)
 	}
-	if list.Plugins == nil || len(list.Plugins) != 2 || list.Plugins[0].ID != "fanarttv" || list.Plugins[1].ID != "tmdb" {
+	if list.Plugins == nil || len(list.Plugins) != 3 || list.Plugins[0].ID != "fanarttv" || list.Plugins[1].ID != "imvdb" || list.Plugins[2].ID != "tmdb" {
 		t.Fatalf("plugins = %+v", list.Plugins)
 	}
 	if _, err := m.Install(context.Background(), "nope"); !errors.Is(err, pluginapi.ErrNotFound) {
@@ -353,7 +353,7 @@ func TestInstallRepinConfigAndUninstall(t *testing.T) {
 	}
 
 	// Built-in idempotent operations (both bundled plugins).
-	for _, id := range []string{"tmdb", "fanarttv"} {
+	for _, id := range []string{"tmdb", "fanarttv", "imvdb"} {
 		builtinDetail, err := m.Install(ctx, id)
 		if err != nil {
 			t.Fatalf("Install %s: %v", id, err)

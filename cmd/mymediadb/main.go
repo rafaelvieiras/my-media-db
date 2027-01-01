@@ -30,6 +30,7 @@ import (
 	"github.com/rafaelvieiras/my-media-db/internal/provider/acoustid"
 	"github.com/rafaelvieiras/my-media-db/internal/provider/fake"
 	"github.com/rafaelvieiras/my-media-db/internal/provider/fanartplugin"
+	"github.com/rafaelvieiras/my-media-db/internal/provider/imvdbplugin"
 	"github.com/rafaelvieiras/my-media-db/internal/provider/musicbrainz"
 	"github.com/rafaelvieiras/my-media-db/internal/provider/tmdbplugin"
 	"github.com/rafaelvieiras/my-media-db/internal/provider/tvdb"
@@ -77,6 +78,12 @@ func main() {
 			log.Fatalf("mymediadb: plugin %s: %v", subcommand, err)
 		}
 		return
+	case imvdbplugin.Name:
+		// `mymediadb plugin imvdb`: serve the IMVDb provider and music video type plugin.
+		if err := imvdbplugin.Serve(context.Background(), imvdbplugin.ServeConfig{Version: version}); err != nil {
+			log.Fatalf("mymediadb: plugin %s: %v", subcommand, err)
+		}
+		return
 	}
 	if err := run(); err != nil {
 		log.Fatalf("mymediadb: erro fatal: %v", err)
@@ -90,10 +97,10 @@ func parseSubcommand(args []string) (string, error) {
 	if len(args) == 0 || args[0] != "plugin" {
 		return "", nil
 	}
-	if len(args) == 2 && (args[1] == tmdbplugin.Name || args[1] == fanartplugin.Name) {
+	if len(args) == 2 && (args[1] == tmdbplugin.Name || args[1] == fanartplugin.Name || args[1] == imvdbplugin.Name) {
 		return args[1], nil
 	}
-	return "", fmt.Errorf("unknown plugin subcommand: %v (want: plugin tmdb or plugin fanarttv)", args[1:])
+	return "", fmt.Errorf("unknown plugin subcommand: %v (want: plugin tmdb, plugin fanarttv or plugin imvdb)", args[1:])
 }
 
 func run() error {
@@ -692,12 +699,12 @@ func searchProvidersFor(search searchOptions, pluginProviders []provider.Provide
 // canonicalProviderOrder is the search/codec priority of the fixed providers
 // (ADR-0002). It survives both bundled providers moving to plugins: their
 // names still land at the top of the merged list (ADR-0063).
-var canonicalProviderOrder = []string{"tmdb", "tvdb", "fanarttv", "musicbrainz", "acoustid"}
+var canonicalProviderOrder = []string{"tmdb", "tvdb", "fanarttv", "musicbrainz", "acoustid", "imvdb"}
 
 // mergeProviders merges plugin manager providers into the base in-process
 // provider list. A provider with the same Nome() replaces the earlier one, and
 // known provider names are ordered by canonicalProviderOrder (TMDB, TheTVDB,
-// fanart.tv, MusicBrainz, AcoustID) regardless of whether they came from the
+// fanart.tv, MusicBrainz, AcoustID, IMVDb) regardless of whether they came from the
 // base list or a plugin; any other plugin provider is appended in manager order.
 func mergeProviders(base, plugins []provider.Provider) []provider.Provider {
 	ordered := make(map[string]provider.Provider, len(base)+len(plugins))
