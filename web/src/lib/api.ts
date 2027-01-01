@@ -11,6 +11,8 @@ const base = import.meta.env.VITE_API_BASE ?? ''
 // Types generated from the OpenAPI — never retyped by hand.
 export type Source = components['schemas']['Source']
 export type SourceList = components['schemas']['SourceList']
+export type LibraryType = components['schemas']['LibraryType']
+export type LibraryTypeList = components['schemas']['LibraryTypeList']
 export type CreateSource = components['schemas']['CreateSource']
 // Partial patch of `library_source` — `watch_enabled`
 // and/or `path` (cascading re-basing of the datasource to a new path).
@@ -180,6 +182,11 @@ export async function getSystemHealth(): Promise<SystemHealth> {
 
 export async function listLibrary(): Promise<SourceList> {
   return lerJson<SourceList>(await fetch(`${base}/api/v1/library`))
+}
+
+// Library types known to the host: built-ins plus library_type plugins.
+export async function listLibraryTypes(): Promise<LibraryTypeList> {
+  return lerJson<LibraryTypeList>(await fetch(`${base}/api/v1/library/types`))
 }
 
 export async function createLibrary(body: CreateSource): Promise<Source> {

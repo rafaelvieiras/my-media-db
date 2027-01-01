@@ -13,6 +13,7 @@ import (
 
 	"github.com/rafaelvieiras/my-media-db/internal/db"
 	"github.com/rafaelvieiras/my-media-db/internal/db/sqlcgen"
+	"github.com/rafaelvieiras/my-media-db/internal/librarytype"
 	"github.com/rafaelvieiras/my-media-db/internal/plugin"
 	"github.com/rafaelvieiras/my-media-db/internal/provider"
 	"github.com/rafaelvieiras/my-media-db/internal/provider/pluginhost"
@@ -152,6 +153,12 @@ func sha256Hex(content []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// plainHost hides the optional librarytype.Provider methods of a stubHost so
+// tests can exercise the capability-absent branch.
+type plainHost struct {
+	pluginhost.Host
+}
+
 // stubHost implements pluginhost.Host for tests without spawning processes.
 type stubHost struct {
 	mu         sync.Mutex
@@ -164,6 +171,8 @@ type stubHost struct {
 	// infoName overrides the initialize handshake name when non-nil, so tests
 	// can simulate empty or mismatched handshake identities.
 	infoName *string
+	// libraryType is served by Describe/Classify when non-nil.
+	libraryType *librarytype.Descriptor
 }
 
 func (s *stubHost) Nome() string {
@@ -183,6 +192,17 @@ func (s *stubHost) BuscarDetalhe(ctx context.Context, sourceID, tipo string, lan
 
 func (s *stubHost) MapearDetalhe(raw json.RawMessage) (map[string]any, error) {
 	return map[string]any{}, nil
+}
+
+func (s *stubHost) Describe(ctx context.Context) (librarytype.Descriptor, error) {
+	if s.libraryType == nil {
+		return librarytype.Descriptor{}, fmt.Errorf("no library type")
+	}
+	return *s.libraryType, nil
+}
+
+func (s *stubHost) Classify(ctx context.Context, files []librarytype.FileFact) ([]librarytype.ClassifyResult, error) {
+	return nil, nil
 }
 
 func (s *stubHost) Info() plugin.Info {

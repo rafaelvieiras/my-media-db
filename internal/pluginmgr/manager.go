@@ -12,6 +12,7 @@ import (
 	"github.com/rafaelvieiras/my-media-db/internal/db"
 	"github.com/rafaelvieiras/my-media-db/internal/db/sqlcgen"
 	"github.com/rafaelvieiras/my-media-db/internal/integration"
+	"github.com/rafaelvieiras/my-media-db/internal/librarytype"
 	"github.com/rafaelvieiras/my-media-db/internal/pluginapi"
 )
 
@@ -48,6 +49,9 @@ type Manager struct {
 	closed   bool
 
 	boot map[string]bootState
+
+	libraryTypeMu    sync.Mutex
+	libraryTypeCache map[string]librarytype.Binding
 }
 
 var _ pluginapi.Manager = (*Manager)(nil)
@@ -71,13 +75,14 @@ func newManager(ctx context.Context, cfg Config, hooks managerHooks) (*Manager, 
 		resolver = integration.NovoResolver(cfg.DB)
 	}
 	m := &Manager{
-		cfg:      cfg,
-		dir:      cfg.Dir,
-		db:       cfg.DB,
-		resolver: resolver,
-		hooks:    hooks.withDefaults(),
-		runtimes: make(map[string]*runtimeState),
-		boot:     make(map[string]bootState),
+		cfg:              cfg,
+		dir:              cfg.Dir,
+		db:               cfg.DB,
+		resolver:         resolver,
+		hooks:            hooks.withDefaults(),
+		runtimes:         make(map[string]*runtimeState),
+		boot:             make(map[string]bootState),
+		libraryTypeCache: make(map[string]librarytype.Binding),
 	}
 	if err := m.seedBuiltin(ctx); err != nil {
 		return nil, err

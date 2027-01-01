@@ -238,3 +238,28 @@ records `entity.artwork_checked_at` and `entity.artwork_status` (`found`, `empty
 - ~~Universal scraper (combining sources) vs explicit choice of the source~~ →
   **closed**: single base source per item + the remaining providers enrich by
   capability (provider independence).
+
+
+## Library type plugins (ADR-0065)
+
+A plugin can declare a new library type through the optional `library_type`
+capability. The host owns the filesystem walk, hashing, ffprobe, database,
+queue, assets and UI; the plugin only describes the type and classifies local
+file facts.
+
+- `library_type_describe` (no params) returns a descriptor:
+  `{type, content_type, entity_type, name, description, namespace, labels,
+  extensions}`. `type` is the value accepted by `POST /api/v1/library`; the
+  `namespace` must live under `plugin.<plugin-id>` and the type cannot collide
+  with a core type (`movie`, `tv`, `series`, `music`).
+- `library_type_classify` takes `{files: [{path, name, dir, siblings, size,
+  duration_ms, tags}]}` and returns `{items: [{path, group_key, title, artist,
+  album, year, confidence, external_ids, extra}]}`. `group_key` groups versions
+  of the same work (for example a folder-per-clip layout); an empty key makes
+  the file its own work. The call is pure: no filesystem, database or network
+  access.
+- `GET /api/v1/library/types` lists the built-in descriptors plus the types
+  declared by enabled plugins. The server registers accepted types with the
+  library service and the scanner uses `content_type` to dispatch to the
+  plugin. The host applies a bounded timeout and caches each successful
+  descriptor per process.

@@ -17,6 +17,7 @@ var capabilityTable = []struct {
 	{pluginwire.CapabilityPerson, 6},
 	{pluginwire.CapabilityIDResolver, 7},
 	{pluginwire.CapabilityArtwork, 8},
+	{pluginwire.CapabilityLibraryType, 9},
 }
 
 // capabilityMask turns the manifest capability names into a bit mask.

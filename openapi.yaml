@@ -2577,6 +2577,18 @@ paths:
         "422":
           $ref: "#/components/responses/Error"
 
+  /api/v1/library/types:
+    get:
+      operationId: listLibraryTypes
+      summary: Lists the library types known to the host (built-ins plus library_type plugins).
+      tags: [library]
+      responses:
+        "200":
+          description: Library type descriptors.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LibraryTypeList" }
+
   /api/v1/library/{id}:
     get:
       operationId: getLibrary
@@ -5444,6 +5456,29 @@ components:
         items:
           type: array
           items: { $ref: "#/components/schemas/Source" }
+    LibraryType:
+      type: object
+      required: [type, content_type, entity_type, name, namespace]
+      properties:
+        type: { type: string }
+        content_type: { type: string }
+        entity_type: { type: string }
+        name: { type: string }
+        description: { type: string }
+        namespace: { type: string }
+        labels:
+          type: object
+          additionalProperties: { type: string }
+        extensions:
+          type: array
+          items: { type: string }
+    LibraryTypeList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/LibraryType" }
     CreateSource:
       type: object
       required: [path, type]
@@ -5451,13 +5486,15 @@ components:
         path: { type: string }
         type:
           type: string
-          enum: [movie, tv]
+          description: >
+            Library type from `GET /api/v1/library/types` (built-ins: `movie`,
+            `tv`; library_type plugins add their own, e.g. `music_video`).
         content_type:
           type: string
-          enum: [movie, series]
           description: >
             Library nature (0034). Optional; omitted => `movie` (compat).
-            `series` enables the series scan flow (file→episode).
+            `series` enables the series scan flow (file→episode); plugin types
+            use their declared content_type.
         preferred_language:
           type: string
           description: Preferred search/display language of this library (briefing 0084).

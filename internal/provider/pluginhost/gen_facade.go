@@ -1,7 +1,7 @@
 //go:build ignore
 
 // gen_facade.go generates facade_gen.go: one facade struct per subset of the
-// nine optional provider capabilities. Run with `go generate ./internal/provider/pluginhost`.
+// ten optional provider capabilities. Run with `go generate ./internal/provider/pluginhost`.
 package main
 
 import (
@@ -27,6 +27,7 @@ var specs = []capSpec{
 	{"person", "provider.PessoaProvider", "person"},
 	{"id_resolver", "provider.ResolvedorDeID", "idResolver"},
 	{"artwork", "artworkCapability", "artwork"},
+	{"library_type", "libraryTypeCapability", "libraryType"},
 }
 
 func main() {

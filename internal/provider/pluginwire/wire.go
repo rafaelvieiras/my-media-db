@@ -44,6 +44,7 @@ package pluginwire
 import (
 	"encoding/json"
 
+	"github.com/rafaelvieiras/my-media-db/internal/librarytype"
 	"github.com/rafaelvieiras/my-media-db/internal/plugin"
 )
 
@@ -53,24 +54,26 @@ const ProtocolVersion = plugin.ProtocolVersion
 
 // JSON-RPC method names of the wire contract.
 const (
-	MethodInitialize        = "initialize"
-	MethodConfigure         = "configure"
-	MethodCancel            = "cancel"
-	MethodShutdown          = "shutdown"
-	MethodSearch            = "search"
-	MethodDetail            = "detail"
-	MethodMapDetail         = "map_detail"
-	MethodCollection        = "collection"
-	MethodAlternateTitles   = "alternate_titles"
-	MethodSeriesTree        = "series_tree"
-	MethodSeriesRich        = "series_rich"
-	MethodSimilar           = "similar"
-	MethodTvdbIDFromDetail  = "tvdb_id_from_detail"
-	MethodPersonFilmography = "person_filmography"
-	MethodResolveID         = "resolve_id"
-	MethodArtwork           = "artwork"
-	MethodArtworkAvailable  = "artwork_available"
-	MethodArtworkIDsUsable  = "artwork_ids_usable"
+	MethodInitialize          = "initialize"
+	MethodConfigure           = "configure"
+	MethodCancel              = "cancel"
+	MethodShutdown            = "shutdown"
+	MethodSearch              = "search"
+	MethodDetail              = "detail"
+	MethodMapDetail           = "map_detail"
+	MethodCollection          = "collection"
+	MethodAlternateTitles     = "alternate_titles"
+	MethodSeriesTree          = "series_tree"
+	MethodSeriesRich          = "series_rich"
+	MethodSimilar             = "similar"
+	MethodTvdbIDFromDetail    = "tvdb_id_from_detail"
+	MethodPersonFilmography   = "person_filmography"
+	MethodResolveID           = "resolve_id"
+	MethodArtwork             = "artwork"
+	MethodArtworkAvailable    = "artwork_available"
+	MethodArtworkIDsUsable    = "artwork_ids_usable"
+	MethodLibraryTypeDescribe = "library_type_describe"
+	MethodLibraryTypeClassify = "library_type_classify"
 )
 
 // Optional capability names a plugin advertises in its initialize manifest.
@@ -86,6 +89,7 @@ const (
 	CapabilityPerson            = "person"
 	CapabilityIDResolver        = "id_resolver"
 	CapabilityArtwork           = "artwork"
+	CapabilityLibraryType       = "library_type"
 )
 
 // JSON-RPC application error codes of the provider wire contract.
@@ -211,4 +215,17 @@ type ArtworkIDsUsableParams struct {
 // ArtworkIDsUsableResult is the result object of the artwork_ids_usable method.
 type ArtworkIDsUsableResult struct {
 	Usable bool `json:"usable"`
+}
+
+// LibraryTypeDescribeResult is the result object of library_type_describe.
+type LibraryTypeDescribeResult = librarytype.Descriptor
+
+// LibraryTypeClassifyParams is the params object of library_type_classify.
+type LibraryTypeClassifyParams struct {
+	Files []librarytype.FileFact `json:"files"`
+}
+
+// LibraryTypeClassifyResult is the result object of library_type_classify.
+type LibraryTypeClassifyResult struct {
+	Items []librarytype.ClassifyResult `json:"items"`
 }
