@@ -2,7 +2,7 @@
 # air (the watcher) once, at build time, so the following `up`s are fast.
 # This is NOT the production image — that one is the multi-stage Dockerfile at
 # the root.
-FROM golang:1.26
+FROM golang:1.27
 
 WORKDIR /app
 
