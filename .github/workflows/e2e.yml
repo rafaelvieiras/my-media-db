@@ -137,7 +137,7 @@ jobs:
       - name: Comment e2e coverage table on PR
         if: github.event_name == 'pull_request'
         continue-on-error: true
-        uses: marocchino/sticky-pull-request-comment@v3
+        uses: marocchino/sticky-pull-request-comment@v4
         with:
           header: e2e-quality-gate
           recreate: true

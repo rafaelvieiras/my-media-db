@@ -388,7 +388,7 @@ jobs:
       - name: Comment metrics table on PR
         if: github.event_name == 'pull_request'
         continue-on-error: true
-        uses: marocchino/sticky-pull-request-comment@v3
+        uses: marocchino/sticky-pull-request-comment@v4
         with:
           header: quality-gate
           recreate: true
