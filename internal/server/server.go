@@ -27,6 +27,7 @@ import (
 	"github.com/rafaelvieiras/my-media-db/internal/job/midiasfaltantes"
 	"github.com/rafaelvieiras/my-media-db/internal/job/trailertema"
 	"github.com/rafaelvieiras/my-media-db/internal/library"
+	"github.com/rafaelvieiras/my-media-db/internal/librarytype"
 	"github.com/rafaelvieiras/my-media-db/internal/pluginapi"
 	"github.com/rafaelvieiras/my-media-db/internal/provider"
 	"github.com/rafaelvieiras/my-media-db/internal/scanner"
@@ -536,6 +537,17 @@ func (s *Server) montarServicos(database *db.DB) {
 	if s.scanner != nil && s.enrich != nil {
 		s.scanner.ConfigurarSeries(s.enrich, s.idiomasScanner)
 	}
+	// Library types declared by enabled library_type plugins (ADR-0065) become
+	// accepted values of library_source.type.
+	if s.library != nil && s.plugins != nil {
+		if lister, ok := s.plugins.(interface {
+			LibraryTypeBindings(context.Context) []librarytype.Binding
+		}); ok {
+			for _, binding := range lister.LibraryTypeBindings(context.Background()) {
+				s.library.RegisterType(binding.Descriptor.Type)
+			}
+		}
+	}
 	// Turns on the immediate AUTO-MATCH of movies during the scan: the new
 	// entity just created by the scanner tries to match+enrich on its own, reusing
 	// tentarAutoMatch (same threshold as the saude_biblioteca job). Unlike
@@ -797,6 +809,9 @@ func (s *Server) Handler() (http.Handler, error) {
 				// but the order here makes the intent explicit and is covered by an
 				// integration test.
 				lib.Get("/browse", s.browseLibraryPath)
+				// Library types known to the host: built-in types plus the types
+				// declared by enabled library_type plugins (ADR-0065).
+				lib.Get("/types", s.listLibraryTypes)
 
 				lib.Get("/{id}", s.getLibrary)
 				lib.Patch("/{id}", s.patchLibrary)

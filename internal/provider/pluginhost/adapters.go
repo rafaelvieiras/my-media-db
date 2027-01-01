@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 
+	"github.com/rafaelvieiras/my-media-db/internal/librarytype"
 	"github.com/rafaelvieiras/my-media-db/internal/provider"
 	"github.com/rafaelvieiras/my-media-db/internal/provider/pluginwire"
 )
@@ -21,6 +22,13 @@ type artworkCapability interface {
 	provider.ArtworkIDProvider
 }
 
+// libraryTypeCapability is the optional library-type SPI exposed by a type
+// plugin. The generated facade embeds it only when the manifest advertises the
+// library_type capability.
+type libraryTypeCapability interface {
+	librarytype.Provider
+}
+
 // adapters holds one small adapter per provider interface. The generated
 // facade embeds only the adapters for capabilities the plugin advertised, so
 // the method set of the returned provider matches the manifest exactly.
@@ -35,6 +43,7 @@ type adapters struct {
 	person            provider.PessoaProvider
 	idResolver        provider.ResolvedorDeID
 	artwork           artworkCapability
+	libraryType       libraryTypeCapability
 }
 
 func adaptersFor(c *core) adapters {
@@ -49,6 +58,7 @@ func adaptersFor(c *core) adapters {
 		person:            &personAdapter{c: c},
 		idResolver:        &idResolverAdapter{c: c},
 		artwork:           &artworkAdapter{c: c},
+		libraryType:       &libraryTypeAdapter{c: c},
 	}
 }
 
@@ -224,4 +234,23 @@ func (a *artworkAdapter) ArtworkIDsUsable(ctx context.Context, ids provider.Exte
 		return true
 	}
 	return out.Usable
+}
+
+type libraryTypeAdapter struct{ c *core }
+
+func (a *libraryTypeAdapter) Describe(ctx context.Context) (librarytype.Descriptor, error) {
+	var out pluginwire.LibraryTypeDescribeResult
+	if err := a.c.call(ctx, pluginwire.MethodLibraryTypeDescribe, struct{}{}, &out); err != nil {
+		return librarytype.Descriptor{}, err
+	}
+	return out, nil
+}
+
+func (a *libraryTypeAdapter) Classify(ctx context.Context, files []librarytype.FileFact) ([]librarytype.ClassifyResult, error) {
+	var out pluginwire.LibraryTypeClassifyResult
+	params := pluginwire.LibraryTypeClassifyParams{Files: files}
+	if err := a.c.call(ctx, pluginwire.MethodLibraryTypeClassify, params, &out); err != nil {
+		return nil, err
+	}
+	return out.Items, nil
 }

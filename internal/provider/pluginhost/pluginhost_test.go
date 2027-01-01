@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rafaelvieiras/my-media-db/internal/librarytype"
 	"github.com/rafaelvieiras/my-media-db/internal/plugin"
 	"github.com/rafaelvieiras/my-media-db/internal/provider"
 	"github.com/rafaelvieiras/my-media-db/internal/provider/pluginwire"
@@ -51,6 +52,7 @@ var allCaps = []string{
 	pluginwire.CapabilityPerson,
 	pluginwire.CapabilityIDResolver,
 	pluginwire.CapabilityArtwork,
+	pluginwire.CapabilityLibraryType,
 }
 
 type fixtureConfig struct {
@@ -156,6 +158,7 @@ func capabilityAsserts(p provider.Provider) map[string]bool {
 	_, artworkActive := p.(provider.ArteProviderAtivo)
 	_, artworkType := p.(provider.ArtworkTypeProvider)
 	_, artworkAvailability := p.(provider.ArtworkAvailabilityProvider)
+	_, libraryType := p.(librarytype.Provider)
 	return map[string]bool{
 		pluginwire.CapabilityCollection:        colecao,
 		pluginwire.CapabilityAlternativeTitles: alt,
@@ -166,6 +169,7 @@ func capabilityAsserts(p provider.Provider) map[string]bool {
 		pluginwire.CapabilityPerson:            pessoa,
 		pluginwire.CapabilityIDResolver:        idref,
 		pluginwire.CapabilityArtwork:           artwork && artworkActive && artworkType && artworkAvailability,
+		pluginwire.CapabilityLibraryType:       libraryType,
 	}
 }
 
@@ -218,6 +222,32 @@ func TestCapabilitiesComposition(t *testing.T) {
 				t.Errorf("Info() = %+v", info)
 			}
 		})
+	}
+}
+
+func TestLibraryTypeCapabilityRoundTrip(t *testing.T) {
+	t.Parallel()
+	h, _ := openHost(t, fixtureConfig{caps: []string{pluginwire.CapabilityLibraryType}})
+	typePlugin, ok := h.(librarytype.Provider)
+	if !ok {
+		t.Fatal("host with library_type capability does not implement librarytype.Provider")
+	}
+	descriptor, err := typePlugin.Describe(context.Background())
+	if err != nil {
+		t.Fatalf("Describe: %v", err)
+	}
+	if descriptor.Type != "music_video" || descriptor.ContentType != "music_video" || descriptor.EntityType != "music_video" {
+		t.Errorf("descriptor = %+v", descriptor)
+	}
+	if descriptor.Name != "Music Videos" || descriptor.Namespace != "plugin.musicvideo@1" {
+		t.Errorf("descriptor metadata = %+v", descriptor)
+	}
+	items, err := typePlugin.Classify(context.Background(), []librarytype.FileFact{{Path: "a/b.mp4", Dir: "a", Name: "b"}})
+	if err != nil {
+		t.Fatalf("Classify: %v", err)
+	}
+	if len(items) != 1 || items[0].Path != "a/b.mp4" || items[0].GroupKey != "a" || items[0].Title != "b" {
+		t.Errorf("classify result = %+v", items)
 	}
 }
 

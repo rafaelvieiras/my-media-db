@@ -96,6 +96,7 @@ var knownCapabilities = map[string]bool{
 	pluginwire.CapabilityPerson:            true,
 	pluginwire.CapabilityIDResolver:        true,
 	pluginwire.CapabilityArtwork:           true,
+	pluginwire.CapabilityLibraryType:       true,
 }
 
 // manifest is the parsed manifest.json of a plugin. The same shape is stored

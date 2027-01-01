@@ -52,6 +52,26 @@ function fetchRouter(opts: {
     ) {
       return okJson({ retry_days: opts.retryDaysGlobal ?? 15 })
     }
+    if (u.pathname === '/api/v1/library/types' && method === 'GET') {
+      return okJson({
+        items: [
+          {
+            type: 'movie',
+            content_type: 'movie',
+            entity_type: 'movie',
+            name: 'Movies',
+            namespace: 'core.movie@1',
+          },
+          {
+            type: 'tv',
+            content_type: 'series',
+            entity_type: 'tv',
+            name: 'Series',
+            namespace: 'core.series@1',
+          },
+        ],
+      })
+    }
     if (u.pathname === '/api/v1/library' && method === 'POST') {
       return opts.createResp
         ? opts.createResp()

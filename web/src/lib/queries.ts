@@ -46,6 +46,7 @@ import {
   listEntityTypes,
   listIntegrations,
   listLibrary,
+  listLibraryTypes,
   listPlugins,
   searchMedia,
   type EntityListParams,
@@ -74,6 +75,14 @@ export const systemHealthQueryOptions = queryOptions({
 export const libraryQueryOptions = queryOptions({
   queryKey: ['library'],
   queryFn: listLibrary,
+})
+
+// Descriptors of the library types (built-ins plus library_type plugins).
+// Immutable between restarts: staleTime Infinity avoids a refetch per form visit.
+export const libraryTypesQueryOptions = queryOptions({
+  queryKey: ['library', 'types'],
+  queryFn: listLibraryTypes,
+  staleTime: Infinity,
 })
 
 // Folder browser: the key carries the navigated path — each

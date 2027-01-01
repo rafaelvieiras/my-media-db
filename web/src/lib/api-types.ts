@@ -1507,6 +1507,23 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/api/v1/library/types': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Lists the library types known to the host (built-ins plus library_type plugins). */
+    get: operations['listLibraryTypes']
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/api/v1/library/{id}': {
     parameters: {
       query?: never
@@ -2935,15 +2952,27 @@ export interface components {
     SourceList: {
       items: components['schemas']['Source'][]
     }
+    LibraryType: {
+      type: string
+      content_type: string
+      entity_type: string
+      name: string
+      description?: string
+      namespace: string
+      labels?: {
+        [key: string]: string
+      }
+      extensions?: string[]
+    }
+    LibraryTypeList: {
+      items: components['schemas']['LibraryType'][]
+    }
     CreateSource: {
       path: string
-      /** @enum {string} */
-      type: 'movie' | 'tv'
-      /**
-       * @description Library nature (0034). Optional; omitted => `movie` (compat). `series` enables the series scan flow (file→episode).
-       * @enum {string}
-       */
-      content_type?: 'movie' | 'series'
+      /** @description Library type from `GET /api/v1/library/types` (built-ins: `movie`, `tv`; library_type plugins add their own, e.g. `music_video`). */
+      type: string
+      /** @description Library nature (0034). Optional; omitted => `movie` (compat). `series` enables the series scan flow (file→episode); plugin types use their declared content_type. */
+      content_type?: string
       /** @description Preferred search/display language of this library (briefing 0084). */
       preferred_language?: string
       /** @description Override, in days, of the retroactive enrichment throttle of this library (briefing 0085). Optional; absent = no override, it uses the global value. */
@@ -5739,6 +5768,26 @@ export interface operations {
       400: components['responses']['Error']
       409: components['responses']['Error']
       422: components['responses']['Error']
+    }
+  }
+  listLibraryTypes: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody?: never
+    responses: {
+      /** @description Library type descriptors. */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['LibraryTypeList']
+        }
+      }
     }
   }
   getLibrary: {

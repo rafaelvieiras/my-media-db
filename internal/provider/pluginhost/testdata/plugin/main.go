@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/rafaelvieiras/my-media-db/internal/librarytype"
 	"github.com/rafaelvieiras/my-media-db/internal/plugin"
 	"github.com/rafaelvieiras/my-media-db/internal/provider/pluginwire"
 )
@@ -291,6 +292,26 @@ func main() {
 					Kind:      "cast",
 					Character: strp("Role"),
 				}}, nil
+
+			case pluginwire.MethodLibraryTypeDescribe:
+				return librarytype.Descriptor{
+					Type:        "music_video",
+					ContentType: "music_video",
+					EntityType:  "music_video",
+					Name:        "Music Videos",
+					Namespace:   "plugin.musicvideo@1",
+				}, nil
+
+			case pluginwire.MethodLibraryTypeClassify:
+				var p pluginwire.LibraryTypeClassifyParams
+				if err := json.Unmarshal(params, &p); err != nil {
+					return nil, err
+				}
+				items := make([]librarytype.ClassifyResult, 0, len(p.Files))
+				for _, f := range p.Files {
+					items = append(items, librarytype.ClassifyResult{Path: f.Path, GroupKey: f.Dir, Title: f.Name})
+				}
+				return pluginwire.LibraryTypeClassifyResult{Items: items}, nil
 
 			case pluginwire.MethodArtwork:
 				var p pluginwire.ArtworkParams

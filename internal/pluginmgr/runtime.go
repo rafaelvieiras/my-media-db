@@ -7,11 +7,13 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/rafaelvieiras/my-media-db/internal/db/sqlcgen"
+	"github.com/rafaelvieiras/my-media-db/internal/librarytype"
 	"github.com/rafaelvieiras/my-media-db/internal/plugin"
 	"github.com/rafaelvieiras/my-media-db/internal/pluginapi"
 	"github.com/rafaelvieiras/my-media-db/internal/provider"
@@ -298,25 +300,39 @@ func applyRuntimeStatus(summary *pluginapi.Summary, row sqlcgen.Plugin, rt runti
 	summary.Status = statusStopped
 }
 
-// Providers returns the successfully opened plugin hosts: built-in plugins in
-// canonical order (tmdb, fanarttv), then external plugins sorted by id.
-func (m *Manager) Providers() []provider.Provider {
+// LibraryTypes returns the descriptors declared by running plugin hosts that
+// implement the library_type capability, in provider priority order. A plugin
+// whose describe call fails is logged and skipped so one broken plugin never
+// hides the other types.
+func (m *Manager) LibraryTypes(ctx context.Context) []librarytype.Descriptor {
+	bindings := m.LibraryTypeBindings(ctx)
+	out := make([]librarytype.Descriptor, 0, len(bindings))
+	for _, binding := range bindings {
+		out = append(out, binding.Descriptor)
+	}
+	return out
+}
+
+type hostedPlugin struct {
+	id      string
+	builtin bool
+	host    pluginhost.Host
+}
+
+// orderedHosts returns the running plugin hosts in canonical priority order:
+// bundled plugins first (tmdb, fanarttv, imvdb), then external plugins by id.
+func (m *Manager) orderedHosts() []hostedPlugin {
 	m.mu.Lock()
 	if m.closed {
 		m.mu.Unlock()
-		return []provider.Provider{}
+		return nil
 	}
-	type hosted struct {
-		id      string
-		builtin bool
-		host    pluginhost.Host
-	}
-	hosts := make([]hosted, 0, len(m.runtimes))
+	hosts := make([]hostedPlugin, 0, len(m.runtimes))
 	for id, rt := range m.runtimes {
 		if rt == nil || rt.host == nil {
 			continue
 		}
-		hosts = append(hosts, hosted{id: id, builtin: isBuiltinPluginID(id), host: rt.host})
+		hosts = append(hosts, hostedPlugin{id: id, builtin: isBuiltinPluginID(id), host: rt.host})
 	}
 	m.mu.Unlock()
 	sort.Slice(hosts, func(i, j int) bool {
@@ -328,6 +344,115 @@ func (m *Manager) Providers() []provider.Provider {
 		}
 		return hosts[i].id < hosts[j].id
 	})
+	return hosts
+}
+
+var _ interface {
+	LibraryTypeBindings(context.Context) []librarytype.Binding
+} = (*Manager)(nil)
+
+// LibraryTypeBindings returns the descriptors declared by running library_type
+// plugins paired with their live provider. Each successful descriptor is cached
+// for the process lifetime; the RPC is bounded by pluginCallTimeout so one
+// unresponsive child cannot block the listing forever.
+func (m *Manager) LibraryTypeBindings(ctx context.Context) []librarytype.Binding {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	out := make([]librarytype.Binding, 0)
+	for _, item := range m.orderedHosts() {
+		typePlugin, ok := item.host.(librarytype.Provider)
+		if !ok {
+			continue
+		}
+		m.libraryTypeMu.Lock()
+		cached, hasCached := m.libraryTypeCache[item.id]
+		m.libraryTypeMu.Unlock()
+		if hasCached {
+			cached.Provider = typePlugin
+			out = append(out, cached)
+			continue
+		}
+		callCtx, cancel := context.WithTimeout(ctx, pluginCallTimeout)
+		descriptor, err := typePlugin.Describe(callCtx)
+		cancel()
+		if err != nil {
+			m.hooks.logf("pluginmgr: plugin %q failed to describe library type: %v", item.id, err)
+			continue
+		}
+		descriptor, err = normalizeLibraryTypeDescriptor(item.id, descriptor)
+		if err != nil {
+			m.hooks.logf("pluginmgr: plugin %q declared an invalid library type: %v", item.id, err)
+			continue
+		}
+		binding := librarytype.Binding{Descriptor: descriptor, Provider: typePlugin}
+		m.libraryTypeMu.Lock()
+		if m.libraryTypeCache == nil {
+			m.libraryTypeCache = make(map[string]librarytype.Binding)
+		}
+		m.libraryTypeCache[item.id] = binding
+		m.libraryTypeMu.Unlock()
+		out = append(out, binding)
+	}
+	return out
+}
+
+var libraryTypeSlug = regexp.MustCompile(`^[a-z0-9][a-z0-9_]{0,63}$`)
+
+var reservedLibraryTypes = map[string]bool{
+	"movie":  true,
+	"tv":     true,
+	"series": true,
+	"music":  true,
+}
+
+// normalizeLibraryTypeDescriptor trims and validates a plugin-declared type.
+// A plugin may not shadow a core type, and its extension_data namespace must be
+// inside its own plugin namespace so it cannot claim another plugin's data.
+func normalizeLibraryTypeDescriptor(pluginID string, d librarytype.Descriptor) (librarytype.Descriptor, error) {
+	d.Type = strings.TrimSpace(d.Type)
+	d.ContentType = strings.TrimSpace(d.ContentType)
+	d.EntityType = strings.TrimSpace(d.EntityType)
+	d.Name = strings.TrimSpace(d.Name)
+	d.Namespace = strings.TrimSpace(d.Namespace)
+	if d.Type == "" {
+		return librarytype.Descriptor{}, fmt.Errorf("empty type")
+	}
+	if !libraryTypeSlug.MatchString(d.Type) {
+		return librarytype.Descriptor{}, fmt.Errorf("invalid type %q", d.Type)
+	}
+	if reservedLibraryTypes[d.Type] {
+		return librarytype.Descriptor{}, fmt.Errorf("type %q is reserved by the core", d.Type)
+	}
+	if d.EntityType == "" {
+		d.EntityType = d.Type
+	}
+	if d.ContentType == "" {
+		d.ContentType = d.Type
+	}
+	if !libraryTypeSlug.MatchString(d.EntityType) || !libraryTypeSlug.MatchString(d.ContentType) {
+		return librarytype.Descriptor{}, fmt.Errorf("invalid entity_type or content_type")
+	}
+	if reservedLibraryTypes[d.EntityType] || reservedLibraryTypes[d.ContentType] {
+		return librarytype.Descriptor{}, fmt.Errorf("entity_type or content_type collides with the core")
+	}
+	if d.Name == "" {
+		d.Name = d.Type
+	}
+	prefix := "plugin." + pluginID
+	if d.Namespace == "" {
+		d.Namespace = prefix + "@1"
+	}
+	if d.Namespace != prefix+"@1" && !strings.HasPrefix(d.Namespace, prefix+"@") && !strings.HasPrefix(d.Namespace, prefix+".") {
+		return librarytype.Descriptor{}, fmt.Errorf("namespace %q is outside plugin namespace %q", d.Namespace, prefix)
+	}
+	return d, nil
+}
+
+// Providers returns the successfully opened plugin hosts: built-in plugins in
+// canonical order (tmdb, fanarttv), then external plugins sorted by id.
+func (m *Manager) Providers() []provider.Provider {
+	hosts := m.orderedHosts()
 	out := make([]provider.Provider, 0, len(hosts))
 	for _, item := range hosts {
 		out = append(out, item.host)
@@ -344,6 +469,9 @@ func (m *Manager) Close() error {
 		return nil
 	}
 	m.closed = true
+	m.libraryTypeMu.Lock()
+	m.libraryTypeCache = make(map[string]librarytype.Binding)
+	m.libraryTypeMu.Unlock()
 	ids := make([]string, 0, len(m.runtimes))
 	hosts := make(map[string]pluginhost.Host, len(m.runtimes))
 	for id, rt := range m.runtimes {

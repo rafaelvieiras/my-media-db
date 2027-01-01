@@ -694,3 +694,27 @@ func TestApagarComArquivos(t *testing.T) {
 		t.Errorf("entity deveria permanecer, mas ObterEntity = %v", err)
 	}
 }
+
+func TestRegisterTypeAcceptsPluginType(t *testing.T) {
+	dir := t.TempDir()
+	database, err := db.Open(db.Config{Path: filepath.Join(t.TempDir(), "library.sqlite")})
+	if err != nil {
+		t.Fatalf("db.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = database.Close() })
+	if err := database.Migrate(context.Background()); err != nil {
+		t.Fatalf("Migrate: %v", err)
+	}
+	service := library.New(database)
+	if _, err := service.Criar(context.Background(), dir, "music_video", "music_video", nil, nil); !errors.Is(err, library.ErrTipoInvalido) {
+		t.Fatalf("unregistered type error = %v, want ErrTipoInvalido", err)
+	}
+	service.RegisterType("music_video")
+	src, err := service.Criar(context.Background(), dir, "music_video", "music_video", nil, nil)
+	if err != nil {
+		t.Fatalf("Criar after RegisterType: %v", err)
+	}
+	if src.Type != "music_video" || src.ContentType != "music_video" {
+		t.Errorf("source = %+v", src)
+	}
+}

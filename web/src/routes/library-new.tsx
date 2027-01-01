@@ -8,10 +8,11 @@ import { LibraryFormHeader } from '@/components/library-form-header'
 import { LibraryLanguageAndRetryFields } from '@/components/library-language-retry-fields'
 import { LibraryPathField } from '@/components/library-path-field'
 import { LibrarySubmitButton } from '@/components/library-submit-button'
-import { useT } from '@/lib/i18n'
+import { useLocale, useT } from '@/lib/i18n'
 import { ApiError, createLibrary, type CreateSource } from '@/lib/api'
 import {
   languageSettingsQueryOptions,
+  libraryTypesQueryOptions,
   retroactiveEnrichmentSettingsQueryOptions,
 } from '@/lib/queries'
 
@@ -26,10 +27,11 @@ import {
 // for free here).
 export function LibraryNewScreen() {
   const t = useT()
+  const locale = useLocale()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const [path, setPath] = useState('')
-  const [type, setType] = useState<CreateSource['type']>('movie')
+  const [type, setType] = useState('movie')
   const [preferredLanguage, setPreferredLanguage] = useState('')
   const [retryDays, setRetryDays] = useState('')
   // The empty path used to return in silence: the screen looked broken because
@@ -39,6 +41,27 @@ export function LibraryNewScreen() {
 
   const languagesQuery = useQuery(languageSettingsQueryOptions)
   const idiomasPermitidos = languagesQuery.data?.allowed ?? []
+  const typesQuery = useQuery(libraryTypesQueryOptions)
+  const libraryTypes = typesQuery.data?.items?.length
+    ? typesQuery.data.items
+    : [
+        {
+          type: 'movie',
+          content_type: 'movie',
+          entity_type: 'movie',
+          name: 'Movies',
+          namespace: 'core.movie@1',
+        },
+        {
+          type: 'tv',
+          content_type: 'series',
+          entity_type: 'tv',
+          name: 'Series',
+          namespace: 'core.series@1',
+        },
+      ]
+  const selectedType =
+    libraryTypes.find((item) => item.type === type) ?? libraryTypes[0]
   const retroativoQuery = useQuery(retroactiveEnrichmentSettingsQueryOptions)
   const retryDaysGlobal = retroativoQuery.data?.retry_days
 
@@ -58,9 +81,9 @@ export function LibraryNewScreen() {
       campoCaminho.current?.focus()
       return
     }
-    // Series (type=tv) marks the library as content_type='series'; Movies stay
-    // 'movie'. It is the value by which the scanner branches the match flow.
-    const content_type = type === 'tv' ? 'series' : 'movie'
+    // The descriptor carries the content_type the scanner branches on:
+    // series for TV, movie for movies, or the plugin-declared value.
+    const content_type = selectedType?.content_type ?? type
     const retryDaysLimpo = retryDays.trim()
     mutation.mutate({
       path: limpo,
@@ -119,11 +142,16 @@ export function LibraryNewScreen() {
           </span>
           <Select
             value={type}
-            onChange={(e) => setType(e.target.value as CreateSource['type'])}
+            onChange={(e) => setType(e.target.value)}
             aria-label={t('library.create.typeAriaLabel')}
           >
-            <option value="movie">{t('common.entityTypePlural.movie')}</option>
-            <option value="tv">{t('common.entityTypePlural.tv')}</option>
+            {libraryTypes.map((descriptor) => (
+              <option key={descriptor.type} value={descriptor.type}>
+                {descriptor.type === 'movie' || descriptor.type === 'tv'
+                  ? t(`common.entityTypePlural.${descriptor.type}`)
+                  : (descriptor.labels?.[locale] ?? descriptor.name)}
+              </option>
+            ))}
           </Select>
         </label>
 

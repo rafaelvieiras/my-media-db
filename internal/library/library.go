@@ -10,6 +10,7 @@ import (
 	"database/sql"
 	"errors"
 	"strings"
+	"sync"
 
 	"github.com/google/uuid"
 
@@ -98,6 +99,9 @@ type Service struct {
 	database *db.DB
 	// novoID generates the identifier of a new source; injectable for tests.
 	novoID func() string
+
+	typeMu     sync.RWMutex
+	typeExtras map[string]bool
 }
 
 // New creates the service from the database pools.
@@ -109,6 +113,31 @@ func New(database *db.DB) *Service {
 }
 
 // escrita returns the Queries bound to the write pool (single writer).
+// RegisterType adds a library type declared by an enabled library_type
+// plugin (ADR-0065) to the accepted values of library_source.type. Core
+// types (movie, tv) remain valid without registration.
+func (s *Service) RegisterType(tipo string) {
+	tipo = strings.TrimSpace(tipo)
+	if tipo == "" {
+		return
+	}
+	s.typeMu.Lock()
+	if s.typeExtras == nil {
+		s.typeExtras = map[string]bool{}
+	}
+	s.typeExtras[tipo] = true
+	s.typeMu.Unlock()
+}
+
+func (s *Service) typeValid(tipo string) bool {
+	if tiposValidos[tipo] {
+		return true
+	}
+	s.typeMu.RLock()
+	defer s.typeMu.RUnlock()
+	return s.typeExtras[tipo]
+}
+
 func (s *Service) escrita() *sqlcgen.Queries { return sqlcgen.New(s.database.Write) }
 
 // leitura returns the Queries bound to the read pool.
@@ -129,7 +158,7 @@ func (s *Service) leitura() *sqlcgen.Queries { return sqlcgen.New(s.database.Rea
 // by the CALLER (internal/server) before this call -- this service only
 // persists the value it receives.
 func (s *Service) Criar(ctx context.Context, rawPath, tipo, contentType string, preferredLanguage *string, retroactiveEnrichmentDays *int) (Source, error) {
-	if !tiposValidos[tipo] {
+	if !s.typeValid(tipo) {
 		return Source{}, ErrTipoInvalido
 	}
 	if rawPath == "" {

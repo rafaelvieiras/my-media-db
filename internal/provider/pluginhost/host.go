@@ -9,7 +9,7 @@
 // capability interfaces the manifest declares (ColecaoProvider,
 // TituloAlternativoProvider, SerieProvider, SerieRicoProvider,
 // TvdbCruzadoProvider, SimilarProvider, PessoaProvider, ResolvedorDeID,
-// ArteProvider and ArteProviderAtivo). A plugin that advertises only the core
+// ArteProvider, ArteProviderAtivo and librarytype.Provider). A plugin that advertises only the core
 // provider does not satisfy any optional type assertion. Host also exposes the
 // process controls Info, Capabilities, Status, Restart and Close.
 //
