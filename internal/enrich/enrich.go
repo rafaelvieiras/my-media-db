@@ -303,7 +303,7 @@ func (s *Servico) importarItemBase(ctx context.Context, source, sourceID, tipo s
 		}
 	}
 
-	extIDs, err := json.Marshal(map[string]string{source: sourceID})
+	extIDs, err := json.Marshal(map[string]string{chaveExternalID(source): sourceID})
 	if err != nil {
 		return "", false, err
 	}

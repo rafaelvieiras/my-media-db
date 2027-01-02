@@ -343,8 +343,9 @@ func (s *Server) mesclarBuscas(ctx context.Context, termo, tipo, lang string) ([
 	var out []provider.ResultadoExterno
 	vistos := make(map[string]bool)
 	algum := false
+	pluginType := tipo != "" && s.pluginEntityTypes[tipo]
 	for _, p := range s.providersOrdenados() {
-		if tipo != "" && s.pluginEntityTypes[tipo] {
+		if pluginType {
 			tp, ok := p.(provider.EntityTypeProvider)
 			if !ok || !tp.SupportsEntityType(tipo) {
 				continue
@@ -362,6 +363,13 @@ func (s *Server) mesclarBuscas(ctx context.Context, termo, tipo, lang string) ([
 			}
 			vistos[chave] = true
 			out = append(out, r)
+		}
+		// For plugin-declared types the first capable source with results
+		// wins: lower-priority sources are fallbacks (e.g. IMVDb primary,
+		// MusicBrainz when IMVDb search fails). This avoids cross-source
+		// ties and needless rate-limited calls.
+		if pluginType && len(res) > 0 {
+			break
 		}
 	}
 	return out, algum

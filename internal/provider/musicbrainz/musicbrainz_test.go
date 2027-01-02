@@ -122,6 +122,45 @@ func servidorMBFake(t *testing.T) *httptest.Server {
 		}`))
 	})
 
+	mux.HandleFunc("/recording", func(w http.ResponseWriter, r *http.Request) {
+		if got := r.Header.Get("User-Agent"); got != userAgent {
+			t.Errorf("User-Agent = %q, esperava %q", got, userAgent)
+		}
+		if r.URL.Query().Get("query") == "" || r.URL.Query().Get("limit") == "" {
+			http.Error(w, "missing query/limit", http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"recordings": [
+				{"id": "rec-video", "title": "Shape of My Heart", "first-release-date": "1993-03-01",
+				 "artist-credit": [{"name": "Sting", "artist": {"id": "artist-sting", "name": "Sting"}}]},
+				{"id": "rec-video-2", "title": "Shape of My Heart", "first-release-date": "1993-03-01",
+				 "artist-credit": [{"name": "Sting", "artist": {"id": "artist-sting", "name": "Sting"}}]},
+				{"id": "rec-cover", "title": "Shape of My Heart",
+				 "artist-credit": [{"artist": {"id": "artist-other", "name": "Other Artist"}}]}
+			]
+		}`))
+	})
+	mux.HandleFunc("/recording/rec-video", func(w http.ResponseWriter, r *http.Request) {
+		if got := r.URL.Query().Get("inc"); got != "artist-credits+releases+release-groups+genres+isrcs" {
+			t.Errorf("inc = %q, quero artist-credits+releases+release-groups+genres+isrcs", got)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"id": "rec-video",
+			"title": "Shape of My Heart",
+			"first-release-date": "1993-03-01",
+			"artist-credit": [{"name": "Sting", "artist": {"id": "artist-sting", "name": "Sting"}}],
+			"genres": [{"name": "pop rock", "count": 3}, {"name": "singer-songwriter", "count": 1}],
+			"isrcs": ["GBUM71300001"],
+			"releases": [
+				{"title": "Ten Summoner's Tales", "date": "1993-03-09",
+				 "release-group": {"title": "Ten Summoner's Tales", "first-release-date": "1993-03-01"}}
+			]
+		}`))
+	})
+
 	// /recording routes -- used by BuscarAlbumDaFaixa: "rec-1" resolves to the release-group
 	// "rg-1" (through "rel-1", already served above); "rec-sem-rg" has a release WITHOUT a nested
 	// release-group (incomplete data in the source).
@@ -296,6 +335,152 @@ func TestBuscar(t *testing.T) {
 	r1 := resultados[1]
 	if r1.Overview != nil {
 		t.Fatalf("resultado[1].Overview = %v, esperava nil (sem disambiguation)", *r1.Overview)
+	}
+}
+
+func TestSupportsEntityTypeMusicVideo(t *testing.T) {
+	c := New(nil, "")
+	if !c.SupportsEntityType("music_video") {
+		t.Fatal("music_video deveria ser suportado")
+	}
+	if c.SupportsEntityType("movie") {
+		t.Fatal("movie nao deveria ser suportado")
+	}
+}
+
+func TestBuscarMusicVideo(t *testing.T) {
+	mb := servidorMBFake(t)
+	defer mb.Close()
+	c := novoClientDeTeste(mb.URL, "")
+
+	resultados, err := c.Buscar(context.Background(), "Sting Shape of My Heart", "music_video", "")
+	if err != nil {
+		t.Fatalf("Buscar: %v", err)
+	}
+	if len(resultados) != 2 {
+		t.Fatalf("len(resultados) = %d, esperava 2", len(resultados))
+	}
+	r0 := resultados[0]
+	if r0.Source != "musicbrainz" || r0.SourceID != "rec-video" || r0.Type != "music_video" || r0.Title != "Shape of My Heart" {
+		t.Fatalf("resultado[0] inesperado: %+v", r0)
+	}
+	if r0.Year == nil || *r0.Year != "1993" {
+		t.Fatalf("resultado[0].Year = %v, esperava 1993", r0.Year)
+	}
+	if len(r0.Artists) != 1 || r0.Artists[0] != "Sting" {
+		t.Fatalf("resultado[0].Artists = %v, esperava [Sting]", r0.Artists)
+	}
+	r1 := resultados[1]
+	if len(r1.Artists) != 1 || r1.Artists[0] != "Other Artist" {
+		t.Fatalf("resultado[1].Artists = %v, esperava [Other Artist]", r1.Artists)
+	}
+}
+
+func TestBuscarDetalheEMapearMusicVideo(t *testing.T) {
+	mb := servidorMBFake(t)
+	defer mb.Close()
+	c := novoClientDeTeste(mb.URL, "")
+
+	raw, err := c.BuscarDetalhe(context.Background(), "rec-video", "music_video", nil)
+	if err != nil {
+		t.Fatalf("BuscarDetalhe: %v", err)
+	}
+	campos, err := c.MapearDetalhe(raw)
+	if err != nil {
+		t.Fatalf("MapearDetalhe: %v", err)
+	}
+	if campos["title"] != "Shape of My Heart" || campos["release_date"] != "1993-03-01" {
+		t.Fatalf("campos = %+v", campos)
+	}
+	generos, _ := campos["tags"].([]string)
+	if len(generos) != 2 || generos[0] != "pop rock" {
+		t.Fatalf("genres = %+v", campos["tags"])
+	}
+	ext, _ := campos["extension_data"].(map[string]any)
+	ns, _ := ext["core.musicbrainz@1"].(map[string]any)
+	if ns["artist"] != "Sting" || ns["album"] != "Ten Summoner's Tales" || ns["recording_mbid"] != "rec-video" {
+		t.Fatalf("extension_data = %+v", ext)
+	}
+	isrcs, _ := ns["isrcs"].([]string)
+	if len(isrcs) != 1 || isrcs[0] != "GBUM71300001" {
+		t.Fatalf("isrcs = %+v", ns["isrcs"])
+	}
+	links, _ := campos["external_links"].(map[string]any)
+	if links["musicbrainz"] != "https://musicbrainz.org/recording/rec-video" {
+		t.Fatalf("external_links = %+v", links)
+	}
+}
+
+func TestBuscarDetalheSemArtistaNemAlbumMantemRecordingMbid(t *testing.T) {
+	mb := servidorMBFake(t)
+	defer mb.Close()
+	c := novoClientDeTeste(mb.URL, "")
+	campos, err := c.MapearDetalhe([]byte(`{"id":"rec-somente-id","title":"Titulo"}`))
+	if err != nil {
+		t.Fatalf("MapearDetalhe: %v", err)
+	}
+	ext, _ := campos["extension_data"].(map[string]any)
+	ns, _ := ext["core.musicbrainz@1"].(map[string]any)
+	if ns["recording_mbid"] != "rec-somente-id" {
+		t.Fatalf("extension_data = %+v", ext)
+	}
+	if _, has := ns["artist"]; has {
+		t.Fatalf("nao deveria ter artist: %+v", ns)
+	}
+	links, _ := campos["external_links"].(map[string]any)
+	if links["musicbrainz"] != "https://musicbrainz.org/recording/rec-somente-id" {
+		t.Fatalf("external_links = %+v", links)
+	}
+}
+
+func TestDataEAlbumDeGravacaoPreferemMaisPrecisoEAlbumOficial(t *testing.T) {
+	rec := respRecordingDetalhe{
+		FirstReleaseDate: "1993",
+		Releases: []respReleaseDetalhe{
+			{
+				Title:  "Single",
+				Date:   "1993-03-01",
+				Status: "Official",
+				ReleaseGroup: struct {
+					Title            string `json:"title"`
+					FirstReleaseDate string `json:"first-release-date"`
+					PrimaryType      string `json:"primary-type"`
+				}{Title: "Single", FirstReleaseDate: "1993-03-01", PrimaryType: "Single"},
+			},
+			{
+				Title:  "Compilation",
+				Date:   "1994",
+				Status: "Official",
+				ReleaseGroup: struct {
+					Title            string `json:"title"`
+					FirstReleaseDate string `json:"first-release-date"`
+					PrimaryType      string `json:"primary-type"`
+				}{Title: "Compilation", FirstReleaseDate: "1994", PrimaryType: "Album"},
+			},
+			{
+				Title:  "Ten Summoner's Tales",
+				Date:   "1993-03-09",
+				Status: "Official",
+				ReleaseGroup: struct {
+					Title            string `json:"title"`
+					FirstReleaseDate string `json:"first-release-date"`
+					PrimaryType      string `json:"primary-type"`
+				}{Title: "Ten Summoner's Tales", FirstReleaseDate: "1993-03-01", PrimaryType: "Album"},
+			},
+		},
+	}
+	if got := dataDeGravacao(rec); got != "1993-03-01" {
+		t.Fatalf("dataDeGravacao = %q, quero 1993-03-01", got)
+	}
+	if got := albumDeGravacao(rec.Releases); got != "Ten Summoner's Tales" {
+		t.Fatalf("albumDeGravacao = %q, quero Ten Summoner's Tales", got)
+	}
+}
+
+func TestEscaparLuceneRemoveOperadores(t *testing.T) {
+	got := escaparLucene(`Sting - Shape: "of" (My) Heart`)
+	if strings.ContainsAny(got, `+-:"()`) || !strings.Contains(got, "Shape") {
+		t.Fatalf("escaparLucene = %q", got)
 	}
 }
 

@@ -998,9 +998,10 @@ func externoListaIdioma(externo []CamadaExterna, campo, idioma, principal string
 			}
 			continue
 		}
-		if idioma == principal {
-			return asStrSlice(v), true
-		}
+		// A plain list has no language dimension (e.g. MusicBrainz genres):
+		// it behaves as neutral metadata and is available in every language.
+		_ = principal
+		return asStrSlice(v), true
 	}
 	return nil, false
 }

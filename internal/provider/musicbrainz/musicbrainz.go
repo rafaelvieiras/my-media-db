@@ -93,21 +93,36 @@ func New(httpClient *http.Client, baseURL string) *Client {
 // Nome identifies the source.
 func (c *Client) Nome() string { return nomeFonte }
 
-// Buscar queries MusicBrainz by artist (core provider.Provider capability). It only answers to
-// `tipo=="artista"` (or empty) -- other types return empty, without polluting the
-// movie/series search. `lang` is ignored: the textual search of MusicBrainz does not filter by
-// language.
+// SupportsEntityType implements provider.EntityTypeProvider for the
+// plugin-declared library type served by textual search. Core music types
+// keep their dedicated capabilities and are not advertised here.
+func (c *Client) SupportsEntityType(entityType string) bool {
+	return entityType == "music_video"
+}
+
+// Buscar queries MusicBrainz by artist or music video (core
+// provider.Provider capability). For `tipo=="music_video"` it searches
+// recordings and returns the song title plus the credited artists so the
+// host can disambiguate homonymous tracks. `lang` is ignored: the textual
+// search of MusicBrainz does not filter by language.
 func (c *Client) Buscar(ctx context.Context, query, tipo, lang string) ([]provider.ResultadoExterno, error) {
 	_ = lang
-	if tipo != "" && tipo != "artista" {
-		return nil, nil
-	}
 	if query == "" {
 		return nil, nil
 	}
+	switch tipo {
+	case "", "artista":
+		return c.buscarArtista(ctx, query)
+	case "music_video":
+		return c.buscarVideoclipe(ctx, query)
+	default:
+		return nil, nil
+	}
+}
 
+func (c *Client) buscarArtista(ctx context.Context, query string) ([]provider.ResultadoExterno, error) {
 	params := url.Values{}
-	params.Set("query", query)
+	params.Set("query", escaparLucene(query))
 	body, err := c.getMB(ctx, "/artist", params)
 	if err != nil {
 		return nil, err
@@ -142,6 +157,59 @@ func (c *Client) Buscar(ctx context.Context, query, tipo, lang string) ([]provid
 	return out, nil
 }
 
+// limiteBuscaMusicVideo is the number of recordings requested by the
+// music_video search. The host filters by artist after the search; real
+// recordings usually appear around the 4th-10th position when the query
+// carries both artist and title, while covers dominate the top.
+const limiteBuscaMusicVideo = 25
+
+func (c *Client) buscarVideoclipe(ctx context.Context, query string) ([]provider.ResultadoExterno, error) {
+	params := url.Values{}
+	params.Set("query", escaparLucene(query))
+	params.Set("limit", fmt.Sprintf("%d", limiteBuscaMusicVideo))
+	body, err := c.getMB(ctx, "/recording", params)
+	if err != nil {
+		return nil, err
+	}
+
+	var resp respBuscaRecording
+	if err := json.Unmarshal(body, &resp); err != nil {
+		return nil, fmt.Errorf("musicbrainz: resposta de busca invalida: %w", err)
+	}
+	out := make([]provider.ResultadoExterno, 0, len(resp.Recordings))
+	vistos := map[string]bool{}
+	for _, rec := range resp.Recordings {
+		if rec.ID == "" || rec.Title == "" {
+			continue
+		}
+		artists := nomesDeArtistCredit(rec.ArtistCredit)
+		// MusicBrainz returns one recording per release/version of the same
+		// work. Keeping them all makes auto-match see a cross-recording tie
+		// for identical title+artist, so equivalent candidates collapse to
+		// the first (highest search score).
+		chave := strings.ToLower(strings.TrimSpace(rec.Title)) + "\x00" + strings.ToLower(strings.Join(artists, ","))
+		if vistos[chave] {
+			continue
+		}
+		vistos[chave] = true
+		r := provider.ResultadoExterno{
+			Source:   nomeFonte,
+			SourceID: rec.ID,
+			Type:     "music_video",
+			Title:    rec.Title,
+		}
+		if len(artists) > 0 {
+			r.Artists = artists
+		}
+		if ano := anoDe(rec.FirstReleaseDate); ano != "" {
+			year := ano
+			r.Year = &year
+		}
+		out = append(out, r)
+	}
+	return out, nil
+}
+
 // BuscarDetalhe pulls the RAW detail (core provider.Provider capability, used by the generic
 // "Download Metadata" through internal/enrich and by importarItemBase). It dispatches by
 // `tipo` to the correct endpoint -- /artist for artist, /release-group for album, /recording
@@ -158,14 +226,20 @@ func (c *Client) Buscar(ctx context.Context, query, tipo, lang string) ([]provid
 func (c *Client) BuscarDetalhe(ctx context.Context, sourceID, tipo string, langs []string) (json.RawMessage, error) {
 	_ = langs
 	switch tipo {
-	case "album":
-		body, err := c.getMB(ctx, "/release-group/"+url.PathEscape(sourceID), url.Values{})
+	case "music_video", "faixa":
+		// The same recording payload serves tracks and clips: the shared
+		// external_detail cache is keyed by (source, source_id) without the
+		// type, so differing payloads for the same recording MBID would leak
+		// one into the other.
+		body, err := c.getMB(ctx, "/recording/"+url.PathEscape(sourceID), url.Values{
+			"inc": {"artist-credits+releases+release-groups+genres+isrcs"},
+		})
 		if err != nil {
 			return nil, err
 		}
-		return remapParaNome(body)
-	case "faixa":
-		body, err := c.getMB(ctx, "/recording/"+url.PathEscape(sourceID), url.Values{})
+		return json.RawMessage(body), nil
+	case "album":
+		body, err := c.getMB(ctx, "/release-group/"+url.PathEscape(sourceID), url.Values{})
 		if err != nil {
 			return nil, err
 		}
@@ -203,22 +277,156 @@ type respTitulo struct {
 	Title string `json:"title"`
 }
 
-// MapearDetalhe extracts only the name (artist) or the already remapped title (album/track,
-// see BuscarDetalhe) into the canonical shape -- enough for the generic import/enrich to give
-// a title to the entity; the rest of the tree (albums/tracks) comes in through importarArtista
+// MapearDetalhe maps the artist name, the remapped album title and the full
+// recording payload (used by both track and music-video entities) into the
+// canonical shape. The music tree still comes from importarArtista
 // (internal/enrich/musica.go, outside this package).
 func (c *Client) MapearDetalhe(raw json.RawMessage) (map[string]any, error) {
 	var d struct {
-		Name string `json:"name"`
+		Name  string `json:"name"`
+		Title string `json:"title"`
 	}
 	if err := json.Unmarshal(raw, &d); err != nil {
 		return nil, fmt.Errorf("musicbrainz: detalhe invalido: %w", err)
 	}
-	out := map[string]any{}
-	if d.Name != "" {
-		out["title"] = d.Name
+	if d.Name != "" || d.Title == "" {
+		out := map[string]any{}
+		if d.Name != "" {
+			out["title"] = d.Name
+		}
+		return out, nil
+	}
+	return mapearGravacaoDetalhe(raw)
+}
+
+// mapearGravacaoDetalhe maps a recording detail to the canonical shape used
+// by music_video entities. The artist/album metadata lands in extension_data
+// so the generic detail screen renders it without a per-provider branch.
+func mapearGravacaoDetalhe(raw json.RawMessage) (map[string]any, error) {
+	var rec respRecordingDetalhe
+	if err := json.Unmarshal(raw, &rec); err != nil {
+		return nil, fmt.Errorf("musicbrainz: detalhe invalido: %w", err)
+	}
+	out := map[string]any{"title": rec.Title}
+	if rd := dataDeGravacao(rec); rd != "" {
+		out["release_date"] = rd
+	}
+	if len(rec.Genres) > 0 {
+		generos := make([]string, 0, len(rec.Genres))
+		for _, g := range rec.Genres {
+			if name := strings.TrimSpace(g.Name); name != "" {
+				generos = append(generos, name)
+			}
+		}
+		if len(generos) > 0 {
+			out["tags"] = generos
+		}
+	}
+	ns := map[string]any{}
+	if id := strings.TrimSpace(rec.ID); id != "" {
+		ns["recording_mbid"] = id
+	}
+	if artists := nomesDeArtistCredit(rec.ArtistCredit); len(artists) > 0 {
+		ns["artist"] = strings.Join(artists, ", ")
+	}
+	if album := albumDeGravacao(rec.Releases); album != "" {
+		ns["album"] = album
+	}
+	if len(rec.ISRCs) > 0 {
+		ns["isrcs"] = rec.ISRCs
+	}
+	if len(ns) > 0 {
+		out["extension_data"] = map[string]any{"core.musicbrainz@1": ns}
+	}
+	if rec.ID != "" {
+		out["external_links"] = map[string]any{
+			"musicbrainz": "https://musicbrainz.org/recording/" + rec.ID,
+		}
 	}
 	return out, nil
+}
+
+func nomesDeArtistCredit(credits []creditoMB) []string {
+	out := make([]string, 0, len(credits))
+	for _, credit := range credits {
+		name := strings.TrimSpace(credit.Name)
+		if name == "" {
+			name = strings.TrimSpace(credit.Artist.Name)
+		}
+		if name != "" {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+func dataDeGravacao(rec respRecordingDetalhe) string {
+	melhor := strings.TrimSpace(rec.FirstReleaseDate)
+	for _, release := range rec.Releases {
+		for _, candidate := range []string{
+			strings.TrimSpace(release.ReleaseGroup.FirstReleaseDate),
+			strings.TrimSpace(release.Date),
+		} {
+			if candidate == "" {
+				continue
+			}
+			if melhor == "" || dataAnterior(candidate, melhor) {
+				melhor = candidate
+			}
+		}
+	}
+	return melhor
+}
+
+// dataAnterior reports whether a is earlier than b; a more precise date
+// (same prefix plus month/day) wins over a coarser one of the same period.
+func dataAnterior(a, b string) bool {
+	a = strings.TrimSpace(a)
+	b = strings.TrimSpace(b)
+	if a == "" {
+		return false
+	}
+	if b == "" {
+		return true
+	}
+	if strings.HasPrefix(a, b+"-") {
+		return true
+	}
+	if strings.HasPrefix(b, a+"-") {
+		return false
+	}
+	return a < b
+}
+
+func albumDeGravacao(releases []respReleaseDetalhe) string {
+	melhorTitulo := ""
+	melhorScore := 0
+	melhorData := ""
+	for _, release := range releases {
+		title := strings.TrimSpace(release.ReleaseGroup.Title)
+		if title == "" {
+			title = strings.TrimSpace(release.Title)
+		}
+		if title == "" {
+			continue
+		}
+		score := 0
+		if strings.EqualFold(strings.TrimSpace(release.ReleaseGroup.PrimaryType), "Album") {
+			score += 4
+		}
+		if strings.EqualFold(strings.TrimSpace(release.Status), "Official") {
+			score += 2
+		}
+		date := strings.TrimSpace(release.ReleaseGroup.FirstReleaseDate)
+		if date == "" {
+			date = strings.TrimSpace(release.Date)
+		}
+		if melhorTitulo == "" || score > melhorScore ||
+			(score == melhorScore && dataAnterior(date, melhorData)) {
+			melhorTitulo, melhorScore, melhorData = title, score, date
+		}
+	}
+	return melhorTitulo
 }
 
 // BuscarArtistaArvore assembles the complete tree of the artist (capability
@@ -1084,6 +1292,41 @@ type respBuscaArtista struct {
 	} `json:"artists"`
 }
 
+// respBuscaRecording is the response of GET /recording?query=...&fmt=json
+// used by the music_video search.
+type respBuscaRecording struct {
+	Recordings []respRecordingResumo `json:"recordings"`
+}
+
+type respRecordingResumo struct {
+	ID               string      `json:"id"`
+	Title            string      `json:"title"`
+	FirstReleaseDate string      `json:"first-release-date"`
+	ArtistCredit     []creditoMB `json:"artist-credit"`
+}
+
+// respRecordingDetalhe is the response of GET /recording/{id}?inc=artist-credits+releases+release-groups+genres+isrcs.
+type respRecordingDetalhe struct {
+	ID               string               `json:"id"`
+	Title            string               `json:"title"`
+	FirstReleaseDate string               `json:"first-release-date"`
+	ArtistCredit     []creditoMB          `json:"artist-credit"`
+	Genres           []generoMB           `json:"genres"`
+	ISRCs            []string             `json:"isrcs"`
+	Releases         []respReleaseDetalhe `json:"releases"`
+}
+
+type respReleaseDetalhe struct {
+	Title        string `json:"title"`
+	Date         string `json:"date"`
+	Status       string `json:"status"`
+	ReleaseGroup struct {
+		Title            string `json:"title"`
+		FirstReleaseDate string `json:"first-release-date"`
+		PrimaryType      string `json:"primary-type"`
+	} `json:"release-group"`
+}
+
 // respArtistaArvore is the response of GET /artist/{id}?inc=release-groups+annotation&fmt=json
 // (BuscarArtistaArvore) OR GET /artist/{id}?inc=release-groups&fmt=json (BuscarAlbumPorNome --
 // annotation is not requested on that path, the field stays zero-value, no problem).
@@ -1148,6 +1391,7 @@ type respReleaseGroup struct {
 // creditoMB is an artist-credit entry (MusicBrainz models it as a list, to join several artists
 // with joinphrase; we use only the first one -- the main credited artist).
 type creditoMB struct {
+	Name   string `json:"name"`
 	Artist struct {
 		ID   string `json:"id"`
 		Name string `json:"name"`

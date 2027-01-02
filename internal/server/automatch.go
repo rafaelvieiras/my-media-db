@@ -338,6 +338,9 @@ func (s *Server) candidatoPorIdentidadeAtual(ent sqlcgen.Entity) (provider.Resul
 			continue
 		}
 		sourceID := ids[p.Nome()]
+		if sourceID == "" && p.Nome() == "musicbrainz" {
+			sourceID = ids["mbid"]
+		}
 		if sourceID == "" {
 			continue
 		}
@@ -948,7 +951,7 @@ func artistaDoPlugin(ent sqlcgen.Entity) string {
 	}
 	sort.Strings(keys)
 	for _, key := range keys {
-		if !strings.HasPrefix(key, "plugin.") {
+		if !strings.HasPrefix(key, "plugin.") && key != "core.musicbrainz@1" {
 			continue
 		}
 		obj, ok := ext[key].(map[string]any)

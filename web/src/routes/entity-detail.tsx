@@ -162,12 +162,22 @@ function MusicVideoMeta({
 }) {
   const t = useT()
   const fields: { label: string; value: string }[] = []
+  const seen = new Set<string>()
   const add = (label: string, value: unknown) => {
     if (typeof value === 'string' && value.trim() !== '') {
-      fields.push({ label, value: value.trim() })
+      const trimmed = value.trim()
+      if (!seen.has(label)) {
+        seen.add(label)
+        fields.push({ label, value: trimmed })
+      }
     }
   }
-  for (const value of Object.values(extensionData ?? {})) {
+  const entries = Object.entries(extensionData ?? {}).sort(([a], [b]) => {
+    const pa = a.startsWith('plugin.') ? 0 : 1
+    const pb = b.startsWith('plugin.') ? 0 : 1
+    return pa - pb
+  })
+  for (const [, value] of entries) {
     if (!value || typeof value !== 'object') continue
     const obj = value as Record<string, unknown>
     add(t('common.entityType.artista'), obj.artist)
