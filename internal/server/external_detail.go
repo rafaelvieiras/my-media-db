@@ -186,6 +186,16 @@ func (s *Server) montarDetalheExterno(ctx context.Context, source, id, tipo, lan
 	// proxy.
 	cast := richfields.CastDe(campos)
 	crew := richfields.CrewDe(campos)
+	for i := range cast {
+		if cast[i].Source == "" {
+			cast[i].Source = source
+		}
+	}
+	for i := range crew {
+		if crew[i].Source == "" {
+			crew[i].Source = source
+		}
+	}
 	companies := richfields.CompaniesDe(campos)
 	s.anotarCreditosInternos(ctx, source, cast, crew)
 	s.proxyarCreditos(cast, crew, companies)

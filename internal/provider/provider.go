@@ -724,6 +724,10 @@ type ResultadoExterno struct {
 	Year *string
 	// Overview is the overview, when available.
 	Overview *string
+	// Artists are the artist/author names when the source exposes them, used
+	// to disambiguate same-title works (e.g. two songs called "Shape of My
+	// Heart") during auto-match. Empty when the source does not report them.
+	Artists []string
 	// PosterURL is the DIRECT art URL in the source, when available (the image proxy/cache is
 	// the import's job).
 	PosterURL *string

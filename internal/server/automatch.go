@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/go-chi/chi/v5"
 
@@ -860,32 +861,214 @@ type candidatoExternoBusca struct {
 // ALL failed (not merely "returned nothing") does not abort the walk -- the next variant
 // still gets its chance, and Disponivel records that some source did answer.
 func (s *Server) melhorCandidatoExternoEntre(ctx context.Context, ent sqlcgen.Entity, variantes []consultaTituloAno, lang string) (candidatoExternoBusca, error) {
+	artista := ""
+	if s.pluginEntityTypes[ent.Type] {
+		artista = artistaDoPlugin(ent)
+	}
 	var melhor candidatoExternoBusca
-	for _, v := range variantes {
-		externos, disponivel := s.buscarExterno(ctx, v.Titulo, ent.Type, lang)
-		if !disponivel {
-			continue
-		}
-		melhor.Disponivel = true
-		cand, score, tituloVencedor, achou, empate := s.melhorCandidatoExternoSabendo(ctx, externos, v.Titulo, v.Ano, identidadesAtuaisDe(ent))
-		if !achou {
-			continue
-		}
-		if !melhor.Achou || score > melhor.Score {
-			melhor = candidatoExternoBusca{
-				Candidato:      cand,
-				TituloVencedor: tituloVencedor,
-				Score:          score,
-				Achou:          true,
-				Disponivel:     true,
-				Empate:         empate,
+	avaliar := func(filtrar bool) {
+		for _, v := range variantes {
+			termo := v.Titulo
+			if filtrar && artista != "" && !tituloContemArtista(v.Titulo, artista) {
+				termo = strings.TrimSpace(artista + " " + termo)
+			}
+			externos, disponivel := s.buscarExterno(ctx, termo, ent.Type, lang)
+			if !disponivel {
+				continue
+			}
+			melhor.Disponivel = true
+			if filtrar {
+				externos = filtrarPorArtista(externos, artista)
+			}
+			if len(externos) == 0 {
+				continue
+			}
+			cand, score, tituloVencedor, achou, empate := s.melhorCandidatoExternoSabendo(ctx, externos, v.Titulo, v.Ano, identidadesAtuaisDe(ent))
+			if !achou {
+				continue
+			}
+			if !melhor.Achou || score > melhor.Score {
+				melhor = candidatoExternoBusca{
+					Candidato:      cand,
+					TituloVencedor: tituloVencedor,
+					Score:          score,
+					Achou:          true,
+					Disponivel:     true,
+					Empate:         empate,
+				}
+			}
+			if melhor.Score >= LimiarAutoMatch {
+				return
 			}
 		}
-		if melhor.Score >= LimiarAutoMatch {
-			return melhor, nil
-		}
+	}
+	avaliar(true)
+	if artista != "" && melhor.Score < LimiarAutoMatch {
+		avaliar(false)
 	}
 	return melhor, nil
+}
+
+// tituloContemArtista avoids repeating the artist in the search term when the
+// title variant already carries it (e.g. "ABBA - Mamma Mia").
+func tituloContemArtista(titulo, artista string) bool {
+	q := tokensArtista(artista)
+	if len(q) == 0 {
+		return true
+	}
+	tituloTokens := make(map[string]bool)
+	for _, tok := range tokensArtista(titulo) {
+		tituloTokens[tok] = true
+	}
+	for _, tok := range q {
+		if !tituloTokens[tok] {
+			return false
+		}
+	}
+	return true
+}
+
+// artistaDoPlugin reads the artist stored in a plugin-owned extension_data
+// namespace (the scanner classify result). Plugin-typed works have only the
+// clip title in entity.title; the artist is what disambiguates homonymous
+// songs such as "Shape of My Heart" (Sting vs Backstreet Boys). Keys are
+// sorted and only plugin.* namespaces are considered so overrides or stray
+// fields cannot change the result non-deterministically.
+func artistaDoPlugin(ent sqlcgen.Entity) string {
+	if !ent.ExtensionDataJson.Valid || strings.TrimSpace(ent.ExtensionDataJson.String) == "" {
+		return ""
+	}
+	var ext map[string]any
+	if json.Unmarshal([]byte(ent.ExtensionDataJson.String), &ext) != nil {
+		return ""
+	}
+	keys := make([]string, 0, len(ext))
+	for key := range ext {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		if !strings.HasPrefix(key, "plugin.") {
+			continue
+		}
+		obj, ok := ext[key].(map[string]any)
+		if !ok {
+			continue
+		}
+		if artist, ok := obj["artist"].(string); ok && strings.TrimSpace(artist) != "" {
+			return strings.TrimSpace(artist)
+		}
+		if artists, ok := obj["artists"].([]any); ok {
+			for _, item := range artists {
+				if artist, ok := item.(string); ok && strings.TrimSpace(artist) != "" {
+					return strings.TrimSpace(artist)
+				}
+			}
+		}
+	}
+	return ""
+}
+
+var artistaStopwords = map[string]bool{
+	"a": true, "an": true, "and": true, "feat": true, "ft": true, "of": true,
+	"the": true, "vs": true, "with": true,
+}
+
+func semAcento(r rune) rune {
+	switch r {
+	case 'à', 'á', 'â', 'ã', 'ä', 'å':
+		return 'a'
+	case 'ç':
+		return 'c'
+	case 'ø', 'œ':
+		return 'o'
+	case 'æ':
+		return 'a'
+	case 'ß':
+		return 's'
+	case 'ł':
+		return 'l'
+	case 'è', 'é', 'ê', 'ë':
+		return 'e'
+	case 'ì', 'í', 'î', 'ï':
+		return 'i'
+	case 'ñ':
+		return 'n'
+	case 'ò', 'ó', 'ô', 'õ', 'ö':
+		return 'o'
+	case 'ù', 'ú', 'û', 'ü':
+		return 'u'
+	case 'ý', 'ÿ':
+		return 'y'
+	default:
+		return r
+	}
+}
+
+func normalizarArtista(raw string) []string {
+	lower := strings.ToLower(strings.TrimSpace(raw))
+	var b strings.Builder
+	for _, r := range lower {
+		r = semAcento(r)
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			b.WriteRune(r)
+		} else {
+			b.WriteRune(' ')
+		}
+	}
+	return strings.Fields(b.String())
+}
+
+// tokensArtista drops connector words that would match unrelated names
+// ("The Police" vs "The Killers"), keeping the significant tokens.
+func tokensArtista(raw string) []string {
+	out := make([]string, 0, 4)
+	for _, tok := range normalizarArtista(raw) {
+		if artistaStopwords[tok] {
+			continue
+		}
+		out = append(out, tok)
+	}
+	return out
+}
+
+// artistaCombina reports whether the candidate artists match the query artist.
+// Empty candidate artists mean the source does not expose the information:
+// the candidate is kept rather than discarded without evidence. Every
+// significant query token must appear in the candidate artists.
+func artistaCombina(consulta string, candidatos []string) bool {
+	qTokens := tokensArtista(consulta)
+	if len(qTokens) == 0 || len(candidatos) == 0 {
+		return true
+	}
+	candSet := make(map[string]bool)
+	for _, candidato := range candidatos {
+		for _, tok := range tokensArtista(candidato) {
+			candSet[tok] = true
+		}
+	}
+	if len(candSet) == 0 {
+		return true
+	}
+	for _, tok := range qTokens {
+		if !candSet[tok] {
+			return false
+		}
+	}
+	return true
+}
+
+func filtrarPorArtista(candidatos []provider.ResultadoExterno, artista string) []provider.ResultadoExterno {
+	if strings.TrimSpace(artista) == "" || len(candidatos) == 0 {
+		return candidatos
+	}
+	out := make([]provider.ResultadoExterno, 0, len(candidatos))
+	for _, c := range candidatos {
+		if artistaCombina(artista, c.Artists) {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 // titulosAlternativosDoCandidato fetches the alternative/translated titles that the

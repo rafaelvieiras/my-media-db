@@ -284,6 +284,7 @@ const creditoImagemBaseURL = "https://image.tmdb.org/t/p/w185"
 // Collection.InternalID/Similar.InternalID.
 type Cast struct {
 	SourceID     string  `json:"source_id"`
+	Source       string  `json:"source,omitempty"`
 	Name         string  `json:"name"`
 	Character    string  `json:"character"`
 	Order        int     `json:"order"`
@@ -297,6 +298,7 @@ type Cast struct {
 // PersonID.
 type Crew struct {
 	SourceID     string  `json:"source_id"`
+	Source       string  `json:"source,omitempty"`
 	Name         string  `json:"name"`
 	Department   string  `json:"department"`
 	Job          string  `json:"job"`
@@ -324,6 +326,7 @@ func CastDe(campos map[string]any) []Cast {
 		}
 		out = append(out, Cast{
 			SourceID:     ComoStringMapa(m, "source_id"),
+			Source:       ComoStringMapa(m, "source"),
 			Name:         ComoStringMapa(m, "name"),
 			Character:    ComoStringMapa(m, "character"),
 			Order:        intDeMapa(m, "order"),
@@ -346,6 +349,7 @@ func CrewDe(campos map[string]any) []Crew {
 		}
 		out = append(out, Crew{
 			SourceID:     ComoStringMapa(m, "source_id"),
+			Source:       ComoStringMapa(m, "source"),
 			Name:         ComoStringMapa(m, "name"),
 			Department:   ComoStringMapa(m, "department"),
 			Job:          ComoStringMapa(m, "job"),

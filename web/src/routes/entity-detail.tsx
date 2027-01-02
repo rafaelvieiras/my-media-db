@@ -162,21 +162,26 @@ function MusicVideoMeta({
 }) {
   const t = useT()
   const fields: { label: string; value: string }[] = []
+  const add = (label: string, value: unknown) => {
+    if (typeof value === 'string' && value.trim() !== '') {
+      fields.push({ label, value: value.trim() })
+    }
+  }
   for (const value of Object.values(extensionData ?? {})) {
     if (!value || typeof value !== 'object') continue
     const obj = value as Record<string, unknown>
-    if (typeof obj.artist === 'string' && obj.artist.trim() !== '') {
-      fields.push({ label: t('common.entityType.artista'), value: obj.artist })
-    }
-    if (typeof obj.album === 'string' && obj.album.trim() !== '') {
-      fields.push({ label: t('common.entityType.album'), value: obj.album })
-    }
+    add(t('common.entityType.artista'), obj.artist)
+    add(t('common.entityType.album'), obj.album)
+    add(t('entity.label.director'), obj.director)
+    add(t('entity.label.recordLabel'), obj.label)
+    add(t('entity.label.version'), obj.version)
+    add(t('entity.label.productionStatus'), obj.production_status)
   }
   if (fields.length === 0) return null
   return (
     <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
-      {fields.map((field) => (
-        <div key={`${field.label}-${field.value}`} className="contents">
+      {fields.map((field, index) => (
+        <div key={`${field.label}-${index}`} className="contents">
           <dt className="text-muted-foreground">{field.label}</dt>
           <dd>{field.value}</dd>
         </div>

@@ -46,6 +46,7 @@ func fullResult() provider.ResultadoExterno {
 		TituloOriginal: "Example Original",
 		Year:           strp("2020"),
 		Overview:       strp("An overview"),
+		Artists:        []string{"Artist A", "Artist B"},
 		PosterURL:      strp("https://img.example/poster.jpg"),
 		Saved:          true,
 	}
@@ -252,7 +253,7 @@ func TestWireJSONFieldNames(t *testing.T) {
 		wire any
 		want []string
 	}{
-		{"Result", ResultFromProvider(fullResult()), []string{"source", "source_id", "type", "title", "original_title", "year", "overview", "poster_url", "saved"}},
+		{"Result", ResultFromProvider(fullResult()), []string{"source", "source_id", "type", "title", "original_title", "year", "overview", "artists", "poster_url", "saved"}},
 		{"Collection", collection, []string{"source", "source_id", "name", "overview", "poster_url", "backdrop_url", "parts"}},
 		{"ExternalIDs", ExternalIDsFromProvider(fullExternalIDs()), []string{"tmdb", "imdb", "tvdb", "mbid"}},
 		{"Artwork", ArtworkFromProvider(fullArtwork()), []string{"kind", "url", "lang", "likes", "disc_type", "disc", "season"}},
@@ -318,7 +319,7 @@ func TestZeroOptionalFieldsAreOmitted(t *testing.T) {
 	if err := json.Unmarshal(raw, &got); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
-	for _, key := range []string{"original_title", "year", "overview", "poster_url", "saved"} {
+	for _, key := range []string{"original_title", "year", "overview", "artists", "poster_url", "saved"} {
 		if _, ok := got[key]; ok {
 			t.Errorf("optional zero field %q should be omitted: %s", key, raw)
 		}

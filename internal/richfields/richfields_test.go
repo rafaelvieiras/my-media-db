@@ -283,7 +283,7 @@ func TestConversoresStringELista(t *testing.T) {
 // nil when absent, and the non-map (junk) ignored.
 func TestCastDeFilme(t *testing.T) {
 	campos := map[string]any{"cast": []any{
-		map[string]any{"source_id": "6384", "name": "Keanu Reeves", "character": "Neo", "order": 0, "profile_path": "/keanu.jpg"},
+		map[string]any{"source_id": "6384", "source": "imvdb", "name": "Keanu Reeves", "character": "Neo", "order": 0, "profile_path": "/keanu.jpg"},
 		map[string]any{"source_id": "2975", "name": "Laurence Fishburne", "character": "Morpheus", "order": 1},
 		"lixo-nao-mapa",
 	}}
@@ -295,6 +295,9 @@ func TestCastDeFilme(t *testing.T) {
 		t.Errorf("cast[0] = %+v", cast[0])
 	}
 	eqStr(t, "cast[0].ProfileURL", cast[0].ProfileURL, "https://image.tmdb.org/t/p/w185/keanu.jpg")
+	if cast[0].Source != "imvdb" {
+		t.Errorf("cast[0].Source = %q, quero imvdb", cast[0].Source)
+	}
 	if cast[0].EpisodeCount != nil {
 		t.Errorf("cast[0].EpisodeCount = %v, quero nil (filme)", *cast[0].EpisodeCount)
 	}

@@ -4,15 +4,16 @@ import "github.com/rafaelvieiras/my-media-db/internal/provider"
 
 // Result mirrors provider.ResultadoExterno: one external search result.
 type Result struct {
-	Source        string  `json:"source"`
-	SourceID      string  `json:"source_id"`
-	Type          string  `json:"type"`
-	Title         string  `json:"title"`
-	OriginalTitle string  `json:"original_title,omitempty"`
-	Year          *string `json:"year,omitempty"`
-	Overview      *string `json:"overview,omitempty"`
-	PosterURL     *string `json:"poster_url,omitempty"`
-	Saved         bool    `json:"saved,omitempty"`
+	Source        string   `json:"source"`
+	SourceID      string   `json:"source_id"`
+	Type          string   `json:"type"`
+	Title         string   `json:"title"`
+	OriginalTitle string   `json:"original_title,omitempty"`
+	Year          *string  `json:"year,omitempty"`
+	Overview      *string  `json:"overview,omitempty"`
+	Artists       []string `json:"artists,omitempty"`
+	PosterURL     *string  `json:"poster_url,omitempty"`
+	Saved         bool     `json:"saved,omitempty"`
 }
 
 // Collection mirrors provider.Colecao.
@@ -173,6 +174,7 @@ func ResultFromProvider(r provider.ResultadoExterno) Result {
 		OriginalTitle: r.TituloOriginal,
 		Year:          cloneStringPtr(r.Year),
 		Overview:      cloneStringPtr(r.Overview),
+		Artists:       cloneStrings(r.Artists),
 		PosterURL:     cloneStringPtr(r.PosterURL),
 		Saved:         r.Saved,
 	}
@@ -188,6 +190,7 @@ func (r Result) ToProvider() provider.ResultadoExterno {
 		TituloOriginal: r.OriginalTitle,
 		Year:           cloneStringPtr(r.Year),
 		Overview:       cloneStringPtr(r.Overview),
+		Artists:        cloneStrings(r.Artists),
 		PosterURL:      cloneStringPtr(r.PosterURL),
 		Saved:          r.Saved,
 	}
