@@ -312,3 +312,12 @@ func TestMontarOpcoesServerFakeModeStillWiresPluginManager(t *testing.T) {
 		t.Errorf("plugins response does not contain plugins_dir %q: %s", pluginsDir, rec.Body.String())
 	}
 }
+
+func TestMergeProvidersImvdbPrecedeMusicBrainz(t *testing.T) {
+	mb := &stubProvider{name: "musicbrainz"}
+	imvdb := &stubProvider{name: "imvdb"}
+	got := mergeProviders([]provider.Provider{mb}, []provider.Provider{imvdb})
+	if len(got) != 2 || got[0].Nome() != "imvdb" || got[1].Nome() != "musicbrainz" {
+		t.Fatalf("ordem = %v, want [imvdb musicbrainz]", []string{got[0].Nome(), got[1].Nome()})
+	}
+}

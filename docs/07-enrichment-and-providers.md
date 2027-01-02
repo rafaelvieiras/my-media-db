@@ -280,3 +280,12 @@ generic auto-match promotes them after the IMVDb candidate is applied (or the
 owner imports one from search). Existing media keep working if the plugin is
 disabled: entities stay in the catalog and the type is only hidden from new
 library creation while the plugin is off.
+
+When IMVDb search is unavailable, the keyless MusicBrainz search complements
+`music_video` auto-match: `GET /recording?query=...` returns recordings with
+their credited artists, and the host filters candidates by the artist stored in
+`plugin.imvdb@1`. Enriching with a recording MBID stores the title, first
+release date, genres/tags and an `extension_data` namespace
+`core.musicbrainz@1` (artist, album, `recording_mbid`, ISRCs) plus the MusicBrainz
+external link. Detail and search requests respect the client's 1 request/s
+rate limit, retry, and circuit breaker.

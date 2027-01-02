@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -37,6 +38,13 @@ func TestArtistaDoPluginReadsExtensionData(t *testing.T) {
 	}}
 	if got := artistaDoPlugin(onlyNonPlugin); got != "" {
 		t.Fatalf("artistaDoPlugin only non-plugin = %q, want empty", got)
+	}
+	mbNamespace := sqlcgen.Entity{ExtensionDataJson: sql.NullString{
+		String: `{"core.musicbrainz@1":{"artist":"Sting","album":"Ten Summoner's Tales"}}`,
+		Valid:  true,
+	}}
+	if got := artistaDoPlugin(mbNamespace); got != "Sting" {
+		t.Fatalf("artistaDoPlugin core.musicbrainz = %q, want Sting", got)
 	}
 }
 
@@ -139,5 +147,70 @@ func TestMelhorCandidatoExternoDisambiguaPorArtistaEFazFallback(t *testing.T) {
 	}
 	if len(p.termos) != 2 || p.termos[0] != "Sting Shape of My Heart" || p.termos[1] != "Shape of My Heart" {
 		t.Fatalf("termos = %v, want busca com artista e fallback sem artista", p.termos)
+	}
+}
+
+type musicbrainzVideoStub struct{ artistaMatchProvider }
+
+func (p *musicbrainzVideoStub) Nome() string { return "musicbrainz" }
+
+func TestCandidatoPorIdentidadeAtualLeMbidDoMusicBrainz(t *testing.T) {
+	p := &musicbrainzVideoStub{}
+	s := New("test", nil, WithSearchProvider(p))
+	s.pluginEntityTypes = map[string]bool{"music_video": true}
+	ent := sqlcgen.Entity{
+		ID: "e1", Type: "music_video", Title: "Shape of My Heart",
+		ExternalIdsJson: sql.NullString{String: `{"mbid":"rec-1"}`, Valid: true},
+	}
+	cand, ok := s.candidatoPorIdentidadeAtual(ent)
+	if !ok || cand.Source != "musicbrainz" || cand.SourceID != "rec-1" {
+		t.Fatalf("candidato = %+v ok=%v", cand, ok)
+	}
+}
+
+type pluginSearchStub struct {
+	nome   string
+	res    []provider.ResultadoExterno
+	err    error
+	termos []string
+}
+
+func (p *pluginSearchStub) Nome() string                   { return p.nome }
+func (p *pluginSearchStub) SupportsEntityType(string) bool { return true }
+func (p *pluginSearchStub) Buscar(_ context.Context, termo, _, _ string) ([]provider.ResultadoExterno, error) {
+	p.termos = append(p.termos, termo)
+	if p.err != nil {
+		return nil, p.err
+	}
+	return p.res, nil
+}
+func (p *pluginSearchStub) BuscarDetalhe(context.Context, string, string, []string) (json.RawMessage, error) {
+	return nil, nil
+}
+func (p *pluginSearchStub) MapearDetalhe(json.RawMessage) (map[string]any, error) { return nil, nil }
+
+func TestBuscarExternoPluginTypeUsaFallbackSoQuandoFalha(t *testing.T) {
+	imvdb := &pluginSearchStub{nome: "imvdb", res: []provider.ResultadoExterno{{Source: "imvdb", SourceID: "1", Type: "music_video", Title: "Mamma Mia"}}}
+	mb := &pluginSearchStub{nome: "musicbrainz", res: []provider.ResultadoExterno{{Source: "musicbrainz", SourceID: "2", Type: "music_video", Title: "Mamma Mia"}}}
+	s := New("test", nil, WithSearchProvider(imvdb, mb))
+	s.pluginEntityTypes = map[string]bool{"music_video": true}
+
+	got, ok := s.buscarExterno(context.Background(), "Mamma Mia", "music_video", "")
+	if !ok || len(got) != 1 || got[0].Source != "imvdb" {
+		t.Fatalf("got = %+v ok=%v, want only imvdb", got, ok)
+	}
+	if len(mb.termos) != 0 {
+		t.Fatalf("musicbrainz nao deveria ser consultado quando imvdb respondeu: %v", mb.termos)
+	}
+
+	imvdbFalha := &pluginSearchStub{nome: "imvdb", err: errors.New("403")}
+	s2 := New("test", nil, WithSearchProvider(imvdbFalha, mb))
+	s2.pluginEntityTypes = map[string]bool{"music_video": true}
+	got, ok = s2.buscarExterno(context.Background(), "Mamma Mia", "music_video", "")
+	if !ok || len(got) != 1 || got[0].Source != "musicbrainz" {
+		t.Fatalf("fallback = %+v ok=%v, want musicbrainz", got, ok)
+	}
+	if len(imvdbFalha.termos) != 1 || len(mb.termos) != 1 {
+		t.Fatalf("chamadas = imvdb:%v mb:%v", imvdbFalha.termos, mb.termos)
 	}
 }

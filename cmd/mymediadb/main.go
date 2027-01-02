@@ -699,7 +699,7 @@ func searchProvidersFor(search searchOptions, pluginProviders []provider.Provide
 // canonicalProviderOrder is the search/codec priority of the fixed providers
 // (ADR-0002). It survives both bundled providers moving to plugins: their
 // names still land at the top of the merged list (ADR-0063).
-var canonicalProviderOrder = []string{"tmdb", "tvdb", "fanarttv", "musicbrainz", "acoustid", "imvdb"}
+var canonicalProviderOrder = []string{"tmdb", "tvdb", "fanarttv", "imvdb", "musicbrainz", "acoustid"}
 
 // mergeProviders merges plugin manager providers into the base in-process
 // provider list. A provider with the same Nome() replaces the earlier one, and
