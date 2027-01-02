@@ -27,7 +27,7 @@ func TestClientSearchDetailAndArtwork(t *testing.T) {
 		case "/api/v1/search/videos":
 			_, _ = w.Write([]byte(`{"results":[{"id":123456789012,"song_title":"Mamma Mia","year":1975,"url":"https://imvdb.com/video/abba/mamma-mia","image":{"o":"https://s3.amazonaws.com/images.imvdb.com/video/a.jpg","l":"https://s3.amazonaws.com/images.imvdb.com/video/b.jpg"},"artists":[{"name":"ABBA"}]}]}`))
 		case "/api/v1/video/123456789012":
-			_, _ = w.Write([]byte(`{"id":123456789012,"song_title":"Mamma Mia","year":1975,"url":"https://imvdb.com/video/abba/mamma-mia","image":{"o":"https://s3.amazonaws.com/images.imvdb.com/video/a.jpg"},"artists":[{"name":"ABBA"}],"credits":[{"entity_name":"Lasse Hallström","role":"Director"}]}`))
+			_, _ = w.Write([]byte(`{"id":123456789012,"song_title":"Mamma Mia","year":1975,"url":"https://imvdb.com/video/abba/mamma-mia","image":{"o":"https://s3.amazonaws.com/images.imvdb.com/video/a.jpg"},"artists":[{"name":"ABBA"}],"directors":[{"position_name":"Director","position_code":"dir","entity_name":"Lasse Hallström"}],"credits":{"total_credits":2,"crew":[{"position_name":"Director","position_code":"dir","entity_name":"Lasse Hallström"},{"position_name":"Producer","position_code":"prod","entity_name":"Benny Andersson"}],"cast":[]}}`))
 		default:
 			http.NotFound(w, r)
 		}
@@ -96,5 +96,18 @@ func TestClientUnconfiguredDegrades(t *testing.T) {
 	}
 	if client.ArtesDisponiveis() || client.ArtworkAvailableForType("music_video") {
 		t.Error("unconfigured client must not be available")
+	}
+}
+
+func TestMapearDetalheAcceptsLegacyCreditsArray(t *testing.T) {
+	raw := []byte(`{"id":123456789012,"song_title":"Mamma Mia","year":1975,"artists":[{"name":"ABBA"}],"credits":[{"entity_name":"Lasse Hallström","role":"Director"}]}`)
+	canonical, err := New(Credencial{}, nil, "http://127.0.0.1:1").MapearDetalhe(raw)
+	if err != nil {
+		t.Fatalf("MapearDetalhe: %v", err)
+	}
+	ext, _ := canonical["extension_data"].(map[string]any)
+	ns, _ := ext["plugin.imvdb@1"].(map[string]any)
+	if ns["director"] != "Lasse Hallström" {
+		t.Errorf("director = %v, want Lasse Hallström", ns["director"])
 	}
 }
