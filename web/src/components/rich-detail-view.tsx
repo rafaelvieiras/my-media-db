@@ -1142,10 +1142,20 @@ function useTelaEstreita(): boolean {
   return estreita
 }
 
-// Base of the person page on TMDB. In this phase the card is, at most, a link to the
-// source (the person page of its own is a follow-up — §7). The `source_id` of the
-// credits come from TMDB (credits/aggregate_credits), so the link is valid.
+// Base of the person page on TMDB. Credits carry their provider (`source`) when
+// it is newer than the legacy TMDB shape; only TMDB credits get a TMDB link here.
 const TMDB_PESSOA = 'https://www.themoviedb.org/person/'
+
+function urlPessoaExterna(
+  source: string | undefined,
+  sourceId: string,
+): string | null {
+  const normalized = (source ?? '').trim().toLowerCase()
+  if (normalized === '' || normalized === 'tmdb') {
+    return `${TMDB_PESSOA}${sourceId}`
+  }
+  return null
+}
 
 // sufixoEpisodios formats the episode count of the credit (series only): "12 eps"
 // (singular "1 ep"). Absent/zero/movie → null (the UI does not show the suffix).
@@ -1187,6 +1197,7 @@ function SeloNaBiblioteca() {
 // tab), without a badge — unchanged behavior.
 function PessoaCard({
   sourceId,
+  source,
   name,
   profileUrl,
   papel,
@@ -1194,6 +1205,7 @@ function PessoaCard({
   personId,
 }: {
   sourceId: string
+  source?: string
   name: string
   profileUrl: string | null
   papel: string | null
@@ -1235,9 +1247,13 @@ function PessoaCard({
       </Link>
     )
   }
+  const href = urlPessoaExterna(source, sourceId)
+  if (!href) {
+    return <div className="group flex flex-col gap-1">{conteudo}</div>
+  }
   return (
     <a
-      href={`${TMDB_PESSOA}${sourceId}`}
+      href={href}
       target="_blank"
       rel="noreferrer"
       className="group flex flex-col gap-1"
@@ -1274,6 +1290,7 @@ export function ElencoGrid({ cast }: { cast: CreditCast[] }) {
           <li key={`${p.source_id}:${i}`} className="min-w-0">
             <PessoaCard
               sourceId={p.source_id}
+              source={p.source}
               name={p.name}
               profileUrl={p.profile_url ?? null}
               papel={p.character || null}
@@ -1359,10 +1376,12 @@ function agruparEquipe(
 function MembroNome({
   name,
   sourceId,
+  source,
   personId,
 }: {
   name: string
   sourceId: string
+  source?: string
   personId?: string | null
 }) {
   const t = useT()
@@ -1379,9 +1398,13 @@ function MembroNome({
       </Link>
     )
   }
+  const href = urlPessoaExterna(source, sourceId)
+  if (!href) {
+    return <span className="font-medium">{name}</span>
+  }
   return (
     <a
-      href={`${TMDB_PESSOA}${sourceId}`}
+      href={href}
       target="_blank"
       rel="noreferrer"
       className="font-medium hover:underline"
@@ -1415,6 +1438,7 @@ function GrupoEquipeFotos({ grupo }: { grupo: GrupoEquipe }) {
           <li key={`${m.source_id}:${m.job}:${i}`} className="min-w-0">
             <PessoaCard
               sourceId={m.source_id}
+              source={m.source}
               name={m.name}
               profileUrl={m.profile_url ?? null}
               papel={m.job || null}
@@ -1444,6 +1468,7 @@ function GrupoEquipeTexto({ grupo }: { grupo: GrupoEquipe }) {
               <MembroNome
                 name={m.name}
                 sourceId={m.source_id}
+                source={m.source}
                 personId={m.person_id}
               />
               <span className="text-muted-foreground">

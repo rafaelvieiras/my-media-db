@@ -6034,6 +6034,8 @@ components:
       required: [source_id, name, character, order]
       properties:
         source_id: { type: string }
+        source:
+          { type: string, description: "Provider that supplied the credit (e.g. tmdb, imvdb); empty = legacy TMDB." }
         name: { type: string }
         character: { type: string }
         order: { type: integer, description: "Billing order (lower = higher)." }
@@ -6055,6 +6057,8 @@ components:
       required: [source_id, name, department, job]
       properties:
         source_id: { type: string }
+        source:
+          { type: string, description: "Provider that supplied the credit (e.g. tmdb, imvdb); empty = legacy TMDB." }
         name: { type: string }
         department:
           { type: string, description: "Directing/Screenplay/Cinematography…" }

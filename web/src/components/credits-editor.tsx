@@ -70,6 +70,7 @@ interface LinhaBase {
 
 interface LinhaCast extends LinhaBase {
   source_id: string
+  source: string | null
   name: string
   character: string
   profile_url: string | null
@@ -77,6 +78,7 @@ interface LinhaCast extends LinhaBase {
 
 interface LinhaCrew extends LinhaBase {
   source_id: string
+  source: string | null
   name: string
   job: string
   department: string
@@ -95,6 +97,7 @@ function linhaDeCast(c: CreditCast): LinhaCast {
     id: chave,
     chaveOriginal: chave,
     source_id: c.source_id,
+    source: c.source ?? null,
     name: c.name,
     character: c.character,
     profile_url: c.profile_url ?? null,
@@ -107,6 +110,7 @@ function linhaDeCrew(c: CreditCrew): LinhaCrew {
     id: chave,
     chaveOriginal: chave,
     source_id: c.source_id,
+    source: c.source ?? null,
     name: c.name,
     job: c.job,
     department: c.department,
@@ -280,6 +284,7 @@ const cfgCast: ConfigDiff<LinhaCast> = {
   chaveDoAdd: (item) => chaveCast(item.source_id),
   montarAdd: (l) => ({
     source_id: l.source_id,
+    ...(l.source ? { source: l.source } : {}),
     name: l.name,
     character: l.character,
   }),
@@ -291,6 +296,7 @@ const cfgCrew: ConfigDiff<LinhaCrew> = {
   chaveDoAdd: (item) => chaveCrew(item.source_id, item.job ?? ''),
   montarAdd: (l) => ({
     source_id: l.source_id,
+    ...(l.source ? { source: l.source } : {}),
     name: l.name,
     job: l.job,
     department: l.department,
@@ -560,6 +566,7 @@ export function CreditsEditor({
                 id: sourceId,
                 chaveOriginal: null,
                 source_id: sourceId,
+                source: null,
                 name: novoCastNome.trim(),
                 character: novoCastPersonagem.trim(),
                 profile_url: null,
@@ -607,6 +614,7 @@ export function CreditsEditor({
                 id: sourceId,
                 chaveOriginal: null,
                 source_id: sourceId,
+                source: null,
                 name: novoCrewNome.trim(),
                 department: novoCrewDepartamento.trim(),
                 job: novoCrewCargo.trim(),

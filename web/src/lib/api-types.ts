@@ -3255,6 +3255,8 @@ export interface components {
     /** @description A CAST credit (0029). `name` is neutral (a proper name is not translated); `character` respects the active language. `episode_count` only in series (role aggregated per episode). `profile_url` already comes proxied. */
     CreditCast: {
       source_id: string
+      /** @description Provider that supplied the credit (e.g. tmdb, imvdb); empty = legacy TMDB. */
+      source?: string
       name: string
       character: string
       /** @description Billing order (lower = higher). */
@@ -3269,6 +3271,8 @@ export interface components {
     /** @description A CREW credit (0029), groupable by `department`. */
     CreditCrew: {
       source_id: string
+      /** @description Provider that supplied the credit (e.g. tmdb, imvdb); empty = legacy TMDB. */
+      source?: string
       name: string
       /** @description Directing/Screenplay/Cinematography… */
       department: string

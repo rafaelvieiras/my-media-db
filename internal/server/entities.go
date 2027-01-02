@@ -910,8 +910,20 @@ func (s *Server) resolverEntity(ctx context.Context, id, lang string, proxiarIma
 	// necessarily the same (each field wins in the fusion by priority — R2), so
 	// the source is discovered per field instead of assuming the entity's
 	// highest-priority source.
-	s.anotarCreditosInternos(ctx, fonteDoCampoExterno(externo, "cast"), resolvida.Cast, nil)
-	s.anotarCreditosInternos(ctx, fonteDoCampoExterno(externo, "crew"), nil, resolvida.Crew)
+	fonteCast := fonteDoCampoExterno(externo, "cast")
+	fonteCrew := fonteDoCampoExterno(externo, "crew")
+	for i := range resolvida.Cast {
+		if resolvida.Cast[i].Source == "" {
+			resolvida.Cast[i].Source = fonteCast
+		}
+	}
+	for i := range resolvida.Crew {
+		if resolvida.Crew[i].Source == "" {
+			resolvida.Crew[i].Source = fonteCrew
+		}
+	}
+	s.anotarCreditosInternos(ctx, fonteCast, resolvida.Cast, nil)
+	s.anotarCreditosInternos(ctx, fonteCrew, nil, resolvida.Crew)
 	if proxiarImagens {
 		s.proxyarCreditos(resolvida.Cast, resolvida.Crew, resolvida.Companies)
 	}

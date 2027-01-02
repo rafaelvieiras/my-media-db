@@ -369,6 +369,31 @@ describe('RichDetailView — credits (cast/crew/companies, 0029)', () => {
     expect(screen.getByText(/— Fotógrafo/)).toBeInTheDocument()
   })
 
+  it('imvdb credits fall back to plain text instead of a wrong TMDB link', () => {
+    renderWithClient(
+      <RichDetailView
+        source="imvdb"
+        detail={richDetailBase({
+          cast: [
+            ator(0, {
+              source: 'imvdb',
+              name: 'Agnetha Fältskog',
+              character: 'Herself',
+            }),
+          ],
+          crew: [
+            membro('Lasse Hallström', 'Directing', 'Director', {
+              source: 'imvdb',
+            }),
+          ],
+        })}
+      />,
+    )
+    expect(screen.queryByRole('link', { name: 'Agnetha Fältskog' })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Lasse Hallström' })).toBeNull()
+    expect(screen.getAllByText('Lasse Hallström').length).toBeGreaterThan(0)
+  })
+
   it('crew: Directing/Writing (prioritized) get a photo, like the cast PessoaCard', () => {
     renderWithClient(
       <RichDetailView

@@ -37,6 +37,10 @@ export const entity = defineDomain({
     },
     label: {
       inLibrary: 'In the library',
+      director: 'Director',
+      recordLabel: 'Record label',
+      version: 'Version',
+      productionStatus: 'Production status',
     },
     hero: {
       trailerOf: 'Trailer of {name}',
@@ -378,6 +382,10 @@ export const entity = defineDomain({
     },
     label: {
       inLibrary: 'Na biblioteca',
+      director: 'Direção',
+      recordLabel: 'Gravadora',
+      version: 'Versão',
+      productionStatus: 'Situação de produção',
     },
     hero: {
       trailerOf: 'Trailer de {name}',
@@ -716,6 +724,10 @@ export const entity = defineDomain({
     },
     label: {
       inLibrary: 'En la biblioteca',
+      director: 'Dirección',
+      recordLabel: 'Discográfica',
+      version: 'Versión',
+      productionStatus: 'Estado de producción',
     },
     hero: {
       trailerOf: 'Tráiler de {name}',
