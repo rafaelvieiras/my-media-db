@@ -7,10 +7,12 @@
 package imvdb
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"net/url"
@@ -301,16 +303,17 @@ type videoResult struct {
 }
 
 type videoDetail struct {
-	ID          json.Number `json:"id"`
-	SongTitle   string      `json:"song_title"`
-	Title       string      `json:"title"`
-	Year        int         `json:"year"`
-	URL         string      `json:"url"`
-	VersionName *string     `json:"version_name"`
-	Image       videoImage  `json:"image"`
-	ImageLegacy string      `json:"image_url,omitempty"`
-	Artists     []artist    `json:"artists"`
-	Credits     []credit    `json:"credits"`
+	ID          json.Number    `json:"id"`
+	SongTitle   string         `json:"song_title"`
+	Title       string         `json:"title"`
+	Year        int            `json:"year"`
+	URL         string         `json:"url"`
+	VersionName *string        `json:"version_name"`
+	Image       videoImage     `json:"image"`
+	ImageLegacy string         `json:"image_url,omitempty"`
+	Artists     []artist       `json:"artists"`
+	Directors   []creditEntry  `json:"directors"`
+	Credits     creditsPayload `json:"credits"`
 }
 
 type videoImage struct {
@@ -325,10 +328,46 @@ type artist struct {
 	Slug string `json:"slug"`
 }
 
-type credit struct {
-	EntityName string `json:"entity_name"`
-	Role       string `json:"role"`
-	Job        string `json:"job"`
+type creditEntry struct {
+	EntityName   string `json:"entity_name"`
+	Role         string `json:"role"`
+	Job          string `json:"job"`
+	PositionName string `json:"position_name"`
+	PositionCode string `json:"position_code"`
+}
+
+// creditsPayload accepts both IMVDb payload shapes: the grouped object returned
+// with include=credits ({total_credits, crew, cast}) and the flat array used by
+// older fixtures/integrations.
+type creditsPayload struct {
+	entries []creditEntry
+}
+
+func (c *creditsPayload) UnmarshalJSON(data []byte) error {
+	trimmed := bytes.TrimSpace(data)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return nil
+	}
+	switch trimmed[0] {
+	case '[':
+		var list []creditEntry
+		if err := json.Unmarshal(trimmed, &list); err != nil {
+			return err
+		}
+		c.entries = list
+	case '{':
+		var group struct {
+			Crew []creditEntry `json:"crew"`
+			Cast []creditEntry `json:"cast"`
+		}
+		if err := json.Unmarshal(trimmed, &group); err != nil {
+			return err
+		}
+		c.entries = append(group.Crew, group.Cast...)
+	default:
+		return fmt.Errorf("imvdb: unexpected credits payload")
+	}
+	return nil
 }
 
 func (v videoResult) toProvider() provider.ResultadoExterno {
@@ -370,12 +409,15 @@ func (v videoDetail) artistNames() []string {
 func (v videoDetail) director() string {
 	var names []string
 	seen := map[string]bool{}
-	for _, credit := range v.Credits {
-		role := strings.ToLower(strings.TrimSpace(credit.Role + " " + credit.Job))
+	entries := make([]creditEntry, 0, len(v.Directors)+len(v.Credits.entries))
+	entries = append(entries, v.Directors...)
+	entries = append(entries, v.Credits.entries...)
+	for _, credit := range entries {
+		role := strings.ToLower(strings.TrimSpace(credit.Role + " " + credit.Job + " " + credit.PositionName))
 		if !strings.Contains(role, "director") {
 			continue
 		}
-		name := strings.TrimSpace(credit.EntityName)
+		name := strings.TrimSpace(html.UnescapeString(credit.EntityName))
 		if name != "" && !seen[name] {
 			seen[name] = true
 			names = append(names, name)
